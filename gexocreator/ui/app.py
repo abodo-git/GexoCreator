@@ -1,0 +1,139 @@
+"""Flet app. Views: projects, new project, publish, settings. AR/EN with RTL."""
+from __future__ import annotations
+import glob, os, threading
+import flet as ft
+from ..core import config
+from ..core.i18n import t, is_rtl
+from ..core.project import Project
+from ..core.pipeline import run_all
+from ..core.gemini import VOICES
+from ..publish.platforms import PLATFORMS
+from ..publish import manager
+
+OUT = os.path.join(config.HOME, "projects")
+
+
+def list_projects():
+    out = []
+    for f in sorted(glob.glob(os.path.join(OUT, "*.json")), key=os.path.getmtime, reverse=True):
+        try:
+            out.append(Project.load(f))
+        except Exception:
+            pass
+    return out
+
+
+def main(page: ft.Page):
+    st = {"lang": config.load_settings().get("ui_lang", "en"), "view": 0, "current": None, "busy": False}
+    page.title = "GexoCreator"
+    page.theme = ft.Theme(color_scheme_seed=ft.Colors.INDIGO)
+    page.theme_mode = ft.ThemeMode.DARK
+    page.padding = 0
+
+    def L(k):
+        return t(st["lang"], k)
+
+    def snack(msg):
+        page.show_dialog(ft.SnackBar(ft.Text(msg)))
+
+    # ---------- views
+    def projects_view():
+        ps = list_projects()
+        if not ps:
+            return ft.Column([ft.Text(L("no_projects"), size=18)], alignment=ft.MainAxisAlignment.CENTER, expand=True)
+        rows = []
+        for p in ps:
+            def open_p(e, p=p):
+                st["current"] = p; st["view"] = 2; render()
+            rows.append(ft.ListTile(title=ft.Text(p.title or p.idea), subtitle=ft.Text(f"{L('stage')}: {L('stage_' + p.stage)} · {p.lang} · {p.aspect}"),
+                                    leading=ft.Icon(ft.Icons.MOVIE), trailing=ft.Text(L("publish")), on_click=open_p))
+        return ft.ListView(rows, expand=True)
+
+    def new_view():
+        idea = ft.TextField(label=L("idea"), multiline=True, min_lines=3, max_lines=5)
+        lang = ft.Dropdown(label=L("language"), value="en" if st["lang"] == "en" else "ar", width=200,
+                           options=[ft.DropdownOption("en", "English"), ft.DropdownOption("ar", "العربية")])
+        aspect = ft.Dropdown(label=L("aspect"), value="16:9", width=200, options=[ft.DropdownOption(a) for a in ("16:9", "9:16", "1:1")])
+        tone = ft.TextField(label=L("tone"), value="informative", width=240)
+        voice = ft.Dropdown(label=L("voice"), value="Kore", width=200, options=[ft.DropdownOption(v) for v in VOICES])
+        demo = ft.Switch(label=L("demo"), value=not config.get_secret("gemini_key"))
+        bar = ft.ProgressBar(value=0, visible=False)
+        status = ft.Text("")
+        btn = ft.FilledButton(L("generate"), icon=ft.Icons.AUTO_AWESOME)
+
+        def go(e):
+            if not idea.value.strip():
+                return
+            if not demo.value and not config.get_secret("gemini_key"):
+                snack(L("need_key")); return
+            p = Project(idea=idea.value.strip(), lang=lang.value, aspect=aspect.value, tone=tone.value, voice=voice.value)
+            btn.disabled = True; bar.visible = True; page.update()
+            names = {"script": "step_script", "voice": "step_voice", "video": "step_video"}
+
+            def work():
+                def prog(step, f):
+                    status.value = f"{L(names[step])} {int(f * 100)}%"
+                    order = ["script", "voice", "video"]
+                    bar.value = (order.index(step) + f) / 3
+                    page.update()
+                try:
+                    run_all(p, OUT, demo.value, prog)
+                    st["current"] = p; st["view"] = 2
+                except Exception as ex:
+                    snack(f"{L('error')}: {ex}"); btn.disabled = False; bar.visible = False
+                render()
+            threading.Thread(target=work, daemon=True).start()
+        btn.on_click = go
+        return ft.Column([idea, ft.Row([lang, aspect, voice], wrap=True), tone, demo, btn, bar, status], spacing=16, scroll=ft.ScrollMode.AUTO, expand=True)
+
+    def publish_view():
+        p = st["current"]
+        if not p:
+            return ft.Text(L("no_projects"))
+        head = ft.Text(p.title or p.idea, size=20, weight=ft.FontWeight.BOLD)
+        info = ft.Column([ft.Text(L("video")), ft.Text("\u200e" + (p.video_path or "-"), selectable=True, text_align=ft.TextAlign.LEFT)], spacing=2,
+                         horizontal_alignment=ft.CrossAxisAlignment.START)
+        rows = []
+        for pid, plat in PLATFORMS.items():
+            linked = manager.is_linked(pid)
+            def act(e, pid=pid):
+                r = manager.publish(p, pid, os.path.join(OUT, p.id + "_export"))
+                snack(f"{PLATFORMS[pid].name}: {L(r['status'])}")
+            rows.append(ft.ListTile(
+                title=ft.Text(plat.name),
+                subtitle=ft.Text((L("linked") if linked else L("not_linked")) + " · " + (L("direct") if plat.mode == "direct" else L("export"))),
+                trailing=ft.FilledTonalButton(L("direct") if linked else L("export"), on_click=act), leading=ft.Icon(ft.Icons.SEND)))
+        return ft.Column([head, info, ft.ListView(rows, expand=True)], expand=True)
+
+    def settings_view():
+        key = ft.TextField(label=L("api_key"), password=True, can_reveal_password=True, value="", width=420,
+                           hint_text="••••••" if config.get_secret("gemini_key") else "")
+        ui = ft.Dropdown(label=L("ui_language"), value=st["lang"], width=200,
+                         options=[ft.DropdownOption("en", "English"), ft.DropdownOption("ar", "العربية")])
+
+        def save(e):
+            if key.value:
+                config.set_secret("gemini_key", key.value)
+            s = config.load_settings(); s["ui_lang"] = ui.value; config.save_settings(s)
+            st["lang"] = ui.value; render(); snack(L("done"))
+        return ft.Column([ui, key, ft.FilledButton(L("save"), on_click=save)], spacing=16)
+
+    VIEWS = [projects_view, new_view, publish_view, settings_view]
+    ICONS = [ft.Icons.DASHBOARD, ft.Icons.ADD_CIRCLE, ft.Icons.SEND, ft.Icons.SETTINGS]
+    KEYS = ["projects", "new_project", "publish", "settings"]
+
+    def render():
+        page.rtl = is_rtl(st["lang"])
+        page.controls.clear()
+        nav = ft.NavigationBar(selected_index=st["view"], destinations=[
+            ft.NavigationBarDestination(icon=ICONS[i], label=L(KEYS[i])) for i in range(4)],
+            on_change=lambda e: (st.update(view=int(e.control.selected_index)), render()))
+        body = ft.Container(VIEWS[st["view"]](), padding=24, expand=True)
+        title = ft.Container(ft.Text(L("app"), size=22, weight=ft.FontWeight.BOLD), padding=ft.Padding(24, 16, 24, 0))
+        page.controls.append(ft.Column([title, body, nav], expand=True))
+        page.update()
+    render()
+
+
+def run(**kw):
+    ft.run(main, **kw)

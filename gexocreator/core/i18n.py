@@ -9,6 +9,7 @@ STRINGS = {
         "export": "Export pack", "remind": "Remind me", "direct": "Direct publish", "linked": "Linked",
         "not_linked": "Not linked", "no_projects": "No projects yet", "done": "Done", "error": "Error",
         "need_key": "Add your Gemini API key in Settings, or use demo mode.", "demo": "Demo mode (no API key)",
+        "stage_new": "New", "stage_script": "Script", "stage_voice": "Voice", "stage_video": "Video ready", "exported": "Exported", "posted": "Posted",
         "step_script": "Writing script", "step_voice": "Recording voice", "step_video": "Rendering video",
     },
     "ar": {
@@ -20,6 +21,7 @@ STRINGS = {
         "export": "حزمة التصدير", "remind": "ذكّرني", "direct": "نشر مباشر", "linked": "مربوط",
         "not_linked": "غير مربوط", "no_projects": "لا توجد مشاريع بعد", "done": "تم", "error": "خطأ",
         "need_key": "أضف مفتاح Gemini في الإعدادات أو استخدم الوضع التجريبي.", "demo": "الوضع التجريبي (بدون مفتاح)",
+        "stage_new": "جديد", "stage_script": "سيناريو", "stage_voice": "صوت", "stage_video": "الفيديو جاهز", "exported": "تم التصدير", "posted": "تم النشر",
         "step_script": "كتابة السيناريو", "step_voice": "تسجيل الصوت", "step_video": "تصيير الفيديو",
     },
 }
