@@ -1,6 +1,6 @@
 """Gemini REST client (text + TTS) and an offline mock backend."""
 from __future__ import annotations
-import base64, json, math, struct, urllib.request, urllib.error, wave, re, io
+import time, base64, json, math, struct, urllib.request, urllib.error, wave, re, io
 
 BASE = "https://generativelanguage.googleapis.com/v1beta/models/"
 VOICES = ["Kore", "Puck", "Charon", "Fenrir", "Aoede", "Leda", "Orus", "Zephyr"]
@@ -11,7 +11,7 @@ class GeminiError(RuntimeError):
     pass
 
 
-def _post(model: str, key: str, body: dict, timeout: int = 120) -> dict:
+def _post(model: str, key: str, body: dict, timeout: int = 20) -> dict:
     req = urllib.request.Request(
         f"{BASE}{model}:generateContent", data=json.dumps(body).encode(),
         headers={"Content-Type": "application/json", "x-goog-api-key": key})
@@ -36,17 +36,46 @@ Language of all text: {lang_name}. Tone: {tone}. Return ONLY JSON:
  "scenes": [{{"title": str (max 6 words), "narration": str (1-3 sentences, spoken), "bullets": [str, ...0-3 short]}}, ...{n} scenes]}}"""
 
 
+TEXT_FALLBACKS = ["gemini-3.5-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-flash-latest"]
+TTS_FALLBACKS = ["gemini-3.8-flash-tts", "gemini-2.5-flash-preview-tts", "gemini-3.1-flash-tts-preview"]
+
+
+_COOL = {}
+RETRYABLE = ("HTTP 404", "HTTP 400", "HTTP 429", "HTTP 500", "HTTP 502", "HTTP 503", "HTTP 504", "timed out", "network")
+
+
+def _first_ok(models, call, rounds=3, sleep=time.sleep):
+    """Try each model in order; on unavailable/overloaded models move on, then retry the list with backoff."""
+    last = None
+    for r in range(rounds):
+        for m in sorted(models, key=lambda x: _COOL.get(x, 0) > time.time()):  # recently failed models go last
+            try:
+                return call(m)
+            except GeminiError as e:
+                last = e
+                _COOL[m] = time.time() + 300
+                if not any(x in str(e) for x in RETRYABLE):
+                    raise
+            except OSError as e:  # socket timeouts
+                last = GeminiError(f"network: {e}")
+                _COOL[m] = time.time() + 300
+        sleep(2 ** (r + 1))
+    raise last or GeminiError("no model available")
+
+
 class GeminiBackend:
-    def __init__(self, key: str, text_model="gemini-2.5-flash", tts_model="gemini-2.5-flash-preview-tts"):
+    def __init__(self, key: str, text_model="", tts_model=""):
         if not key:
             raise GeminiError("missing API key")
-        self.key, self.text_model, self.tts_model = key, text_model, tts_model
+        self.key = key.strip()
+        self.text_models = ([text_model] if text_model else []) + [m for m in TEXT_FALLBACKS if m != text_model]
+        self.tts_models = ([tts_model] if tts_model else []) + [m for m in TTS_FALLBACKS if m != tts_model]
 
     def script(self, idea: str, lang: str, tone: str, n_scenes: int = 5) -> dict:
         prompt = SCRIPT_PROMPT.format(idea=idea, lang_name="Arabic" if lang == "ar" else "English", tone=tone, n=n_scenes)
-        r = _post(self.text_model, self.key, {
+        r = _first_ok(self.text_models, lambda m: _post(m, self.key, {
             "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"responseMimeType": "application/json"}})
+            "generationConfig": {"responseMimeType": "application/json"}}))
         try:
             txt = r["candidates"][0]["content"]["parts"][0]["text"]
             return json.loads(txt)
@@ -54,15 +83,16 @@ class GeminiBackend:
             raise GeminiError(f"bad script response: {e}")
 
     def tts(self, text: str, voice: str, out_wav: str) -> float:
-        r = _post(self.tts_model, self.key, {
+        r = _first_ok(self.tts_models, lambda m: _post(m, self.key, {
             "contents": [{"parts": [{"text": text}]}],
             "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": {
-                "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}}}})
+                "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}}}}))
         try:
             data = r["candidates"][0]["content"]["parts"][0]["inlineData"]["data"]
         except (KeyError, IndexError) as e:
             raise GeminiError(f"bad tts response: {e}")
-        return write_wav(out_wav, base64.b64decode(data))
+        write_wav(out_wav, base64.b64decode(data))
+        return trim_silence(out_wav)
 
 
 class MockBackend:
@@ -92,3 +122,19 @@ class MockBackend:
             v = int(3500 * env * math.sin(2 * math.pi * 180 * t))
             buf += struct.pack("<h", v)
         return write_wav(out_wav, bytes(buf))
+
+
+def trim_silence(path: str, thresh: float = 0.01, pad: float = 0.08) -> float:
+    """Trim leading/trailing silence of a mono 16-bit wav in place so caption timing matches speech. Returns new duration."""
+    with wave.open(path, "rb") as w:
+        rate, raw = w.getframerate(), w.readframes(w.getnframes())
+    n = len(raw) // 2
+    samples = struct.unpack(f"<{n}h", raw[: n * 2])
+    lim = int(thresh * 32767)
+    first = next((i for i, v in enumerate(samples) if abs(v) > lim), None)
+    if first is None:
+        return n / rate
+    last = n - 1 - next(i for i, v in enumerate(reversed(samples)) if abs(v) > lim)
+    a, b = max(0, first - int(pad * rate)), min(n, last + int(pad * rate))
+    write_wav(path, raw[a * 2: b * 2], rate)
+    return (b - a) / rate

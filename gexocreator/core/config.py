@@ -16,7 +16,7 @@ def load_settings() -> dict:
         with open(path("settings.json"), encoding="utf-8") as f:
             return json.load(f)
     except FileNotFoundError:
-        return {"ui_lang": "en", "text_model": "gemini-2.5-flash", "tts_model": "gemini-2.5-flash-preview-tts"}
+        return {"ui_lang": "en", "text_model": "", "tts_model": ""}
 
 
 def save_settings(d: dict) -> None:

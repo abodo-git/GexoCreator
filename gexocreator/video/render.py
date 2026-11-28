@@ -44,7 +44,7 @@ class SceneRenderer:
         p = t / max(dur, 0.1)
         ox = int((g.shape[1] - W) * (0.2 + 0.6 * p))
         oy = int((g.shape[0] - H) * (0.2 + 0.4 * p))
-        return Image.fromarray(g[oy:oy + H, ox:ox + W]).convert("RGBA")
+        return Image.fromarray(np.ascontiguousarray(g[oy:oy + H, ox:ox + W])).convert("RGBA")
 
     def _fit(self, text, size, weight, max_w):
         f = font(size, weight, text)
@@ -289,7 +289,7 @@ def render_video(project, out_path, progress=None, fps=FPS):
         starts.append(acc); acc += d
     timings = [word_timing(sc.narration, LEAD, LEAD + max(1.5, sc.duration)) for sc in project.scenes]
     cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}",
-           "-r", str(fps), "-i", "-", "-i", wav, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+           "-r", str(fps), "-i", "-", "-i", wav, "-c:v", "libx264", "-preset", os.environ.get("GEXO_X264_PRESET", "veryfast"), "-crf", "20",
            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", out_path]
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     audio = [read_wav(sc.audio_path) if sc.audio_path and os.path.exists(sc.audio_path) else None for sc in project.scenes]

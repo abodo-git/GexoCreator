@@ -63,3 +63,27 @@ def test_spectrum_bars_range():
     b = spectrum_bars(tone, 0.5)
     assert len(b) == 28 and 0 <= b.min() and b.max() <= 1 and b.max() > 0.2
     assert spectrum_bars(tone, -1).sum() == 0 and spectrum_bars(None, 1).sum() == 0
+
+
+def test_model_fallback_and_retry():
+    from gexocreator.core.gemini import _first_ok, GeminiError
+    seen = []
+    def call(m):
+        seen.append(m)
+        if m in ("a", "b"):
+            raise GeminiError("HTTP 503: busy" if m == "a" else "HTTP 404: gone")
+        return "ok"
+    assert _first_ok(["a", "b", "c"], call, sleep=lambda s: None) == "ok" and seen == ["a", "b", "c"]
+    def bad(m): raise GeminiError("HTTP 401: key")
+    import pytest
+    with pytest.raises(GeminiError): _first_ok(["a"], bad, sleep=lambda s: None)
+
+
+def test_trim_silence(tmp_path):
+    import struct
+    from gexocreator.core.gemini import write_wav, trim_silence, SAMPLE_RATE
+    sil = b"\x00\x00" * SAMPLE_RATE
+    tone = b"".join(struct.pack("<h", 8000 if i % 40 < 20 else -8000) for i in range(SAMPLE_RATE // 2))
+    f = str(tmp_path / "a.wav"); write_wav(f, sil + tone + sil)
+    d = trim_silence(f)
+    assert 0.6 < d < 0.75
