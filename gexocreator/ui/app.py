@@ -87,10 +87,10 @@ def main(page: ft.Page):
                         mp4, js = os.path.join(OUT, p.id + ".mp4"), os.path.join(OUT, p.id + ".json")
                         render_remote(host, p.idea, mp4, config.get_secret("host_token") or None, p.lang, p.aspect,
                                       demo=demo.value, progress=lambda s_, f: prog(s_ if s_ in names else "script", f), project_out=js)
-                        p = Project.load(js); p.video_path = mp4; p.save(js)
+                        done_p = Project.load(js); done_p.video_path = mp4; done_p.save(js)
                     else:
-                        run_all(p, OUT, demo.value, prog)
-                    st["current"] = p; st["view"] = 2
+                        run_all(p, OUT, demo.value, prog); done_p = p
+                    st["current"] = done_p; st["view"] = 2
                 except Exception as ex:
                     snack(friendly(ex, st["lang"])); btn.disabled = False; bar.visible = False
                 render()
