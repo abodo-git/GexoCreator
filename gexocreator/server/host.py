@@ -65,6 +65,9 @@ def make_handler(root, token=None):
 
 def serve(host="127.0.0.1", port=8765, root=None):
     root = root or tempfile.mkdtemp(prefix="gexohost")
+    tok = os.environ.get("GEXO_HOST_TOKEN")
+    if host not in ("127.0.0.1", "localhost") and not tok:
+        raise SystemExit("Refusing to listen on a public address without GEXO_HOST_TOKEN")
     srv = ThreadingHTTPServer((host, port), make_handler(root, os.environ.get("GEXO_HOST_TOKEN")))
     srv.serve_forever()
 
