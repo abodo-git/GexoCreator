@@ -1,0 +1,42 @@
+import os, subprocess, json
+from gexocreator.core.project import Project
+from gexocreator.core.pipeline import stage_script, stage_voice, stage_video
+from gexocreator.core.gemini import MockBackend
+from gexocreator.core.i18n import t, is_rtl
+from gexocreator.video.render import word_timing, blend, ASPECTS
+from gexocreator.video.text import shape
+from PIL import Image
+
+
+def test_i18n():
+    assert t("ar", "generate") != t("en", "generate") and is_rtl("ar") and t("en", "zzz") == "zzz"
+
+
+def test_word_timing_covers_span():
+    w = word_timing("a bb ccc", 1.0, 4.0)
+    assert abs(w[0][1] - 1.0) < 1e-6 and abs(w[-1][2] - 4.0) < 1e-6
+
+
+def test_shape_arabic_changes_text():
+    assert shape("مرحبا") != "مرحبا" and shape("abc") == "abc"
+
+
+def test_blend_kinds():
+    a, b = Image.new("RGB", (64, 36), "red"), Image.new("RGB", (64, 36), "blue")
+    for k in ("fade", "slide", "zoom", "wipe"):
+        assert blend(a, b, 0.5, k).size == (64, 36)
+
+
+def test_project_roundtrip(tmp_path):
+    p = stage_script(Project(idea="x"), MockBackend(), 3)
+    f = str(tmp_path / "p.json"); p.save(f)
+    assert len(Project.load(f).scenes) == 3
+
+
+def test_end_to_end_ar_vertical(tmp_path):
+    p = Project(idea="اختبار", lang="ar", aspect="9:16")
+    b = MockBackend()
+    stage_script(p, b, 2); stage_voice(p, b, str(tmp_path)); stage_video(p, str(tmp_path))
+    out = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "stream=width,height", "-of", "json", p.video_path])
+    s = json.loads(out)["streams"][0]
+    assert (s["width"], s["height"]) == ASPECTS["9:16"] and p.stage == "video"

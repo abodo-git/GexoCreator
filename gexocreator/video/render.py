@@ -1,0 +1,273 @@
+"""Scene renderer and ffmpeg encoder."""
+from __future__ import annotations
+import math, os, shutil, subprocess, wave
+import numpy as np
+from PIL import Image, ImageDraw
+from . import sfx
+from .text import font, shape, has_arabic
+
+FPS = 24
+LEAD, TAIL, TRANS = 0.35, 0.5, 0.6
+ASPECTS = {"16:9": (1280, 720), "9:16": (720, 1280), "1:1": (1024, 1024)}
+PALETTES = [((18, 24, 48), (52, 34, 110), (255, 196, 61)),
+            ((8, 48, 56), (14, 100, 110), (255, 120, 90)),
+            ((40, 16, 44), (120, 30, 80), (120, 220, 255)),
+            ((14, 30, 20), (30, 90, 60), (255, 230, 120)),
+            ((24, 24, 28), (70, 70, 90), (90, 220, 170))]
+
+
+def ease(x):
+    x = max(0.0, min(1.0, x))
+    return 1 - (1 - x) ** 3
+
+
+def _gradient(w, h, c1, c2):
+    y = np.linspace(0, 1, h)[:, None, None]
+    x = np.linspace(0, 1, w)[None, :, None]
+    m = (0.65 * y + 0.35 * x)
+    a, b = np.array(c1, float), np.array(c2, float)
+    return (a + (b - a) * m).astype(np.uint8)
+
+
+class SceneRenderer:
+    def __init__(self, W, H, lang):
+        self.W, self.H, self.lang = W, H, lang
+        self.rtl = lang == "ar"
+        self.bg = {}
+
+    def _bg(self, style, t, dur):
+        W, H = self.W, self.H
+        if style not in self.bg:
+            c1, c2, _ = PALETTES[style % len(PALETTES)]
+            self.bg[style] = _gradient(int(W * 1.2), int(H * 1.2), c1, c2)
+        g = self.bg[style]
+        p = t / max(dur, 0.1)
+        ox = int((g.shape[1] - W) * (0.2 + 0.6 * p))
+        oy = int((g.shape[0] - H) * (0.2 + 0.4 * p))
+        return Image.fromarray(g[oy:oy + H, ox:ox + W]).convert("RGBA")
+
+    def _fit(self, text, size, weight, max_w):
+        f = font(size, weight, text)
+        s = shape(text)
+        while f.getlength(s) > max_w and size > 18:
+            size -= 2
+            f = font(size, weight, text)
+        return f, s
+
+    def _wl(self, f, w):
+        return font(f.size, "bold" if "Bold" in str(f.path) else "regular", w).getlength(shape(w))
+
+    def _wrap(self, words, f, max_w):
+        lines, cur = [], []
+        for w in words:
+            trial = cur + [w]
+            width = sum(self._wl(f, x) for x in trial) + f.getlength(" ") * (len(trial) - 1)
+            if width > max_w and cur:
+                lines.append(cur); cur = [w]
+            else:
+                cur = trial
+        if cur:
+            lines.append(cur)
+        return lines
+
+    def frame(self, scene, t, dur, idx, accent_words=None):
+        W, H = self.W, self.H
+        _, _, accent = PALETTES[scene.style % len(PALETTES)]
+        img = self._bg(scene.style, t, dur)
+        lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        d = ImageDraw.Draw(lay)
+        # drifting translucent circles
+        for k in range(4):
+            r = int(min(W, H) * (0.12 + 0.05 * k))
+            cx = int(W * (0.15 + 0.22 * k) + math.sin(t * 0.7 + k * 1.7) * W * 0.04)
+            cy = int(H * (0.25 + 0.15 * ((k * 3) % 4)) + math.cos(t * 0.5 + k) * H * 0.03)
+            d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=accent + (22,))
+        img = Image.alpha_composite(img, lay)
+        lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        d = ImageDraw.Draw(lay)
+        margin = int(W * 0.08)
+        max_w = W - 2 * margin
+        # title: slide up + fade in
+        a = ease(t / 0.6)
+        f, s = self._fit(scene.title, int(H * 0.085), "bold", max_w)
+        tw = f.getlength(s)
+        x = (W - tw) / 2
+        y = int(H * 0.14) + (1 - a) * 40
+        bar_w = int(tw * a)
+        d.rounded_rectangle(((W - bar_w) / 2, y + f.size * 1.35, (W + bar_w) / 2, y + f.size * 1.35 + 6), 3, fill=accent + (255,))
+        d.text((x + 2, y + 3), s, font=f, fill=(0, 0, 0, int(120 * a)))
+        d.text((x, y), s, font=f, fill=(255, 255, 255, int(255 * a)))
+        # bullets: staggered
+        by = int(H * 0.34)
+        for i, b in enumerate(scene.bullets[:3]):
+            bf = font(int(H * 0.05), "regular", b)
+            ba = ease((t - 0.7 - i * 0.35) / 0.5)
+            if ba <= 0:
+                continue
+            bs = shape(b)
+            bw = bf.getlength(bs)
+            dot = int(bf.size * 0.28)
+            off = (1 - ba) * 60 * (1 if self.rtl else -1)
+            row_w = bw + dot * 3
+            x0 = (W + row_w) / 2 if self.rtl else (W - row_w) / 2
+            yy = by + i * int(bf.size * 1.9)
+            if self.rtl:
+                d.ellipse((x0 + off - dot * 2, yy + bf.size * 0.35, x0 + off - dot, yy + bf.size * 0.35 + dot), fill=accent + (int(255 * ba),))
+                d.text((x0 + off - dot * 3 - bw, yy), bs, font=bf, fill=(255, 255, 255, int(235 * ba)))
+            else:
+                d.ellipse((x0 + off, yy + bf.size * 0.35, x0 + off + dot, yy + bf.size * 0.35 + dot), fill=accent + (int(255 * ba),))
+                d.text((x0 + off + dot * 3, yy), bs, font=bf, fill=(255, 255, 255, int(235 * ba)))
+        img = Image.alpha_composite(img, lay)
+        # captions
+        if accent_words:
+            img = self._captions(img, accent_words, t, accent)
+        # progress hint: accent line at bottom
+        return img.convert("RGB")
+
+    def _captions(self, img, timed, t, accent):
+        """timed: list of (word, start, end) in scene time. Shows a phrase of up to 7 words."""
+        W, H = self.W, self.H
+        cur = 0
+        for i, (_, s, e) in enumerate(timed):
+            if t >= s:
+                cur = i
+        if t < timed[0][1] - 0.05:
+            return img
+        grp = cur // 7
+        chunk = timed[grp * 7:(grp + 1) * 7]
+        f = font(int(H * 0.052), "bold")
+        words = [w for w, _, _ in chunk]
+        max_w = W * 0.84
+        lines = self._wrap(words, f, max_w)
+        lh = int(f.size * 1.35)
+        box_h = lh * len(lines) + 24
+        lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        d = ImageDraw.Draw(lay)
+        top = int(H * 0.86) - box_h
+        widest = max(sum(self._wl(f, x) for x in ln) + f.getlength(" ") * (len(ln) - 1) for ln in lines)
+        d.rounded_rectangle(((W - widest) / 2 - 26, top, (W + widest) / 2 + 26, top + box_h), 20, fill=(0, 0, 0, 150))
+        k = 0
+        for li, ln in enumerate(lines):
+            lw = sum(self._wl(f, x) for x in ln) + f.getlength(" ") * (len(ln) - 1)
+            x = (W + lw) / 2 if self.rtl else (W - lw) / 2
+            yy = top + 12 + li * lh
+            for w in ln:
+                ws = shape(w)
+                fw = font(f.size, "bold", w)
+                wl = fw.getlength(ws)
+                active = (grp * 7 + k) == cur
+                col = accent + (255,) if active else (255, 255, 255, 255)
+                if self.rtl:
+                    x -= wl
+                    d.text((x, yy), ws, font=fw, fill=col)
+                    x -= f.getlength(" ")
+                else:
+                    d.text((x, yy), ws, font=fw, fill=col)
+                    x += wl + f.getlength(" ")
+                k += 1
+        return Image.alpha_composite(img, lay)
+
+
+def word_timing(text, start, end):
+    words = text.split()
+    if not words:
+        return []
+    wts = [len(w) + 2 for w in words]
+    tot = sum(wts)
+    out, t = [], start
+    for w, wt in zip(words, wts):
+        d = (end - start) * wt / tot
+        out.append((w, t, t + d)); t += d
+    return out
+
+
+def blend(a, b, p, kind):
+    p = ease(p)
+    W, H = a.size
+    if kind == "slide":
+        out = Image.new("RGB", (W, H))
+        off = int(W * p)
+        out.paste(a, (-off, 0)); out.paste(b, (W - off, 0))
+        return out
+    if kind == "wipe":
+        out = a.copy()
+        out.paste(b.crop((0, 0, int(W * p), H)), (0, 0))
+        return out
+    if kind == "zoom":
+        s = 1 + 0.25 * p
+        az = a.resize((int(W * s), int(H * s)))
+        l, tp = (az.width - W) // 2, (az.height - H) // 2
+        return Image.blend(az.crop((l, tp, l + W, tp + H)), b, p)
+    return Image.blend(a, b, p)
+
+
+def read_wav(path):
+    with wave.open(path) as w:
+        raw = w.readframes(w.getnframes())
+    return np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+
+
+def build_audio(project, durations, out_wav):
+    total = sum(durations) + 1.0
+    track = np.zeros(int(total * sfx.SR) + 10, dtype=np.float32)
+    t0 = 0.0
+    wh, pp, ch = sfx.whoosh(), sfx.pop(), sfx.chime()
+    for i, (sc, d) in enumerate(zip(project.scenes, durations)):
+        if sc.audio_path and os.path.exists(sc.audio_path):
+            sfx.mix_into(track, read_wav(sc.audio_path), t0 + LEAD, 1.0)
+        if i > 0:
+            sfx.mix_into(track, wh, t0 - 0.1, 0.55)
+        for j in range(min(3, len(sc.bullets))):
+            sfx.mix_into(track, pp, t0 + 0.7 + j * 0.35, 0.35)
+        t0 += d
+    sfx.mix_into(track, ch, max(0, t0 - 0.9), 0.6)
+    peak = np.abs(track).max()
+    if peak > 0.98:
+        track /= peak / 0.98
+    pcm = (track * 32767).astype(np.int16)
+    with wave.open(out_wav, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(sfx.SR); w.writeframes(pcm.tobytes())
+
+
+def render_video(project, out_path, progress=None, fps=FPS):
+    if not shutil.which("ffmpeg"):
+        raise RuntimeError("ffmpeg not found on PATH")
+    W, H = ASPECTS.get(project.aspect, ASPECTS["16:9"])
+    r = SceneRenderer(W, H, project.lang)
+    durs = [max(1.5, sc.duration) + LEAD + TAIL for sc in project.scenes]
+    for sc, d in zip(project.scenes, durs):
+        pass
+    wav = out_path + ".audio.wav"
+    build_audio(project, durs, wav)
+    total_s = sum(durs) + 1.0
+    n_frames = int(total_s * fps)
+    starts, acc = [], 0.0
+    for d in durs:
+        starts.append(acc); acc += d
+    timings = [word_timing(sc.narration, LEAD, LEAD + max(1.5, sc.duration)) for sc in project.scenes]
+    cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}",
+           "-r", str(fps), "-i", "-", "-i", wav, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+           "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", out_path]
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+    last_img = None
+    try:
+        for fi in range(n_frames):
+            t = fi / fps
+            i = max(k for k, s in enumerate(starts) if s <= t) if t < acc else len(starts) - 1
+            sc, ts, d = project.scenes[i], t - starts[i], durs[i]
+            img = r.frame(sc, min(ts, d), d, i, timings[i])
+            if i > 0 and ts < TRANS:
+                prev = r.frame(project.scenes[i - 1], durs[i - 1], durs[i - 1], i - 1, None)
+                img = blend(prev, img, ts / TRANS, sc.transition)
+            p.stdin.write(img.tobytes())
+            if progress and fi % fps == 0:
+                progress(fi / n_frames)
+        p.stdin.close()
+        if p.wait() != 0:
+            raise RuntimeError("ffmpeg failed")
+    finally:
+        if p.poll() is None:
+            p.kill()
+        if os.path.exists(wav):
+            os.remove(wav)
+    return out_path
