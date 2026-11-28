@@ -9,7 +9,7 @@ STRINGS = {
         "export": "Export pack", "remind": "Remind me", "direct": "Direct publish", "linked": "Linked",
         "not_linked": "Not linked", "no_projects": "No projects yet", "done": "Done", "error": "Error",
         "need_key": "Add your Gemini API key in Settings, or use demo mode.", "demo": "Demo mode (no API key)",
-        "stage_new": "New", "stage_script": "Script", "stage_voice": "Voice", "stage_video": "Video ready", "exported": "Exported", "link": "Link account", "cancel": "Cancel", "link_help": "Credentials are stored on this device only.", "posted": "Posted",
+        "stage_new": "New", "stage_script": "Script", "stage_voice": "Voice", "stage_video": "Video ready", "exported": "Exported", "edit": "Edit scenes", "rerender": "Re-render", "scene": "Scene", "narration": "Narration", "bullets": "Bullets (one per line)", "link": "Link account", "cancel": "Cancel", "link_help": "Credentials are stored on this device only.", "posted": "Posted",
         "step_script": "Writing script", "step_voice": "Recording voice", "step_video": "Rendering video",
     },
     "ar": {
@@ -21,7 +21,7 @@ STRINGS = {
         "export": "حزمة التصدير", "remind": "ذكّرني", "direct": "نشر مباشر", "linked": "مربوط",
         "not_linked": "غير مربوط", "no_projects": "لا توجد مشاريع بعد", "done": "تم", "error": "خطأ",
         "need_key": "أضف مفتاح Gemini في الإعدادات أو استخدم الوضع التجريبي.", "demo": "الوضع التجريبي (بدون مفتاح)",
-        "stage_new": "جديد", "stage_script": "سيناريو", "stage_voice": "صوت", "stage_video": "الفيديو جاهز", "exported": "تم التصدير", "link": "ربط الحساب", "cancel": "إلغاء", "link_help": "تُحفظ البيانات على هذا الجهاز فقط.", "posted": "تم النشر",
+        "stage_new": "جديد", "stage_script": "سيناريو", "stage_voice": "صوت", "stage_video": "الفيديو جاهز", "exported": "تم التصدير", "edit": "تعديل المشاهد", "rerender": "إعادة التصيير", "scene": "مشهد", "narration": "التعليق الصوتي", "bullets": "النقاط (كل نقطة في سطر)", "link": "ربط الحساب", "cancel": "إلغاء", "link_help": "تُحفظ البيانات على هذا الجهاز فقط.", "posted": "تم النشر",
         "step_script": "كتابة السيناريو", "step_voice": "تسجيل الصوت", "step_video": "تصيير الفيديو",
     },
 }

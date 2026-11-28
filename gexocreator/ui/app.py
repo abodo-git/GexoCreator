@@ -115,7 +115,9 @@ def main(page: ft.Page):
                 title=ft.Text(plat.name),
                 subtitle=ft.Text((L("linked") if linked else L("not_linked")) + " · " + (L("direct") if plat.mode == "direct" else L("export"))),
                 trailing=ft.Row(trail, tight=True), leading=ft.Icon(ft.Icons.SEND)))
-        return ft.Column([head, info, ft.ListView(rows, expand=True)], expand=True)
+        def to_edit(e):
+            st["view"] = 4; render()
+        return ft.Column([head, info, ft.TextButton(L("edit"), icon=ft.Icons.EDIT, on_click=to_edit), ft.ListView(rows, expand=True)], expand=True)
 
     def settings_view():
         key = ft.TextField(label=L("api_key"), password=True, can_reveal_password=True, value="", width=420,
@@ -130,14 +132,52 @@ def main(page: ft.Page):
             st["lang"] = ui.value; render(); snack(L("done"))
         return ft.Column([ui, key, ft.FilledButton(L("save"), on_click=save)], spacing=16)
 
-    VIEWS = [projects_view, new_view, publish_view, settings_view]
+    def edit_view():
+        p = st["current"]
+        if not p:
+            return ft.Text(L("no_projects"))
+        boxes = []
+        al = ft.TextAlign.RIGHT if p.lang == "ar" else ft.TextAlign.LEFT
+        for i, sc in enumerate(p.scenes):
+            tt = ft.TextField(label=f"{L('scene')} {i + 1}", value=sc.title, text_align=al, width=720)
+            nn = ft.TextField(label=L("narration"), value=sc.narration, multiline=True, min_lines=2, max_lines=4, text_align=al, width=720)
+            bb = ft.TextField(label=L("bullets"), value="\n".join(sc.bullets), multiline=True, min_lines=1, max_lines=3, text_align=al, width=720)
+            boxes.append((tt, nn, bb))
+        bar = ft.ProgressBar(value=0, visible=False)
+        status = ft.Text("")
+        btn = ft.FilledButton(L("rerender"), icon=ft.Icons.REFRESH)
+
+        def go(e):
+            for sc, (tt, nn, bb) in zip(p.scenes, boxes):
+                sc.title, sc.narration = tt.value, nn.value
+                sc.bullets = [x.strip() for x in bb.value.splitlines() if x.strip()][:3]
+            btn.disabled = True; bar.visible = True; page.update()
+
+            def work():
+                from ..core.pipeline import get_backend, stage_voice, stage_video
+                try:
+                    def pv(f): status.value = f"{L('step_voice')} {int(f * 100)}%"; bar.value = f / 2; page.update()
+                    def pr(f): status.value = f"{L('step_video')} {int(f * 100)}%"; bar.value = 0.5 + f / 2; page.update()
+                    stage_voice(p, get_backend(not config.get_secret("gemini_key")), OUT, pv)
+                    stage_video(p, OUT, pr)
+                    p.save(os.path.join(OUT, f"{p.id}.json"))
+                    st["view"] = 2
+                except Exception as ex:
+                    snack(f"{L('error')}: {ex}")
+                render()
+            threading.Thread(target=work, daemon=True).start()
+        btn.on_click = go
+        cols = [c for tup in boxes for c in tup]
+        return ft.Column(cols + [btn, bar, status], spacing=10, scroll=ft.ScrollMode.AUTO, expand=True)
+
+    VIEWS = [projects_view, new_view, publish_view, settings_view, edit_view]
     ICONS = [ft.Icons.DASHBOARD, ft.Icons.ADD_CIRCLE, ft.Icons.SEND, ft.Icons.SETTINGS]
     KEYS = ["projects", "new_project", "publish", "settings"]
 
     def render():
         page.rtl = is_rtl(st["lang"])
         page.controls.clear()
-        nav = ft.NavigationBar(selected_index=st["view"], destinations=[
+        nav = ft.NavigationBar(selected_index=min(st["view"], 3) if st["view"] != 4 else 2, destinations=[
             ft.NavigationBarDestination(icon=ICONS[i], label=L(KEYS[i])) for i in range(4)],
             on_change=lambda e: (st.update(view=int(e.control.selected_index)), render()))
         body = ft.Container(VIEWS[st["view"]](), padding=24, expand=True)

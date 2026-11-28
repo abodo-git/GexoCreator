@@ -70,7 +70,7 @@ class SceneRenderer:
             lines.append(cur)
         return lines
 
-    def frame(self, scene, t, dur, idx, accent_words=None):
+    def frame(self, scene, t, dur, idx, accent_words=None, bars=None, progress=0.0):
         W, H = self.W, self.H
         _, _, accent = PALETTES[scene.style % len(PALETTES)]
         img = self._bg(scene.style, t, dur)
@@ -118,6 +118,18 @@ class SceneRenderer:
                 d.ellipse((x0 + off, yy + bf.size * 0.35, x0 + off + dot, yy + bf.size * 0.35 + dot), fill=accent + (int(255 * ba),))
                 d.text((x0 + off + dot * 3, yy), bs, font=bf, fill=(255, 255, 255, int(235 * ba)))
         img = Image.alpha_composite(img, lay)
+        # audio-reactive bars + progress line
+        if bars is not None:
+            lay = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(lay)
+            n = len(bars); bw = W * 0.5 / n; base = int(H * 0.66); mh = H * 0.16
+            for k, v in enumerate(bars):
+                x0 = W * 0.25 + k * bw; h = 6 + v * mh
+                d.rounded_rectangle((x0 + bw * 0.15, base - h, x0 + bw * 0.85, base + h * 0.35), bw * 0.3, fill=accent + (int(90 + 140 * v),))
+            img = Image.alpha_composite(img, lay)
+        if progress:
+            lay = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(lay)
+            d.rectangle((0, H - 6, W * progress, H), fill=accent + (255,))
+            img = Image.alpha_composite(img, lay)
         # captions
         if accent_words:
             img = self._captions(img, accent_words, t, accent)
@@ -166,6 +178,25 @@ class SceneRenderer:
                     x += wl + f.getlength(" ")
                 k += 1
         return Image.alpha_composite(img, lay)
+
+
+def spectrum_bars(samples, t, n=28, win=0.06):
+    """Audio-reactive levels 0..1 for time t (seconds into the narration)."""
+    if samples is None or t < 0:
+        return np.zeros(n)
+    i = int(t * sfx.SR)
+    seg = samples[max(0, i - int(win * sfx.SR)): i + int(win * sfx.SR)]
+    if len(seg) < 64:
+        return np.zeros(n)
+    mag = np.abs(np.fft.rfft(seg * np.hanning(len(seg))))
+    freqs = np.fft.rfftfreq(len(seg), 1 / sfx.SR)
+    edges = np.geomspace(90, 5000, n + 1)
+    out = np.array([mag[(freqs >= a) & (freqs < b)].mean() if ((freqs >= a) & (freqs < b)).any() else 0 for a, b in zip(edges[:-1], edges[1:])])
+    if out.max() <= 0:
+        return np.zeros(n)
+    shape_ = (out / out.max()) ** 0.6
+    level = float(np.clip(np.sqrt((seg ** 2).mean()) * 9, 0, 1))
+    return np.clip(0.12 + shape_ * level, 0, 1) * (level > 0.02)
 
 
 def word_timing(text, start, end):
@@ -261,15 +292,15 @@ def render_video(project, out_path, progress=None, fps=FPS):
            "-r", str(fps), "-i", "-", "-i", wav, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", out_path]
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE)
-    last_img = None
+    audio = [read_wav(sc.audio_path) if sc.audio_path and os.path.exists(sc.audio_path) else None for sc in project.scenes]
     try:
         for fi in range(n_frames):
             t = fi / fps
             i = max(k for k, s in enumerate(starts) if s <= t) if t < acc else len(starts) - 1
             sc, ts, d = project.scenes[i], t - starts[i], durs[i]
-            img = r.frame(sc, min(ts, d), d, i, timings[i])
+            img = r.frame(sc, min(ts, d), d, i, timings[i], spectrum_bars(audio[i], ts - LEAD), t / total_s)
             if i > 0 and ts < TRANS:
-                prev = r.frame(project.scenes[i - 1], durs[i - 1], durs[i - 1], i - 1, None)
+                prev = r.frame(project.scenes[i - 1], durs[i - 1], durs[i - 1], i - 1, None, None, t / total_s)
                 img = blend(prev, img, ts / TRANS, sc.transition)
             p.stdin.write(img.tobytes())
             if progress and fi % fps == 0:

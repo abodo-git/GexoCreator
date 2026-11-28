@@ -53,3 +53,13 @@ def test_music_bed_ducks_under_voice(tmp_path):
     rd = lambda f: np.frombuffer(wave.open(str(tmp_path / f)).readframes(10**9), dtype=np.int16).astype(float)
     a, b = rd("a.wav"), rd("b.wav")
     assert len(a) == len(b) and np.abs(a - b).max() > 0 and np.abs(a).max() <= 32767
+
+
+def test_spectrum_bars_range():
+    import numpy as np
+    from gexocreator.video.render import spectrum_bars
+    from gexocreator.video import sfx
+    tone = np.sin(2 * np.pi * 440 * np.arange(sfx.SR) / sfx.SR).astype(np.float32) * 0.5
+    b = spectrum_bars(tone, 0.5)
+    assert len(b) == 28 and 0 <= b.min() and b.max() <= 1 and b.max() > 0.2
+    assert spectrum_bars(tone, -1).sum() == 0 and spectrum_bars(None, 1).sum() == 0
