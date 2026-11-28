@@ -35,3 +35,18 @@ def test_client(tmp_path, monkeypatch):
     assert open(out, "rb").read()[4:8] == b"ftyp"
     import json as _j; assert _j.load(open(tmp_path / "p.json"))["scenes"]
     srv.shutdown()
+
+
+def test_host_errors(tmp_path):
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(str(tmp_path), None))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_port}"
+    def code(path, data=None):
+        try:
+            urllib.request.urlopen(urllib.request.Request(base + path, data=data)); return 200
+        except urllib.error.HTTPError as e:
+            return e.code
+    assert code("/jobs", b"{}") == 400
+    assert code("/jobs/nope") == 404
+    assert code("/other") == 404
+    srv.shutdown()
