@@ -70,6 +70,49 @@ class SceneRenderer:
             lines.append(cur)
         return lines
 
+    def _lines(self, text, size, weight, max_w, max_lines):
+        """Wrap text; shrink the font until it fits max_lines. Returns (font, [(display_line, width)])."""
+        words = text.split() or [""]
+        while True:
+            f = font(size, weight, text)
+            lines, cur = [], []
+            for w in words:
+                trial = " ".join(cur + [w])
+                if cur and f.getlength(shape(trial)) > max_w:
+                    lines.append(" ".join(cur)); cur = [w]
+                else:
+                    cur.append(w)
+            lines.append(" ".join(cur))
+            ok = len(lines) <= max_lines and all(f.getlength(shape(x)) <= max_w for x in lines)
+            if ok or size <= 16:
+                return f, [(shape(x), f.getlength(shape(x))) for x in lines]
+            size -= 2
+
+    def layout(self, scene):
+        key = (scene.title, tuple(scene.bullets))
+        if getattr(self, "_lk", None) == key:
+            return self._lv
+        W, H = self.W, self.H
+        max_w = W - 2 * int(W * 0.08)
+        tf, tl = self._lines(scene.title, int(min(H * 0.085, W * 0.1)), "bold", max_w, 2)
+        ty = int(H * 0.10)
+        t_end = ty + len(tl) * tf.size * 1.25 + 8
+        y = t_end + H * 0.05
+        blocks = []
+        bsize = int(min(H * 0.05, W * 0.052))
+        for b in scene.bullets[:3]:
+            dot = int(bsize * 0.28)
+            bf, bl = self._lines(b, bsize, "regular", max_w - dot * 3, 2)
+            blocks.append((bf, bl, max(w for _, w in bl), y, dot))
+            y += len(bl) * bf.size * 1.3 + bf.size * 0.6
+        cap_lh = int(min(H * 0.052, W * 0.058)) * 1.35
+        cap_top = H * 0.86 - (3 if H > W else 2) * cap_lh - 24
+        mh = max(H * 0.04, min(H * 0.16, (cap_top - y - H * 0.04) / 1.4))
+        base = cap_top - H * 0.025 - mh * 0.35
+        self._lk = key
+        self._lv = {"tf": tf, "title": tl, "title_w": max(w for _, w in tl), "ty": ty, "bullets": blocks, "bars": (base, mh)}
+        return self._lv
+
     def frame(self, scene, t, dur, idx, accent_words=None, bars=None, progress=0.0):
         W, H = self.W, self.H
         _, _, accent = PALETTES[scene.style % len(PALETTES)]
@@ -87,41 +130,41 @@ class SceneRenderer:
         d = ImageDraw.Draw(lay)
         margin = int(W * 0.08)
         max_w = W - 2 * margin
+        L = self.layout(scene)
         # title: slide up + fade in
         a = ease(t / 0.6)
-        f, s = self._fit(scene.title, int(H * 0.085), "bold", max_w)
-        tw = f.getlength(s)
-        x = (W - tw) / 2
-        y = int(H * 0.14) + (1 - a) * 40
-        bar_w = int(tw * a)
-        d.rounded_rectangle(((W - bar_w) / 2, y + f.size * 1.35, (W + bar_w) / 2, y + f.size * 1.35 + 6), 3, fill=accent + (255,))
-        d.text((x + 2, y + 3), s, font=f, fill=(0, 0, 0, int(120 * a)))
-        d.text((x, y), s, font=f, fill=(255, 255, 255, int(255 * a)))
+        tf = L["tf"]
+        y = L["ty"] + (1 - a) * 40
+        for li, (ls, lw) in enumerate(L["title"]):
+            yy = y + li * tf.size * 1.25
+            x = (W - lw) / 2
+            d.text((x + 2, yy + 3), ls, font=tf, fill=(0, 0, 0, int(120 * a)))
+            d.text((x, yy), ls, font=tf, fill=(255, 255, 255, int(255 * a)))
+        ly = y + len(L["title"]) * tf.size * 1.25 + tf.size * 0.3
+        bar_w = int(L["title_w"] * a)
+        d.rounded_rectangle(((W - bar_w) / 2, ly, (W + bar_w) / 2, ly + 6), 3, fill=accent + (255,))
         # bullets: staggered
-        by = int(H * 0.34)
-        for i, b in enumerate(scene.bullets[:3]):
-            bf = font(int(H * 0.05), "regular", b)
+        for i, blk in enumerate(L["bullets"]):
             ba = ease((t - 0.7 - i * 0.35) / 0.5)
             if ba <= 0:
                 continue
-            bs = shape(b)
-            bw = bf.getlength(bs)
-            dot = int(bf.size * 0.28)
+            bf, lines, bw, yy, dot = blk
             off = (1 - ba) * 60 * (1 if self.rtl else -1)
             row_w = bw + dot * 3
             x0 = (W + row_w) / 2 if self.rtl else (W - row_w) / 2
-            yy = by + i * int(bf.size * 1.9)
             if self.rtl:
                 d.ellipse((x0 + off - dot * 2, yy + bf.size * 0.35, x0 + off - dot, yy + bf.size * 0.35 + dot), fill=accent + (int(255 * ba),))
-                d.text((x0 + off - dot * 3 - bw, yy), bs, font=bf, fill=(255, 255, 255, int(235 * ba)))
             else:
                 d.ellipse((x0 + off, yy + bf.size * 0.35, x0 + off + dot, yy + bf.size * 0.35 + dot), fill=accent + (int(255 * ba),))
-                d.text((x0 + off + dot * 3, yy), bs, font=bf, fill=(255, 255, 255, int(235 * ba)))
+            for li, (ls, lw) in enumerate(lines):
+                ty = yy + li * bf.size * 1.3
+                tx = (x0 + off - dot * 3 - lw) if self.rtl else (x0 + off + dot * 3)
+                d.text((tx, ty), ls, font=bf, fill=(255, 255, 255, int(235 * ba)))
         img = Image.alpha_composite(img, lay)
         # audio-reactive bars + progress line
         if bars is not None:
             lay = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(lay)
-            n = len(bars); bw = W * 0.5 / n; base = int(H * 0.66); mh = H * 0.16
+            n = len(bars); bw = W * 0.5 / n; base, mh = L["bars"]
             for k, v in enumerate(bars):
                 x0 = W * 0.25 + k * bw; h = 6 + v * mh
                 d.rounded_rectangle((x0 + bw * 0.15, base - h, x0 + bw * 0.85, base + h * 0.35), bw * 0.3, fill=accent + (int(90 + 140 * v),))
@@ -145,9 +188,10 @@ class SceneRenderer:
                 cur = i
         if t < timed[0][1] - 0.05:
             return img
-        grp = cur // 7
-        chunk = timed[grp * 7:(grp + 1) * 7]
-        f = font(int(H * 0.052), "bold")
+        CH = 5 if H > W else 7
+        grp = cur // CH
+        chunk = timed[grp * CH:(grp + 1) * CH]
+        f = font(int(min(H * 0.052, W * 0.058)), "bold")
         words = [w for w, _, _ in chunk]
         max_w = W * 0.84
         lines = self._wrap(words, f, max_w)
@@ -167,7 +211,7 @@ class SceneRenderer:
                 ws = shape(w)
                 fw = font(f.size, "bold", w)
                 wl = fw.getlength(ws)
-                active = (grp * 7 + k) == cur
+                active = (grp * CH + k) == cur
                 col = accent + (255,) if active else (255, 255, 255, 255)
                 if self.rtl:
                     x -= wl

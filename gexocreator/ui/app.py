@@ -4,6 +4,7 @@ import glob, os, threading
 import flet as ft
 from ..core import config
 from ..core.i18n import t, is_rtl
+from ..core.errors import friendly
 from ..core.project import Project
 from ..core.pipeline import run_all
 from ..core.gemini import VOICES
@@ -81,7 +82,7 @@ def main(page: ft.Page):
                     run_all(p, OUT, demo.value, prog)
                     st["current"] = p; st["view"] = 2
                 except Exception as ex:
-                    snack(f"{L('error')}: {ex}"); btn.disabled = False; bar.visible = False
+                    snack(friendly(ex, st["lang"])); btn.disabled = False; bar.visible = False
                 render()
             threading.Thread(target=work, daemon=True).start()
         btn.on_click = go
@@ -174,7 +175,7 @@ def main(page: ft.Page):
                     p.save(os.path.join(OUT, f"{p.id}.json"))
                     st["view"] = 2
                 except Exception as ex:
-                    snack(f"{L('error')}: {ex}")
+                    snack(friendly(ex, st["lang"]))
                 render()
             threading.Thread(target=work, daemon=True).start()
         btn.on_click = go

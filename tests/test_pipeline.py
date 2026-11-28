@@ -100,3 +100,16 @@ def test_parallel_render_matches_serial(tmp_path):
     def md5(f):
         return subprocess.check_output(["ffmpeg", "-loglevel", "error", "-i", f, "-map", "0:v", "-f", "md5", "-"]).decode()
     assert md5(a) == md5(c)
+
+
+def test_portrait_layout_no_overlap():
+    from gexocreator.video.render import SceneRenderer
+    from gexocreator.core.project import Scene
+    r = SceneRenderer(720, 1280, "en")
+    sc = Scene(title="A very long title that needs two lines to fit", bullets=["x " * 20, "short", "another quite long bullet point here for wrapping"])
+    L = r.layout(sc)
+    last = L["bullets"][-1]
+    bullets_end = last[3] + len(last[1]) * last[0].size * 1.3
+    base, mh = L["bars"]
+    assert bullets_end <= base - mh * 0.9 + 1 and len(L["title"]) <= 2
+    assert all(w <= 720 for _, ln, w, _, _ in L["bullets"])
