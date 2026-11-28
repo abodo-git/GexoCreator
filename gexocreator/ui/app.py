@@ -68,7 +68,8 @@ def main(page: ft.Page):
                 return
             if not demo.value and not config.get_secret("gemini_key"):
                 snack(L("need_key")); return
-            p = Project(idea=idea.value.strip(), lang=lang.value, aspect=aspect.value, tone=tone.value, voice=voice.value)
+            p = Project(idea=idea.value.strip(), lang=lang.value, aspect=aspect.value, tone=tone.value, voice=voice.value,
+                        logo_path=config.load_settings().get("logo_path", ""))
             btn.disabled = True; bar.visible = True; page.update()
             names = {"script": "step_script", "voice": "step_voice", "video": "step_video"}
 
@@ -137,12 +138,14 @@ def main(page: ft.Page):
         ui = ft.Dropdown(label=L("ui_language"), value=st["lang"], width=200,
                          options=[ft.DropdownOption("en", "English"), ft.DropdownOption("ar", "العربية")])
 
+        logo = ft.TextField(label=L("logo"), value=config.load_settings().get("logo_path", ""), width=420, text_align=ft.TextAlign.LEFT)
+
         def save(e):
             if key.value:
                 config.set_secret("gemini_key", key.value)
-            s = config.load_settings(); s["ui_lang"] = ui.value; config.save_settings(s)
+            s = config.load_settings(); s["ui_lang"] = ui.value; s["logo_path"] = logo.value.strip(); config.save_settings(s)
             st["lang"] = ui.value; render(); snack(L("done"))
-        return ft.Column([ui, key, ft.FilledButton(L("save"), on_click=save)], spacing=16)
+        return ft.Column([ui, key, logo, ft.FilledButton(L("save"), on_click=save)], spacing=16)
 
     def edit_view():
         p = st["current"]

@@ -138,3 +138,18 @@ def test_word_timing_follows_pause():
     assert w[1][1] < 1.0 and w[2][1] >= 1.9
     assert w[2][1] > flat[2][1]
     assert word_timing_audio("x y", 0.0, np.zeros(10, np.float32))[0][0] == "x"
+
+
+def test_picture_and_logo(tmp_path):
+    from PIL import Image
+    from gexocreator.video.render import SceneRenderer
+    from gexocreator.core.project import Scene
+    pic = tmp_path / "p.png"; Image.new("RGB", (400, 300), (250, 20, 20)).save(pic)
+    logo = tmp_path / "l.png"; Image.new("RGBA", (100, 40), (0, 255, 0, 255)).save(logo)
+    r = SceneRenderer(640, 360, "en"); r.logo_path = str(logo)
+    im = r.frame(Scene(title="T", narration="x", image_path=str(pic)), 1.0, 5, 0)
+    px = im.getpixel((20, 340))
+    assert px[0] > px[1] + 40                       # red picture, darkened but present
+    assert im.getpixel((640 - 30, 20))[1] > 150     # green logo top-right
+    bad = r.frame(Scene(title="T", narration="x", image_path="/nope.png"), 1.0, 5, 0)
+    assert bad.size == (640, 360)                   # falls back to gradient

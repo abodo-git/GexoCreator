@@ -35,6 +35,41 @@ class SceneRenderer:
         self.rtl = lang == "ar"
         self.bg = {}
 
+    def _picture(self, path, t, dur):
+        """Cover-fit picture with slow zoom, darkened for text contrast. None if unreadable."""
+        key = ("pic", path)
+        if key not in self.bg:
+            try:
+                im = Image.open(path).convert("RGB")
+            except Exception:
+                self.bg[key] = None
+                return None
+            W, H = self.W, self.H
+            sc = max(W * 1.15 / im.width, H * 1.15 / im.height)
+            self.bg[key] = im.resize((int(im.width * sc), int(im.height * sc)), Image.LANCZOS)
+        im = self.bg[key]
+        if im is None:
+            return None
+        W, H = self.W, self.H
+        z = 1 + 0.06 * min(1.0, t / max(dur, 0.1))
+        cw, ch = int(W / z * 1.0), int(H / z * 1.0)
+        l, tp = (im.width - cw) // 2, (im.height - ch) // 2
+        out = im.crop((l, tp, l + cw, tp + ch)).resize((W, H), Image.BILINEAR)
+        return Image.blend(out, Image.new("RGB", (W, H), (8, 8, 16)), 0.55).convert("RGBA")
+
+    def _logo(self, path):
+        key = ("logo", path)
+        if key not in self.bg:
+            try:
+                im = Image.open(path).convert("RGBA")
+                h = int(self.H * 0.07)
+                im = im.resize((max(1, int(im.width * h / im.height)), h), Image.LANCZOS)
+                a = im.getchannel("A").point(lambda v: int(v * 0.85)); im.putalpha(a)
+                self.bg[key] = im
+            except Exception:
+                self.bg[key] = None
+        return self.bg[key]
+
     def _bg(self, style, t, dur):
         W, H = self.W, self.H
         if style not in self.bg:
@@ -151,7 +186,7 @@ class SceneRenderer:
     def frame(self, scene, t, dur, idx, accent_words=None, bars=None, progress=0.0):
         W, H = self.W, self.H
         _, _, accent = PALETTES[scene.style % len(PALETTES)]
-        img = self._bg(scene.style, t, dur)
+        img = (scene.image_path and self._picture(scene.image_path, t, dur)) or self._bg(scene.style, t, dur)
         lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         d = ImageDraw.Draw(lay)
         # drifting translucent circles
@@ -209,6 +244,11 @@ class SceneRenderer:
             lay = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(lay)
             d.rectangle((0, H - 6, W * progress, H), fill=accent + (255,))
             img = Image.alpha_composite(img, lay)
+        if getattr(self, "logo_path", ""):
+            lg = self._logo(self.logo_path)
+            if lg is not None:
+                m = int(W * 0.03)
+                img.alpha_composite(lg, (W - lg.width - m, m) if not self.rtl else (m, m))
         # captions
         if accent_words:
             img = self._captions(img, accent_words, t, accent)
@@ -395,7 +435,8 @@ def _init_worker(project_dict, fps, total_s):
     starts, acc = [], 0.0
     for dd in durs:
         starts.append(acc); acc += dd
-    _G.update(proj=proj, r=SceneRenderer(W, H, proj.lang), durs=durs, starts=starts, acc=acc, fps=fps, total_s=total_s,
+    _r = SceneRenderer(W, H, proj.lang); _r.logo_path = proj.logo_path
+    _G.update(proj=proj, r=_r, durs=durs, starts=starts, acc=acc, fps=fps, total_s=total_s,
               audio=[read_wav(sc.audio_path) if sc.audio_path and os.path.exists(sc.audio_path) else None for sc in proj.scenes])
     _G["timings"] = [word_timing_audio(sc.narration, LEAD, a) if a is not None else word_timing(sc.narration, LEAD, LEAD + max(1.5, sc.duration))
                      for sc, a in zip(proj.scenes, _G["audio"])]

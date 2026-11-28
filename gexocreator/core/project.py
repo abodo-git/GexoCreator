@@ -14,6 +14,7 @@ class Scene:
     transition: str = "fade"       # fade | slide | zoom | wipe
     audio_path: str = ""           # narration wav
     duration: float = 0.0          # seconds, from the wav
+    image_path: str = ""           # optional background picture (cover-fit, darkened)
 
 
 @dataclass
@@ -29,6 +30,7 @@ class Project:
     video_path: str = ""
     caption_text: str = ""         # social caption
     hashtags: List[str] = field(default_factory=list)
+    logo_path: str = ""            # optional watermark, top corner
     stage: str = "new"             # new | script | voice | video | done
     created: float = field(default_factory=time.time)
 
