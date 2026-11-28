@@ -1,0 +1,26 @@
+import json, os, threading, time, urllib.request, urllib.error
+from http.server import ThreadingHTTPServer
+from gexocreator.server.host import make_handler
+
+def test_host_roundtrip(tmp_path, monkeypatch):
+    monkeypatch.setenv("GEXO_X264_PRESET", "ultrafast")
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(str(tmp_path), "tok"))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_port}"
+    def req(path, data=None, auth=True):
+        r = urllib.request.Request(base + path, data=json.dumps(data).encode() if data else None,
+                                   headers={"Authorization": "Bearer tok"} if auth else {})
+        return urllib.request.urlopen(r)
+    try:
+        req("/jobs", {"idea": "x"}, auth=False); assert False
+    except urllib.error.HTTPError as e:
+        assert e.code == 401
+    jid = json.loads(req("/jobs", {"idea": "cats", "demo": True, "scenes": 2}).read())["id"]
+    for _ in range(180):
+        st = json.loads(req(f"/jobs/{jid}").read())
+        if st["status"] != "running": break
+        time.sleep(1)
+    assert st["status"] == "done", st
+    data = req(f"/jobs/{jid}/video").read()
+    assert data[4:8] == b"ftyp"
+    srv.shutdown()
