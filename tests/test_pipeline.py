@@ -113,3 +113,12 @@ def test_portrait_layout_no_overlap():
     base, mh = L["bars"]
     assert bullets_end <= base - mh * 0.9 + 1 and len(L["title"]) <= 2
     assert all(w <= 720 for _, ln, w, _, _ in L["bullets"])
+
+
+def test_all_motifs_render():
+    from gexocreator.video.render import SceneRenderer
+    from gexocreator.core.project import Scene
+    r = SceneRenderer(640, 360, "en")
+    for st in range(5):
+        im = r.frame(Scene(title="T", bullets=["a"], narration="x", style=st), 2.0, 5, 0)
+        assert im.size == (640, 360)

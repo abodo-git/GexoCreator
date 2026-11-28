@@ -55,3 +55,20 @@ def test_youtube_and_facebook_flow(tmp_path, monkeypatch):
     assert manager.publish(p, "youtube", str(tmp_path / "o"))["detail"] == "https://youtu.be/VID1"
     assert manager.publish(p, "facebook", str(tmp_path / "o"))["detail"] == "facebook:FB1"
     assert ("PUT", "https://upload/loc") in calls
+
+
+def test_bluesky_flow(tmp_path, monkeypatch):
+    import json
+    from gexocreator.core import config; config.HOME = str(tmp_path / "h")
+    manager.link("bluesky", {"handle": "a.bsky.social", "app_password": "x"})
+    p = proj(tmp_path)
+    sent = []
+    def req(m, url, h=None, d=None, timeout=0):
+        sent.append(url.rsplit(".", 1)[-1])
+        if url.endswith("createSession"): return 200, {"accessJwt": "j", "did": "did:plc:1"}
+        if url.endswith("uploadBlob"): return 200, {"blob": {"ref": "r"}}
+        rec = json.loads(d)["record"]; assert rec["embed"]["aspectRatio"] == {"width": 16, "height": 9} and len(rec["text"]) <= 300
+        return 200, {"uri": "at://did:plc:1/app.bsky.feed.post/3"}
+    monkeypatch.setattr(http, "request", req)
+    assert manager.publish(p, "bluesky", str(tmp_path / "o"))["detail"].startswith("at://")
+    assert sent == ["createSession", "uploadBlob", "createRecord"]

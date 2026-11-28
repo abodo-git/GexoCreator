@@ -70,6 +70,41 @@ class SceneRenderer:
             lines.append(cur)
         return lines
 
+    def _motif(self, d, style, t, accent):
+        """Per-style animated background motif (kept low-contrast so text stays readable)."""
+        W, H = self.W, self.H
+        c = accent + (30,)
+        m = style % 5
+        if m == 0:   # rotating rings
+            cx, cy = W * 0.82, H * 0.2
+            for k in range(3):
+                r = min(W, H) * (0.10 + 0.07 * k)
+                a0 = (t * 40 * (1 if k % 2 else -1)) % 360
+                d.arc((cx - r, cy - r, cx + r, cy + r), a0, a0 + 250, fill=c, width=max(3, int(H * 0.006)))
+        elif m == 1:  # rising bubbles
+            for k in range(9):
+                x = W * ((k * 0.137 + 0.05) % 1)
+                y = H * (1.1 - ((t * 0.08 + k * 0.11) % 1.2))
+                r = min(W, H) * (0.012 + 0.008 * (k % 3))
+                d.ellipse((x - r, y - r, x + r, y + r), outline=c, width=3)
+        elif m == 2:  # sliding diagonal stripes
+            off = (t * 30) % 80
+            for k in range(-4, int(W / 80) + 6):
+                x = k * 80 + off
+                d.line((x, H, x + H * 0.4, H * 0.55), fill=accent + (18,), width=int(max(6, W * 0.012)))
+        elif m == 3:  # grid of pulsing dots
+            for i in range(8):
+                for j in range(4):
+                    pulse = 0.5 + 0.5 * math.sin(t * 2 + i * 0.6 + j)
+                    r = 3 + 4 * pulse
+                    x, y = W * (0.06 + i * 0.04), H * (0.78 + j * 0.04)
+                    d.ellipse((x - r, y - r, x + r, y + r), fill=accent + (int(30 + 50 * pulse),))
+        else:        # orbiting dot on a ring
+            cx, cy, r = W * 0.15, H * 0.82, min(W, H) * 0.09
+            d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=c, width=3)
+            a = t * 2.2
+            d.ellipse((cx + r * math.cos(a) - 9, cy + r * math.sin(a) - 9, cx + r * math.cos(a) + 9, cy + r * math.sin(a) + 9), fill=accent + (110,))
+
     def _lines(self, text, size, weight, max_w, max_lines):
         """Wrap text; shrink the font until it fits max_lines. Returns (font, [(display_line, width)])."""
         words = text.split() or [""]
@@ -125,6 +160,7 @@ class SceneRenderer:
             cx = int(W * (0.15 + 0.22 * k) + math.sin(t * 0.7 + k * 1.7) * W * 0.04)
             cy = int(H * (0.25 + 0.15 * ((k * 3) % 4)) + math.cos(t * 0.5 + k) * H * 0.03)
             d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=accent + (22,))
+        self._motif(d, scene.style, t, accent)
         img = Image.alpha_composite(img, lay)
         lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         d = ImageDraw.Draw(lay)

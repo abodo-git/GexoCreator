@@ -25,6 +25,7 @@ PLATFORMS = {p.id: p for p in [
     Platform("tiktok", "TikTok", "export", 2200, 600, ("9:16",), (), "Content Posting API needs approval."),
     Platform("x", "X", "export", 280, 140, ("16:9", "9:16", "1:1"), (), "Paid API tier."),
     Platform("linkedin", "LinkedIn", "export", 3000, 600, ("16:9", "1:1", "9:16"), (), "Needs Marketing/Share partner access."),
+    Platform("bluesky", "Bluesky", "direct", 300, 180, ("16:9", "9:16", "1:1"), ("handle", "app_password"), "Use an app password (Settings > Privacy and security). Video max 3 min, 50 MB."),
     Platform("pinterest", "Pinterest", "export", 500, 300, ("9:16", "1:1"), ()),
     Platform("threads", "Threads", "export", 500, 300, ("9:16", "1:1", "16:9"), ()),
     Platform("snapchat", "Snapchat", "export", 250, 60, ("9:16",), ()),
