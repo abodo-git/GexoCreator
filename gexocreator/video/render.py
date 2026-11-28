@@ -279,6 +279,36 @@ def spectrum_bars(samples, t, n=28, win=0.06):
     return np.clip(0.12 + shape_ * level, 0, 1) * (level > 0.02)
 
 
+def word_timing_audio(text, start, samples, sr=None, thresh=0.015, frame=0.02):
+    """Place words on the speech envelope: boundaries follow cumulative *voiced* time, so pauses
+    (commas, sentence ends) fall between words instead of stretching them. Falls back to length weighting."""
+    sr = sr or sfx.SR
+    words = text.split()
+    if not words:
+        return []
+    n = int(frame * sr)
+    k = len(samples) // n
+    dur = len(samples) / sr
+    if k < 4:
+        return word_timing(text, start, start + dur)
+    rms = np.sqrt((samples[: k * n].reshape(k, n) ** 2).mean(axis=1))
+    voiced = (rms > thresh).astype(float)
+    if voiced.sum() < len(words):
+        return word_timing(text, start, start + dur)
+    cum = np.concatenate([[0], np.cumsum(voiced)]) * frame
+    total = cum[-1]
+    wts = np.array([len(w) + 2 for w in words], float)
+    edges = np.concatenate([[0], np.cumsum(wts)]) / wts.sum() * total
+    t_end = lambda v: float(np.searchsorted(cum, v, side="left")) * frame
+    t_start = lambda v: max(0.0, float(np.searchsorted(cum, v, side="right") - 1)) * frame
+    out = []
+    for i, w in enumerate(words):
+        a, b = t_start(edges[i]), t_end(edges[i + 1])
+        out.append((w, start + a, start + max(b, a + 0.05)))
+    # words are contiguous in voiced time; stretch each word's end to the next start so the highlight never drops
+    return [(w, a, (out[i + 1][1] if i + 1 < len(out) else e)) for i, (w, a, e) in enumerate(out)]
+
+
 def word_timing(text, start, end):
     words = text.split()
     if not words:
@@ -366,8 +396,9 @@ def _init_worker(project_dict, fps, total_s):
     for dd in durs:
         starts.append(acc); acc += dd
     _G.update(proj=proj, r=SceneRenderer(W, H, proj.lang), durs=durs, starts=starts, acc=acc, fps=fps, total_s=total_s,
-              timings=[word_timing(sc.narration, LEAD, LEAD + max(1.5, sc.duration)) for sc in proj.scenes],
               audio=[read_wav(sc.audio_path) if sc.audio_path and os.path.exists(sc.audio_path) else None for sc in proj.scenes])
+    _G["timings"] = [word_timing_audio(sc.narration, LEAD, a) if a is not None else word_timing(sc.narration, LEAD, LEAD + max(1.5, sc.duration))
+                     for sc, a in zip(proj.scenes, _G["audio"])]
 
 
 def _frame_bytes(fi):

@@ -122,3 +122,19 @@ def test_all_motifs_render():
     for st in range(5):
         im = r.frame(Scene(title="T", bullets=["a"], narration="x", style=st), 2.0, 5, 0)
         assert im.size == (640, 360)
+
+
+def test_word_timing_follows_pause():
+    import numpy as np
+    from gexocreator.video.render import word_timing_audio, word_timing
+    from gexocreator.video import sfx
+    sr = sfx.SR
+    tone = lambda d: (np.sin(2 * np.pi * 200 * np.arange(int(d * sr)) / sr) * 0.3).astype(np.float32)
+    sig = np.concatenate([tone(1.0), np.zeros(int(1.0 * sr), np.float32), tone(1.0)])   # pause in the middle
+    w = word_timing_audio("aa bb cc dd", 0.0, sig)
+    assert len(w) == 4
+    flat = word_timing("aa bb cc dd", 0.0, 3.0)
+    # 2nd word must end by ~1.0 s (before the pause) in audio timing, but the flat timing puts it at 1.5 s
+    assert w[1][1] < 1.0 and w[2][1] >= 1.9
+    assert w[2][1] > flat[2][1]
+    assert word_timing_audio("x y", 0.0, np.zeros(10, np.float32))[0][0] == "x"
