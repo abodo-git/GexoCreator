@@ -30,3 +30,15 @@ def multipart(fields: dict, file_field: str, file_path: str):
         out += f.read()
     out += f"\r\n--{b}--\r\n".encode()
     return bytes(out), {"Content-Type": f"multipart/form-data; boundary={b}"}
+
+
+def request_with_headers(method, url, headers=None, data=None, timeout=300):
+    """Returns (status, Location header). Used by resumable upload init."""
+    req = urllib.request.Request(url, data=data, method=method, headers=headers or {})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, r.headers.get("Location", "")
+    except urllib.error.HTTPError as e:
+        raise HttpError(f"HTTP {e.code}: {e.read()[:300].decode('utf-8', 'replace')}")
+    except urllib.error.URLError as e:
+        raise HttpError(f"network: {e.reason}")

@@ -207,11 +207,23 @@ def read_wav(path):
     return np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
 
 
-def build_audio(project, durations, out_wav):
+def build_audio(project, durations, out_wav, music=True):
     total = sum(durations) + 1.0
     track = np.zeros(int(total * sfx.SR) + 10, dtype=np.float32)
     t0 = 0.0
     wh, pp, ch = sfx.whoosh(), sfx.pop(), sfx.chime()
+    if music:
+        bed = sfx.music_bed(total)
+        duck = np.ones(len(bed), dtype=np.float32)
+        t0d = 0.0
+        for sc, d in zip(project.scenes, durations):
+            a = int((t0d + LEAD) * sfx.SR); b = a + int(max(1.5, sc.duration) * sfx.SR)
+            duck[a:b] = 0.45
+            t0d += d
+        k = np.ones(int(0.25 * sfx.SR)) / int(0.25 * sfx.SR)
+        duck = np.convolve(duck, k, mode="same").astype(np.float32)
+        n = min(len(track), len(bed))
+        track[:n] += bed[:n] * duck[:n]
     for i, (sc, d) in enumerate(zip(project.scenes, durations)):
         if sc.audio_path and os.path.exists(sc.audio_path):
             sfx.mix_into(track, read_wav(sc.audio_path), t0 + LEAD, 1.0)

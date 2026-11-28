@@ -42,4 +42,29 @@ def wordpress(project, creds):
     return p.get("link")
 
 
-PUBLISHERS = {"telegram": telegram, "mastodon": mastodon, "wordpress": wordpress}
+def youtube(project, creds):
+    import urllib.parse as up
+    _, tok = http.request("POST", "https://oauth2.googleapis.com/token", {"Content-Type": "application/x-www-form-urlencoded"},
+                          up.urlencode({"client_id": creds["client_id"], "client_secret": creds["client_secret"],
+                                        "refresh_token": creds["refresh_token"], "grant_type": "refresh_token"}).encode())
+    auth = {"Authorization": f"Bearer {tok['access_token']}"}
+    meta = {"snippet": {"title": project.title[:100], "description": _text(project, "youtube"),
+                        "tags": [h.lstrip("#") for h in project.hashtags][:15]},
+            "status": {"privacyStatus": "private", "selfDeclaredMadeForKids": False}}
+    size = __import__("os").path.getsize(project.video_path)
+    init = "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status"
+    _, loc = http.request_with_headers("POST", init, {**auth, "Content-Type": "application/json; charset=UTF-8",
+                                       "X-Upload-Content-Length": str(size), "X-Upload-Content-Type": "video/mp4"}, json.dumps(meta).encode())
+    with open(project.video_path, "rb") as f:
+        _, v = http.request("PUT", loc, {"Content-Type": "video/mp4"}, f.read())
+    return f"https://youtu.be/{v['id']}"
+
+
+def facebook(project, creds):
+    body, h = http.multipart({"access_token": creds["page_token"], "description": _text(project, "facebook"), "title": project.title},
+                             "source", project.video_path)
+    _, r = http.request("POST", f"https://graph-video.facebook.com/v19.0/{creds['page_id']}/videos", h, body)
+    return f"facebook:{r['id']}"
+
+
+PUBLISHERS = {"youtube": youtube, "facebook": facebook, "telegram": telegram, "mastodon": mastodon, "wordpress": wordpress}

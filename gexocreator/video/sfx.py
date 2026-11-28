@@ -42,3 +42,22 @@ def mix_into(track, clip, at_sec, gain=1.0):
         return
     seg = clip[: len(track) - i] * gain
     track[i:i + len(seg)] += seg
+
+
+def music_bed(dur, seed=7):
+    """Soft ambient pad (Am - F - C - G, slow), 24 kHz mono. Synthesized, no licensing."""
+    n = int(SR * dur)
+    t = np.arange(n) / SR
+    chords = [(220.0, 261.63, 329.63), (174.61, 220.0, 261.63), (261.63, 329.63, 392.0), (196.0, 246.94, 293.66)]
+    out = np.zeros(n)
+    seg = 4.0
+    for i in range(int(dur / seg) + 1):
+        a, b = int(i * seg * SR), min(n, int((i + 1) * seg * SR))
+        if a >= n:
+            break
+        tt = t[a:b] - t[a]
+        env = np.minimum(1, np.minimum(tt / 0.8, (seg - tt) / 0.8)).clip(0)
+        for f in chords[i % 4]:
+            out[a:b] += (np.sin(2 * np.pi * f * (t[a:b])) + 0.4 * np.sin(2 * np.pi * f * 2.003 * t[a:b])) * env
+    out *= 0.5 + 0.5 * np.sin(2 * np.pi * 0.12 * t)   # slow swell
+    return (out / (np.abs(out).max() + 1e-9) * 0.12).astype(np.float32)

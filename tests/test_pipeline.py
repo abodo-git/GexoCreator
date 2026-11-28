@@ -40,3 +40,16 @@ def test_end_to_end_ar_vertical(tmp_path):
     out = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "stream=width,height", "-of", "json", p.video_path])
     s = json.loads(out)["streams"][0]
     assert (s["width"], s["height"]) == ASPECTS["9:16"] and p.stage == "video"
+
+
+def test_music_bed_ducks_under_voice(tmp_path):
+    import numpy as np, wave
+    from gexocreator.video.render import build_audio, LEAD
+    from gexocreator.video import sfx
+    p = Project(idea="x"); stage_script(p, MockBackend(), 2); stage_voice(p, MockBackend(), str(tmp_path))
+    durs = [s.duration + 0.85 for s in p.scenes]
+    build_audio(p, durs, str(tmp_path / "a.wav"), music=True)
+    build_audio(p, durs, str(tmp_path / "b.wav"), music=False)
+    rd = lambda f: np.frombuffer(wave.open(str(tmp_path / f)).readframes(10**9), dtype=np.int16).astype(float)
+    a, b = rd("a.wav"), rd("b.wav")
+    assert len(a) == len(b) and np.abs(a - b).max() > 0 and np.abs(a).max() <= 32767

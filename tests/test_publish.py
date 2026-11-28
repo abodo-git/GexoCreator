@@ -37,3 +37,21 @@ def test_export_layout_flat(tmp_path):
     p = proj(tmp_path)
     r = manager.publish(p, "tiktok", str(tmp_path / "o"))
     assert sorted(os.listdir(r["detail"])) == ["caption.txt", "reminder.ics", "spec.json", "video.mp4"]
+
+
+def test_youtube_and_facebook_flow(tmp_path, monkeypatch):
+    from gexocreator.core import config; config.HOME = str(tmp_path / "h")
+    manager.link("youtube", {"client_id": "a", "client_secret": "b", "refresh_token": "c"})
+    manager.link("facebook", {"page_id": "9", "page_token": "t"})
+    p = proj(tmp_path)
+    calls = []
+    def req(m, url, h=None, d=None, timeout=0):
+        calls.append((m, url.split("?")[0]))
+        if "oauth2" in url: return 200, {"access_token": "x"}
+        if m == "PUT": return 200, {"id": "VID1"}
+        return 200, {"id": "FB1"}
+    monkeypatch.setattr(http, "request", req)
+    monkeypatch.setattr(http, "request_with_headers", lambda *a, **k: (200, "https://upload/loc"))
+    assert manager.publish(p, "youtube", str(tmp_path / "o"))["detail"] == "https://youtu.be/VID1"
+    assert manager.publish(p, "facebook", str(tmp_path / "o"))["detail"] == "facebook:FB1"
+    assert ("PUT", "https://upload/loc") in calls

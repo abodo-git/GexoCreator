@@ -99,10 +99,22 @@ def main(page: ft.Page):
             def act(e, pid=pid):
                 r = manager.publish(p, pid, os.path.join(OUT, p.id + "_export"))
                 snack(f"{PLATFORMS[pid].name}: {L(r['status'])}")
+            def link_dlg(e, pid=pid):
+                plat_ = PLATFORMS[pid]
+                fields = [ft.TextField(label=f, password=("token" in f or "secret" in f or "password" in f), can_reveal_password=True,
+                                      text_align=ft.TextAlign.RIGHT if is_rtl(st["lang"]) else ft.TextAlign.LEFT) for f in plat_.fields]
+                def ok(ev):
+                    manager.link(pid, {f.label: f.value for f in fields if f.value})
+                    page.pop_dialog(); render(); snack(L("done"))
+                page.show_dialog(ft.AlertDialog(title=ft.Text(plat_.name), content=ft.Column(fields + [ft.Text(L("link_help"), size=12, text_align=ft.TextAlign.RIGHT if is_rtl(st["lang"]) else ft.TextAlign.LEFT, width=360)], tight=True, width=360),
+                                                actions=[ft.TextButton(L("cancel"), on_click=lambda ev: page.pop_dialog()), ft.FilledButton(L("save"), on_click=ok)]))
+            trail = [ft.FilledTonalButton(L("direct") if linked else L("export"), on_click=act)]
+            if plat.mode == "direct" and not linked:
+                trail.insert(0, ft.TextButton(L("link"), on_click=link_dlg))
             rows.append(ft.ListTile(
                 title=ft.Text(plat.name),
                 subtitle=ft.Text((L("linked") if linked else L("not_linked")) + " · " + (L("direct") if plat.mode == "direct" else L("export"))),
-                trailing=ft.FilledTonalButton(L("direct") if linked else L("export"), on_click=act), leading=ft.Icon(ft.Icons.SEND)))
+                trailing=ft.Row(trail, tight=True), leading=ft.Icon(ft.Icons.SEND)))
         return ft.Column([head, info, ft.ListView(rows, expand=True)], expand=True)
 
     def settings_view():
