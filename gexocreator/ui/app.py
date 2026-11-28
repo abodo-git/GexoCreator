@@ -157,14 +157,16 @@ def main(page: ft.Page):
             tt = ft.TextField(label=f"{L('scene')} {i + 1}", value=sc.title, text_align=al, width=720)
             nn = ft.TextField(label=L("narration"), value=sc.narration, multiline=True, min_lines=2, max_lines=4, text_align=al, width=720)
             bb = ft.TextField(label=L("bullets"), value="\n".join(sc.bullets), multiline=True, min_lines=1, max_lines=3, text_align=al, width=720)
-            boxes.append((tt, nn, bb))
+            im = ft.TextField(label=L("image"), value=sc.image_path, text_align=ft.TextAlign.LEFT, width=720)
+            boxes.append((tt, nn, bb, im))
         bar = ft.ProgressBar(value=0, visible=False)
         status = ft.Text("")
         btn = ft.FilledButton(L("rerender"), icon=ft.Icons.REFRESH)
 
         def go(e):
-            for sc, (tt, nn, bb) in zip(p.scenes, boxes):
+            for sc, (tt, nn, bb, im) in zip(p.scenes, boxes):
                 sc.title, sc.narration = tt.value, nn.value
+                sc.image_path = im.value.strip()
                 sc.bullets = [x.strip() for x in bb.value.splitlines() if x.strip()][:3]
             btn.disabled = True; bar.visible = True; page.update()
 
