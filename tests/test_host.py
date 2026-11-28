@@ -24,3 +24,13 @@ def test_host_roundtrip(tmp_path, monkeypatch):
     data = req(f"/jobs/{jid}/video").read()
     assert data[4:8] == b"ftyp"
     srv.shutdown()
+
+
+def test_client(tmp_path, monkeypatch):
+    from gexocreator.server.client import render_remote
+    monkeypatch.setenv("GEXO_X264_PRESET", "ultrafast")
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(str(tmp_path / "h"), None))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    out = render_remote(f"http://127.0.0.1:{srv.server_port}", "dogs", str(tmp_path / "o.mp4"), demo=True, scenes=2)
+    assert open(out, "rb").read()[4:8] == b"ftyp"
+    srv.shutdown()
