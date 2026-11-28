@@ -87,3 +87,16 @@ def test_trim_silence(tmp_path):
     f = str(tmp_path / "a.wav"); write_wav(f, sil + tone + sil)
     d = trim_silence(f)
     assert 0.6 < d < 0.75
+
+
+def test_parallel_render_matches_serial(tmp_path):
+    import subprocess
+    from gexocreator.video.render import render_video
+    p = Project(idea="x", aspect="1:1"); b = MockBackend()
+    stage_script(p, b, 2); stage_voice(p, b, str(tmp_path))
+    for sc in p.scenes: sc.duration = 1.6
+    a = render_video(p, str(tmp_path / "s.mp4"), workers=1)
+    c = render_video(p, str(tmp_path / "p.mp4"), workers=2)
+    def md5(f):
+        return subprocess.check_output(["ffmpeg", "-loglevel", "error", "-i", f, "-map", "0:v", "-f", "md5", "-"]).decode()
+    assert md5(a) == md5(c)

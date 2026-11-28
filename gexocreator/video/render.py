@@ -272,43 +272,72 @@ def build_audio(project, durations, out_wav, music=True):
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(sfx.SR); w.writeframes(pcm.tobytes())
 
 
-def render_video(project, out_path, progress=None, fps=FPS):
+_G = {}
+
+
+def _init_worker(project_dict, fps, total_s):
+    from ..core.project import Project, Scene
+    d = dict(project_dict)
+    scenes = [Scene(**x) for x in d.pop("scenes")]
+    proj = Project(scenes=scenes, **d)
+    W, H = ASPECTS.get(proj.aspect, ASPECTS["16:9"])
+    durs = [max(1.5, sc.duration) + LEAD + TAIL for sc in proj.scenes]
+    starts, acc = [], 0.0
+    for dd in durs:
+        starts.append(acc); acc += dd
+    _G.update(proj=proj, r=SceneRenderer(W, H, proj.lang), durs=durs, starts=starts, acc=acc, fps=fps, total_s=total_s,
+              timings=[word_timing(sc.narration, LEAD, LEAD + max(1.5, sc.duration)) for sc in proj.scenes],
+              audio=[read_wav(sc.audio_path) if sc.audio_path and os.path.exists(sc.audio_path) else None for sc in proj.scenes])
+
+
+def _frame_bytes(fi):
+    g = _G; r, proj, durs, starts = g["r"], g["proj"], g["durs"], g["starts"]
+    t = fi / g["fps"]
+    i = max(k for k, s_ in enumerate(starts) if s_ <= t) if t < g["acc"] else len(starts) - 1
+    sc, ts, d = proj.scenes[i], t - starts[i], durs[i]
+    prog = t / g["total_s"]
+    img = r.frame(sc, min(ts, d), d, i, g["timings"][i], spectrum_bars(g["audio"][i], ts - LEAD), prog)
+    if i > 0 and ts < TRANS:
+        prev = r.frame(proj.scenes[i - 1], durs[i - 1], durs[i - 1], i - 1, None, None, prog)
+        img = blend(prev, img, ts / TRANS, sc.transition)
+    return img.tobytes()
+
+
+def render_video(project, out_path, progress=None, fps=FPS, workers=None):
     if not shutil.which("ffmpeg"):
         raise RuntimeError("ffmpeg not found on PATH")
+    from dataclasses import asdict
     W, H = ASPECTS.get(project.aspect, ASPECTS["16:9"])
-    r = SceneRenderer(W, H, project.lang)
     durs = [max(1.5, sc.duration) + LEAD + TAIL for sc in project.scenes]
-    for sc, d in zip(project.scenes, durs):
-        pass
     wav = out_path + ".audio.wav"
     build_audio(project, durs, wav)
     total_s = sum(durs) + 1.0
     n_frames = int(total_s * fps)
-    starts, acc = [], 0.0
-    for d in durs:
-        starts.append(acc); acc += d
-    timings = [word_timing(sc.narration, LEAD, LEAD + max(1.5, sc.duration)) for sc in project.scenes]
+    workers = workers or max(1, min(8, (os.cpu_count() or 1) - 1 if (os.cpu_count() or 1) > 2 else 1))
     cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}",
            "-r", str(fps), "-i", "-", "-i", wav, "-c:v", "libx264", "-preset", os.environ.get("GEXO_X264_PRESET", "veryfast"), "-crf", "20",
            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", out_path]
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE)
-    audio = [read_wav(sc.audio_path) if sc.audio_path and os.path.exists(sc.audio_path) else None for sc in project.scenes]
+    pd = asdict(project)
+    pool = None
     try:
-        for fi in range(n_frames):
-            t = fi / fps
-            i = max(k for k, s in enumerate(starts) if s <= t) if t < acc else len(starts) - 1
-            sc, ts, d = project.scenes[i], t - starts[i], durs[i]
-            img = r.frame(sc, min(ts, d), d, i, timings[i], spectrum_bars(audio[i], ts - LEAD), t / total_s)
-            if i > 0 and ts < TRANS:
-                prev = r.frame(project.scenes[i - 1], durs[i - 1], durs[i - 1], i - 1, None, None, t / total_s)
-                img = blend(prev, img, ts / TRANS, sc.transition)
-            p.stdin.write(img.tobytes())
+        if workers > 1:
+            import multiprocessing as mp
+            pool = mp.get_context("spawn").Pool(workers, _init_worker, (pd, fps, total_s))
+            it = pool.imap(_frame_bytes, range(n_frames), chunksize=4)
+        else:
+            _init_worker(pd, fps, total_s)
+            it = map(_frame_bytes, range(n_frames))
+        for fi, b in enumerate(it):
+            p.stdin.write(b)
             if progress and fi % fps == 0:
                 progress(fi / n_frames)
         p.stdin.close()
         if p.wait() != 0:
             raise RuntimeError("ffmpeg failed")
     finally:
+        if pool:
+            pool.terminate()
         if p.poll() is None:
             p.kill()
         if os.path.exists(wav):

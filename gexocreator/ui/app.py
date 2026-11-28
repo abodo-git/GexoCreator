@@ -8,7 +8,8 @@ from ..core.project import Project
 from ..core.pipeline import run_all
 from ..core.gemini import VOICES
 from ..publish.platforms import PLATFORMS
-from ..publish import manager
+from ..publish import manager, scheduler
+import datetime, time
 
 OUT = os.path.join(config.HOME, "projects")
 
@@ -93,8 +94,17 @@ def main(page: ft.Page):
         head = ft.Text(p.title or p.idea, size=20, weight=ft.FontWeight.BOLD)
         info = ft.Column([ft.Text(L("video")), ft.Text("\u200e" + (p.video_path or "-"), selectable=True, text_align=ft.TextAlign.LEFT)], spacing=2,
                          horizontal_alignment=ft.CrossAxisAlignment.START)
+        when = ft.TextField(label=L("when"), value=(datetime.datetime.now() + datetime.timedelta(hours=1)).strftime("%Y-%m-%d %H:%M"),
+                            width=320, text_align=ft.TextAlign.LEFT)
         rows = []
         for pid, plat in PLATFORMS.items():
+            def sched(e, pid=pid):
+                try:
+                    w = datetime.datetime.strptime(when.value.strip(), "%Y-%m-%d %H:%M")
+                except ValueError:
+                    snack(L("bad_time")); return
+                scheduler.add(os.path.join(OUT, p.id + ".json"), pid, w)
+                snack(f"{PLATFORMS[pid].name}: {L('scheduled')} {when.value}")
             linked = manager.is_linked(pid)
             def act(e, pid=pid):
                 r = manager.publish(p, pid, os.path.join(OUT, p.id + "_export"))
@@ -108,7 +118,8 @@ def main(page: ft.Page):
                     page.pop_dialog(); render(); snack(L("done"))
                 page.show_dialog(ft.AlertDialog(title=ft.Text(plat_.name), content=ft.Column(fields + [ft.Text(L("link_help"), size=12, text_align=ft.TextAlign.RIGHT if is_rtl(st["lang"]) else ft.TextAlign.LEFT, width=360)], tight=True, width=360),
                                                 actions=[ft.TextButton(L("cancel"), on_click=lambda ev: page.pop_dialog()), ft.FilledButton(L("save"), on_click=ok)]))
-            trail = [ft.FilledTonalButton(L("direct") if linked else L("export"), on_click=act)]
+            trail = [ft.IconButton(ft.Icons.SCHEDULE, tooltip=L("schedule"), on_click=sched),
+                     ft.FilledTonalButton(L("direct") if linked else L("export"), on_click=act)]
             if plat.mode == "direct" and not linked:
                 trail.insert(0, ft.TextButton(L("link"), on_click=link_dlg))
             rows.append(ft.ListTile(
@@ -117,7 +128,7 @@ def main(page: ft.Page):
                 trailing=ft.Row(trail, tight=True), leading=ft.Icon(ft.Icons.SEND)))
         def to_edit(e):
             st["view"] = 4; render()
-        return ft.Column([head, info, ft.TextButton(L("edit"), icon=ft.Icons.EDIT, on_click=to_edit), ft.ListView(rows, expand=True)], expand=True)
+        return ft.Column([head, info, ft.Row([ft.TextButton(L("edit"), icon=ft.Icons.EDIT, on_click=to_edit), when]), ft.ListView(rows, expand=True)], expand=True)
 
     def settings_view():
         key = ft.TextField(label=L("api_key"), password=True, can_reveal_password=True, value="", width=420,
@@ -185,6 +196,16 @@ def main(page: ft.Page):
         page.controls.append(ft.Column([title, body, nav], expand=True))
         page.update()
     render()
+
+    def ticker():
+        while True:
+            time.sleep(60)
+            try:
+                if scheduler.run_due(OUT):
+                    snack(L("done"))
+            except Exception:
+                pass
+    threading.Thread(target=ticker, daemon=True).start()
 
 
 def run(**kw):
