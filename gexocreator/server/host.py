@@ -15,7 +15,7 @@ def _run(jid, body, root):
         p = Project(idea=body["idea"], lang=body.get("lang", "en"), aspect=body.get("aspect", "16:9"))
         def prog(s, f): j.update(stage=s, progress=round(f, 3))
         p = run_all(p, os.path.join(root, jid), bool(body.get("demo")), prog, int(body.get("scenes", 5)))
-        j.update(status="done", video=p.video_path)
+        j.update(status="done", video=p.video_path, project=os.path.join(root, jid, f"{p.id}.json"))
     except Exception as e:
         j.update(status="error", error=str(e)[:300])
 
@@ -54,7 +54,10 @@ def make_handler(root, token=None):
             if len(parts) == 3 and parts[2] == "video":
                 if j.get("status") != "done": return self._send(409, {"error": "not ready"})
                 with open(j["video"], "rb") as f: return self._send(200, raw=f.read(), ctype="video/mp4")
-            self._send(200, {k: v for k, v in j.items() if k != "video"})
+            if len(parts) == 3 and parts[2] == "project":
+                if j.get("status") != "done": return self._send(409, {"error": "not ready"})
+                with open(j["project"], "rb") as f: return self._send(200, raw=f.read())
+            self._send(200, {k: v for k, v in j.items() if k not in ("video", "project")})
 
         def log_message(self, *a): pass
     return H

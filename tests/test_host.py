@@ -31,6 +31,7 @@ def test_client(tmp_path, monkeypatch):
     monkeypatch.setenv("GEXO_X264_PRESET", "ultrafast")
     srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(str(tmp_path / "h"), None))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    out = render_remote(f"http://127.0.0.1:{srv.server_port}", "dogs", str(tmp_path / "o.mp4"), demo=True, scenes=2)
+    out = render_remote(f"http://127.0.0.1:{srv.server_port}", "dogs", str(tmp_path / "o.mp4"), demo=True, scenes=2, project_out=str(tmp_path / "p.json"))
     assert open(out, "rb").read()[4:8] == b"ftyp"
+    import json as _j; assert _j.load(open(tmp_path / "p.json"))["scenes"]
     srv.shutdown()

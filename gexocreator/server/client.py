@@ -10,7 +10,7 @@ def _req(base, path, token=None, data=None):
 
 
 def render_remote(base, idea, out_path, token=None, lang="en", aspect="16:9", scenes=5,
-                  demo=False, progress=None, poll=1.0, max_wait=1800):
+                  demo=False, progress=None, poll=1.0, max_wait=1800, project_out=None):
     jid = json.loads(_req(base, "/jobs", token, {"idea": idea, "lang": lang, "aspect": aspect,
                                                  "scenes": scenes, "demo": demo}).read())["id"]
     t0 = time.time()
@@ -24,4 +24,7 @@ def render_remote(base, idea, out_path, token=None, lang="en", aspect="16:9", sc
         raise TimeoutError("render host timed out")
     with _req(base, f"/jobs/{jid}/video", token) as r, open(out_path, "wb") as f:
         f.write(r.read())
+    if project_out:
+        with _req(base, f"/jobs/{jid}/project", token) as r, open(project_out, "wb") as f:
+            f.write(r.read())
     return out_path

@@ -80,7 +80,16 @@ def main(page: ft.Page):
                     bar.value = (order.index(step) + f) / 3
                     page.update()
                 try:
-                    run_all(p, OUT, demo.value, prog)
+                    host = config.load_settings().get("host_url", "").strip()
+                    if host:
+                        from ..server.client import render_remote
+                        os.makedirs(OUT, exist_ok=True)
+                        mp4, js = os.path.join(OUT, p.id + ".mp4"), os.path.join(OUT, p.id + ".json")
+                        render_remote(host, p.idea, mp4, config.get_secret("host_token") or None, p.lang, p.aspect,
+                                      demo=demo.value, progress=lambda s_, f: prog(s_ if s_ in names else "script", f), project_out=js)
+                        p = Project.load(js); p.video_path = mp4; p.save(js)
+                    else:
+                        run_all(p, OUT, demo.value, prog)
                     st["current"] = p; st["view"] = 2
                 except Exception as ex:
                     snack(friendly(ex, st["lang"])); btn.disabled = False; bar.visible = False
@@ -140,12 +149,17 @@ def main(page: ft.Page):
 
         logo = ft.TextField(label=L("logo"), value=config.load_settings().get("logo_path", ""), width=420, text_align=ft.TextAlign.LEFT)
 
+        host = ft.TextField(label=L("host"), value=config.load_settings().get("host_url", ""), width=420, text_align=ft.TextAlign.LEFT)
+        htok = ft.TextField(label=L("host_token"), password=True, can_reveal_password=True, width=420)
+
         def save(e):
+            if htok.value:
+                config.set_secret("host_token", htok.value)
             if key.value:
                 config.set_secret("gemini_key", key.value)
-            s = config.load_settings(); s["ui_lang"] = ui.value; s["logo_path"] = logo.value.strip(); config.save_settings(s)
+            s = config.load_settings(); s["ui_lang"] = ui.value; s["logo_path"] = logo.value.strip(); s["host_url"] = host.value.strip(); config.save_settings(s)
             st["lang"] = ui.value; render(); snack(L("done"))
-        return ft.Column([ui, key, logo, ft.FilledButton(L("save"), on_click=save)], spacing=16)
+        return ft.Column([ui, key, logo, host, htok, ft.FilledButton(L("save"), on_click=save)], spacing=16)
 
     def edit_view():
         p = st["current"]
