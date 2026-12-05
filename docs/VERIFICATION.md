@@ -302,6 +302,29 @@ Reverted. Unit suite 156 passed in 53s; browser suite 6 passed in 85s (run as tw
 the sandbox call limit is 2 minutes; `python -m pytest tests -q` runs both).
 Unproven: that `fit` clamps correctly on a live resize; the browser tests run at one width (430).
 
+## 2026-12-05 - the layout rule measured on a decoded frame
+
+`tests/test_frame_geometry.py` renders a real frame (`SceneRenderer.frame`, bars at full height), finds the ink
+by colour (near-white text, palette-accent bars) and measures, in 16:9, 9:16 and 1:1, in English and Arabic:
+(1) the bars start H*0.05 (+/- 1.2% of H) under the last bullet's ink; (2) the air above the title's ink and
+below the bars inside the band above the caption match within 1.2% of H.
+
+First run found a real defect the layout-model tests could not: the block sat 9-10px low in every aspect.
+The unit tests centred the title's em box; the ink starts about 20px (Latin) to 43px (Arabic) below it. Fix:
+`title_off` (the title's ink offset) is part of the centring, and the fit uses the band less that offset.
+That tightened 1:1 with an Arabic two-line title: the bullets fell to 19px and the gap to 34px (expected 51).
+Fix: the title steps down (1.0, 0.88, 0.78, 0.7) until the bullets stay at 24px or more and the gaps hold.
+Now 1:1 Arabic bullets are 27px. The old layout unit tests were measuring box edges; they now include
+`title_off` and still pass.
+
+Break check: bar band forced to a fixed 60% of the height: all 12 geometry tests FAIL, e.g. "9:16 en: the bars
+start 205px under the last bullet's ink (ink ends row 564, bars start row 769); expected 64px +/- 15" and
+"16:9 2 bullets: 20px of air above the title and -63px below the bars inside the band 72..467". Reverted.
+
+Frames: `docs/frames/frame_1x1_ar.png`, `frame_9x16_en.png`, `frame_16x9_en.png` (no caption in them: the band is
+the space above where it goes). Unit suite 168 passed in 56s (browser suite, 6 tests, unchanged: 85s).
+Unproven: the colour-based ink finder assumes the default palette; other palettes have other accents.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`

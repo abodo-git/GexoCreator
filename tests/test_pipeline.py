@@ -327,7 +327,7 @@ def test_the_scene_block_is_centred_in_the_band_above_the_caption():
                 L = SceneRenderer(W, H, lang).layout(_scene(n, title))
                 top, bot = L["band"]
                 assert L["ty"] >= top - 1 and _bars_bottom(L) <= bot + 1, (aspect, n, lang)
-                above, below = L["ty"] - top, bot - _bars_bottom(L)
+                above, below = L["ty"] + L["title_off"] - top, bot - _bars_bottom(L)
                 assert abs(above - below) <= 3, (aspect, n, lang, above, below)
 
 
@@ -340,7 +340,7 @@ def test_a_two_line_title_keeps_the_block_inside_the_band():
             top, bot = L["band"]
             assert len(L["title"]) <= 2, (aspect, n)
             assert L["ty"] >= top - 1 and _bars_bottom(L) <= bot + 1, (aspect, n)
-            assert abs((L["ty"] - top) - (bot - _bars_bottom(L))) <= 3, (aspect, n)
+            assert abs((L["ty"] + L["title_off"] - top) - (bot - _bars_bottom(L))) <= 3, (aspect, n)
 
 
 def test_a_two_bullet_scene_has_no_hole_in_the_middle():

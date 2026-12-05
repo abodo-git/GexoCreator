@@ -171,13 +171,27 @@ class SceneRenderer:
         key = (scene.title, tuple(scene.bullets))
         if getattr(self, "_lk", None) == key:
             return self._lv
+        # a title that fills two lines can leave the bullets no room (a square frame, an Arabic title
+        # with its tall line box): the title gives up size in steps before the bullets drop below a
+        # readable size or the gaps collapse
+        for tscale in (1.0, 0.88, 0.78, 0.7):
+            lay, fits = self._layout_at(scene, tscale)
+            if fits:
+                break
+        self._lk, self._lv = key, lay
+        return lay
+
+    def _layout_at(self, scene, tscale):
         W, H = self.W, self.H
         max_w = W - 2 * int(W * 0.08)
-        tf, tl = self._lines(scene.title, int(min(H * 0.085, W * 0.1)), "bold", max_w, 2)
+        tf, tl = self._lines(scene.title, int(min(H * 0.085, W * 0.1) * tscale), "bold", max_w, 2)
         # the accent rule sits below the title's ink, not below its em box: Arabic descenders
         # (ي ج ن) hang far enough to be crossed by a rule placed on the box edge
         probe = ImageDraw.Draw(Image.new("RGB", (4, 4)))
         ink = max(probe.textbbox((0, 0), ls, font=tf)[3] for ls, _ in tl)
+        # the first line's ink starts below its em box (internal leading): the eye centres the ink,
+        # so the block is centred by where the title's ink begins, not by where its box begins
+        title_off = min(probe.textbbox((0, 0), ls, font=tf)[1] for ls, _ in tl)
         title_h = (len(tl) - 1) * tf.size * 1.25 + ink
         cap_lh = int(min(H * 0.052, W * 0.058)) * 1.35
         cap_top = H * 0.86 - (3 if H > W else 2) * cap_lh - 24
@@ -199,6 +213,7 @@ class SceneRenderer:
                 v_max = max(0.25, min(1.0, peaks[len(peaks) // 2] if peaks else 1.0))
             except Exception:
                 v_max = 1.0
+        room = bot - top - title_off      # the band, less the air the title's own box keeps above its ink
         bsize = int(min(H * 0.05, W * 0.052))
         # one rule for every scene, whatever the bullet count: title, rule, bullets and bars are a
         # single block, the bars hang a fixed gap under the last bullet, and the block is centred in
@@ -216,19 +231,19 @@ class SceneRenderer:
             mh = mh_max
             bar_h = 6 + v_max * mh
             block_h = title_total + (gap if blocks else 0) + ink + gap + 1.35 * bar_h
-            if block_h > bot - top:
+            if block_h > room:
                 # the bars are decoration: they give up height before the words give up their size
-                mh = max(H * 0.05, mh_max - (block_h - (bot - top)) / (1.35 * v_max))
+                mh = max(H * 0.05, mh_max - (block_h - room) / (1.35 * v_max))
                 bar_h = 6 + v_max * mh
                 block_h = title_total + (gap if blocks else 0) + ink + gap + 1.35 * bar_h
-            if block_h <= bot - top or bsize <= 20:
+            if block_h <= room or bsize <= 20:
                 break
             bsize -= 2
-        if block_h > bot - top:
+        if block_h > room:
             # a last few pixels: the two gaps give them up, so the words keep their size
-            gap = max(H * 0.03, gap - (block_h - (bot - top)) / 2)
+            gap = max(H * 0.03, gap - (block_h - room) / 2)
             block_h = title_total + (gap if blocks else 0) + ink + gap + 1.35 * bar_h
-        ty = int(top + max(0.0, (bot - top - block_h) / 2))
+        ty = int(top + max(0.0, (room - block_h) / 2))
         y = ty + title_total + gap
         placed = []
         for bf, bl, bw, dot in blocks:
@@ -238,11 +253,11 @@ class SceneRenderer:
         base = ink_end + gap + bar_h
         # one shared column for every bullet, so short and long ones line up
         row_w = max((max((w for _, w in bl[1]), default=0) + bl[4] * 3 for bl in placed), default=0)
-        self._lk = key
-        self._lv = {"tf": tf, "title": tl, "title_w": max(w for _, w in tl), "ty": ty, "title_h": title_h,
-                    "bullets": placed, "row_w": row_w, "bars": (base, mh), "bar_h": bar_h,
+        fits = block_h <= room + 1 and bsize >= 24 and gap >= H * 0.05 - 1
+        lay = {"tf": tf, "title": tl, "title_w": max(w for _, w in tl), "ty": ty, "title_h": title_h,
+                    "title_off": title_off, "bullets": placed, "row_w": row_w, "bars": (base, mh), "bar_h": bar_h,
                     "band": (top, bot)}
-        return self._lv
+        return lay, fits
 
     def _bullet_x0(self, row_w):
         """Left edge of the bullet column: the same x for every bullet on the slide."""
