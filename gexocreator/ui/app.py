@@ -5,7 +5,7 @@ import flet as ft
 from ..core import config
 from ..core.i18n import t, is_rtl
 from ..core.errors import friendly
-from ..core.project import Project
+from ..core.project import Project, Scene
 from ..core.pipeline import run_all
 from ..core.gemini import VOICES
 from ..publish.platforms import PLATFORMS
@@ -320,23 +320,50 @@ def main(page: ft.Page):
         p = st["current"]
         if not p:
             return ft.Text(L("no_projects"))
-        boxes = []
+        boxes, heads = [], []
         al = ft.TextAlign.RIGHT if p.lang == "ar" else ft.TextAlign.LEFT
+
+        def collect():
+            """Copy what is on screen into the project before any structural change."""
+            for sc, (tt, nn, bb, im) in zip(p.scenes, boxes):
+                sc.title, sc.narration = tt.value, nn.value
+                sc.image_path = im.value.strip()
+                sc.bullets = [x.strip() for x in bb.value.splitlines() if x.strip()][:3]
+
+        def persist():
+            p.save(os.path.join(OUT, f"{p.id}.json"))
+
+        def add_scene(e):
+            collect()
+            p.scenes.append(Scene(title=f"{L('scene')} {len(p.scenes) + 1}", style=len(p.scenes) % 5))
+            persist(); render(); snack(L("done"))
+
+        def del_scene(i):
+            if len(p.scenes) <= 1:
+                snack(L("last_scene")); return
+            def yes(ev):
+                page.pop_dialog(); collect(); p.scenes.pop(i); persist(); render(); snack(L("done"))
+            page.show_dialog(ft.AlertDialog(
+                title=ft.Text(L("delete_scene")), content=ft.Text(L("delete_scene_confirm")),
+                actions=[ft.TextButton(L("cancel"), on_click=lambda ev: page.pop_dialog()),
+                         ft.FilledButton(L("delete"), on_click=yes)]))
+
         for i, sc in enumerate(p.scenes):
             tt = ft.TextField(label=f"{L('scene')} {i + 1}", value=sc.title, text_align=al, width=720)
             nn = ft.TextField(label=L("narration"), value=sc.narration, multiline=True, min_lines=2, max_lines=4, text_align=al, width=720)
             bb = ft.TextField(label=L("bullets"), value="\n".join(sc.bullets), multiline=True, min_lines=1, max_lines=3, text_align=al, width=720)
             im = ft.TextField(label=L("image"), value=sc.image_path, text_align=ft.TextAlign.LEFT, width=720)
             boxes.append((tt, nn, bb, im))
+            heads.append(ft.Row([tt, ft.IconButton(ft.Icons.DELETE_OUTLINE, tooltip=L("delete_scene"),
+                                                   disabled=len(p.scenes) <= 1,
+                                                   on_click=lambda e, i=i: del_scene(i))], spacing=4))
         bar = ft.ProgressBar(value=0, visible=False)
         status = ft.Text("")
         btn = ft.FilledButton(L("rerender"), icon=ft.Icons.REFRESH)
+        add_btn = ft.TextButton(L("add_scene"), icon=ft.Icons.ADD, on_click=add_scene)
 
         def go(e):
-            for sc, (tt, nn, bb, im) in zip(p.scenes, boxes):
-                sc.title, sc.narration = tt.value, nn.value
-                sc.image_path = im.value.strip()
-                sc.bullets = [x.strip() for x in bb.value.splitlines() if x.strip()][:3]
+            collect()
             btn.disabled = True; bar.visible = True; page.update()
 
             def work():
@@ -353,8 +380,11 @@ def main(page: ft.Page):
                 render()
             threading.Thread(target=work, daemon=True).start()
         btn.on_click = go
-        cols = [c for tup in boxes for c in tup]
-        return ft.Column(cols + [btn, bar, status], spacing=10, scroll=ft.ScrollMode.AUTO, expand=True)
+        cols = []
+        for head, (tt, nn, bb, im) in zip(heads, boxes):
+            cols += [head, nn, bb, im, ft.Divider()]
+        return ft.Column(cols + [ft.Row([btn, add_btn], spacing=8), bar, status],
+                         spacing=10, scroll=ft.ScrollMode.AUTO, expand=True)
 
     VIEWS = [projects_view, new_view, publish_view, settings_view, edit_view]
     ICONS = [ft.Icons.DASHBOARD, ft.Icons.ADD_CIRCLE, ft.Icons.SEND, ft.Icons.SETTINGS]

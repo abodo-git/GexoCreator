@@ -580,3 +580,39 @@ def test_damaged_project_file_is_listed_and_can_be_deleted(page, monkeypatch, tm
     click(page, by_tooltip(page, "Delete"))
     assert not broken.exists()
     assert has_text(page, "Fake title"), "the healthy project must still be listed"
+
+
+def test_editor_adds_a_scene_and_keeps_the_edits_on_screen(page, monkeypatch, tmp_path):
+    make_project(page, monkeypatch)
+    pid = next((tmp_path / "projects").glob("*.json")).stem
+    click(page, button(page, "Edit scenes"))
+    field(page, "Scene 1").value = "Edited before add"
+    click(page, button(page, "Add scene"))
+    saved = Project.load(str(tmp_path / "projects" / f"{pid}.json"))
+    assert len(saved.scenes) == 3
+    assert saved.scenes[0].title == "Edited before add"
+    assert saved.scenes[2].title == "Scene 3"
+    assert field(page, "Scene 3").value == "Scene 3"      # the new scene is on screen
+
+
+def test_editor_deletes_a_scene_only_after_confirming(page, monkeypatch, tmp_path):
+    make_project(page, monkeypatch)
+    pid = next((tmp_path / "projects").glob("*.json")).stem
+    click(page, button(page, "Edit scenes"))
+    click(page, by_tooltip(page, "Delete scene"))
+    assert len(Project.load(str(tmp_path / "projects" / f"{pid}.json")).scenes) == 2, "no delete before confirming"
+    assert "Remove this scene from the video?" in snack_text(page)
+    dlg = page.dialogs[-1]
+    click(page, button(SimpleNamespace(controls=[dlg]), "Delete"))
+    assert len(Project.load(str(tmp_path / "projects" / f"{pid}.json")).scenes) == 1
+
+
+def test_editor_will_not_delete_the_last_scene(page, monkeypatch, tmp_path):
+    make_project(page, monkeypatch)
+    pid = next((tmp_path / "projects").glob("*.json")).stem
+    click(page, button(page, "Edit scenes"))
+    click(page, by_tooltip(page, "Delete scene"))
+    click(page, button(SimpleNamespace(controls=[page.dialogs[-1]]), "Delete"))
+    btns = [c for c in walk(page.controls) if getattr(c, "tooltip", None) == "Delete scene"]
+    assert len(btns) == 1 and btns[0].disabled is True
+    assert len(Project.load(str(tmp_path / "projects" / f"{pid}.json")).scenes) == 1
