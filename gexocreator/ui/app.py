@@ -207,7 +207,11 @@ def main(page: ft.Page):
             def open_dir(e, p=p):
                 open_target(os.path.join(OUT, p.id + ".json"), folder=True, missing_key="open_failed")
             def dup(e, p=p):
-                duplicate_project(p, OUT); render(); snack(L("duplicated"))
+                try:
+                    duplicate_project(p, OUT)
+                except OSError as ex:
+                    snack(friendly(ex, st["lang"])); return
+                render(); snack(L("duplicated"))
             def rm(e, p=p):
                 ask_delete(p)
             menu = ft.PopupMenuButton(icon=ft.Icons.MORE_VERT, tooltip=L("more"), items=[
@@ -301,7 +305,10 @@ def main(page: ft.Page):
 
         def save_caption(e):
             p.caption_text = (cap.value or "").strip()
-            p.save(os.path.join(OUT, p.id + ".json"))
+            try:
+                p.save(os.path.join(OUT, p.id + ".json"))
+            except OSError as ex:
+                snack(friendly(ex, st["lang"])); return
             snack(L("done"))
 
         info_col += [ft.Row([cap, ft.TextButton(L("save"), icon=ft.Icons.SAVE, on_click=save_caption)], spacing=8, wrap=True)]
@@ -318,17 +325,33 @@ def main(page: ft.Page):
                 except ValueError:
                     snack(L("bad_time")); return
                 scheduler.add(os.path.join(OUT, p.id + ".json"), pid, w)
-                snack(f"{PLATFORMS[pid].name}: {L('scheduled')} {w:%Y-%m-%d %H:%M}")
+                ui_rtl = is_rtl(st["lang"])
+                snack(f"{isolate(PLATFORMS[pid].name, ui_rtl)}: {L('scheduled')} {isolate(f'{w:%Y-%m-%d %H:%M}', ui_rtl)}")
             linked = manager.is_linked(pid)
             def act(e, pid=pid):
-                r = manager.publish(p, pid, os.path.join(OUT, p.id + "_export"))
-                snack(f"{PLATFORMS[pid].name}: {L(r['status'])}")
+                # a failed export or post must say why, not crash the handler
+                try:
+                    r = manager.publish(p, pid, os.path.join(OUT, p.id + "_export"))
+                except Exception as ex:
+                    snack(f"{PLATFORMS[pid].name}: {friendly(ex, st['lang'])}"); return
+                line = f"{isolate(PLATFORMS[pid].name, is_rtl(st['lang']))}: {L(r['status'])}"
+                if r.get("error"):
+                    # a direct post that fell back to an export: say why, in the app's own words
+                    err = str(r["error"]).lower()
+                    why = ("post_auth" if ("401" in err or "403" in err or "unauthor" in err or "forbidden" in err)
+                           else "post_net" if ("network" in err or "timed out" in err or "connection" in err or "getaddr" in err)
+                           else "post_failed")
+                    line += f" · {L(why)}"
+                snack(line)
             def link_dlg(e, pid=pid):
                 plat_ = PLATFORMS[pid]
                 fields = [ft.TextField(label=f, password=("token" in f or "secret" in f or "password" in f), can_reveal_password=True,
                                       text_align=ft.TextAlign.RIGHT if is_rtl(st["lang"]) else ft.TextAlign.LEFT) for f in plat_.fields]
                 def ok(ev):
-                    manager.link(pid, {f.label: f.value for f in fields if f.value})
+                    try:
+                        manager.link(pid, {f.label: f.value for f in fields if f.value})
+                    except OSError as ex:
+                        snack(friendly(ex, st["lang"])); return
                     page.pop_dialog(); render(); snack(L("done"))
                 page.show_dialog(ft.AlertDialog(title=ft.Text(plat_.name), content=ft.Column(fields + [ft.Text(L("link_help"), size=12, text_align=ft.TextAlign.RIGHT if is_rtl(st["lang"]) else ft.TextAlign.LEFT, width=360)], tight=True, width=360),
                                                 actions=[ft.TextButton(L("cancel"), on_click=lambda ev: page.pop_dialog()), ft.FilledButton(L("save"), on_click=ok)]))

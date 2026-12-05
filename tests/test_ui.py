@@ -726,3 +726,43 @@ def test_queue_row_keeps_its_date_and_project_order_in_the_arabic_ui(monkeypatch
     assert when.value == "\u20662030-01-02 09:30\u2069", "the RTL page must not swap the date round"
     sub = next(c for c in walk(pg.controls) if isinstance(c, ft.Text) and "en · 16:9" in str(c.value))
     assert "\u2066en · 16:9\u2069" in sub.value, "the language and ratio tail must keep its order"
+
+
+# ---------- error handling: every failure path says something the user can act on
+def test_friendly_messages_cover_disk_and_missing_video():
+    from gexocreator.core.errors import friendly
+    assert "project folder" in friendly(PermissionError(13, "Permission denied"), "en")
+    assert "المشروع" in friendly(PermissionError(13, "Permission denied"), "ar")
+    assert "Render it first" in friendly(FileNotFoundError("no such file: out/abc.mp4"), "en")
+    assert "Gemini" in friendly(Exception("HTTP 401 rejected"), "en")
+
+
+def test_failed_export_reports_a_reason_instead_of_raising(page, monkeypatch):
+    make_project(page, monkeypatch)
+    go(page, 2)
+    def boom(*a, **kw):
+        raise PermissionError(13, "Permission denied")
+    monkeypatch.setattr(app.manager, "publish", boom)
+    click(page, button(page, "Export pack"))
+    assert "project folder" in snack_text(page)
+
+
+def test_direct_post_failure_says_why(page, monkeypatch):
+    make_project(page, monkeypatch)
+    go(page, 2)
+    monkeypatch.setattr(app.manager, "publish",
+                        lambda *a, **kw: {"status": "exported", "detail": "/tmp/x", "error": "HTTP 401 Unauthorized"})
+    click(page, button(page, "Export pack"))
+    msg = snack_text(page)
+    assert "Exported" in msg and "rejected the login" in msg
+
+
+def test_caption_save_failure_is_reported(page, monkeypatch, tmp_path):
+    make_project(page, monkeypatch)
+    go(page, 2)
+    def boom(self, path):
+        raise PermissionError(13, "Permission denied")
+    monkeypatch.setattr(Project, "save", boom)
+    field(page, "Post caption").value = "new words"
+    click(page, button(page, "Save"))
+    assert "project folder" in snack_text(page)

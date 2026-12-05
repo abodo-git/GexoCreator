@@ -52,6 +52,19 @@ Real runs, not mocks. Each entry was checked by looking at the produced file or 
 - Before: the queue showed "20:00 2026-12-05"; now "2026-12-05 20:00".
 - Evidence: `docs/frames/queue_ar_phone.png`, `docs/frames/queue_ar_desktop.png`.
 
+**Frame-by-frame pass over both live videos**
+- Contact sheets sampled every 1.5 s across the whole English (39.4 s) and Arabic (43.1 s) videos: `docs/frames/live_en_916_contact_sheet.png`, `docs/frames/live_ar_916_contact_sheet.png`.
+- Checked title fade-in, bullet stagger, audio bars following the voice (flat on pauses), caption window and highlight, slide/wipe/zoom transitions, the progress line, and the last frame. No overlaps, no clipped text, no stray glyphs. Two frames opened full size to confirm: scene 2 of the English video at 11.1 s and 24.2 s.
+
+**Error handling: every failure path says something the user can act on**
+- Publish/export, caption save, account linking and project duplication were unguarded: a permission error or a full disk would have killed the click with nothing on screen.
+- Now each reports a short message in the app's language. A direct post that falls back to an export also says why: rejected login, no connection, or not accepted.
+- New messages: unreadable project folder (en/ar), missing video ("Render it first").
+- Tests: `test_failed_export_reports_a_reason_instead_of_raising`, `test_direct_post_failure_says_why`, `test_caption_save_failure_is_reported`, `test_friendly_messages_cover_disk_and_missing_video`.
+
+**Mixed Arabic/Latin snackbar text**
+- Checked in a browser in an RTL page: "Telegram channel: تم التصدير" reads correctly right to left, with or without isolation, because the Latin run isolates itself. Evidence: `docs/frames/bidi_snackbar_mixed.png`.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`

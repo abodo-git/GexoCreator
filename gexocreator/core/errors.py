@@ -7,12 +7,16 @@ ERR = {
            "busy": "Gemini is overloaded right now. Try again shortly.",
            "net": "No network connection to Gemini.",
            "ffmpeg": "ffmpeg is not installed or not on PATH. Install it to render video.",
+           "disk": "Could not write to the project folder. Check free space and permissions.",
+           "video": "This project has no video yet. Render it first.",
            "other": "Something went wrong"},
     "ar": {"key": "تم رفض مفتاح Gemini. راجعه في الإعدادات.",
            "quota": "تم الوصول لحد الاستخدام في Gemini. انتظر دقيقة وحاول مجددا.",
            "busy": "Gemini مشغول حاليا. حاول بعد قليل.",
            "net": "لا يوجد اتصال بالإنترنت مع Gemini.",
            "ffmpeg": "ffmpeg غير مثبت أو غير موجود في PATH. ثبّته لتصيير الفيديو.",
+           "disk": "تعذر الكتابة في مجلد المشروع. راجع المساحة المتاحة والصلاحيات.",
+           "video": "لا يوجد فيديو لهذا المشروع بعد. صيّره أولا.",
            "other": "حدث خطأ"},
 }
 
@@ -29,6 +33,11 @@ def classify(exc) -> str:
         return "busy"
     if "network" in s:
         return "net"
+    low = s.lower()
+    if "permission denied" in low or "no space left" in low or "read-only file system" in low or "errno 13" in low or "errno 28" in low:
+        return "disk"
+    if isinstance(exc, FileNotFoundError) and (".mp4" in low or "video" in low):
+        return "video"
     return "other"
 
 
