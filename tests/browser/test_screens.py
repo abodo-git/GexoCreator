@@ -37,7 +37,7 @@ def _walk(a):
 
 
 def _seed(home):
-    seed_project(home, title="Editor project")
+    seed_project(home, title="Editor project", backend="stand-in")
     seed_project(home, stage="script", title="Stopped project")
 
 
@@ -45,7 +45,7 @@ def _sideways(problems, screen, nodes):
     for n in nodes:
         if n["role"] in CONTROL_ROLES and (n["w"] <= 0 or n["h"] <= 0):
             problems.append(f"{screen}: {n['role']} {_box(n)} has no hit area")
-        if not n["label"] and n["role"] not in CONTROL_ROLES:
+        if n["w"] <= 0:
             continue
         if n["x"] < -1 or n["x"] + n["w"] > VIEWPORT_W + 1:
             problems.append(f"{screen}: {_box(n)} runs off the {VIEWPORT_W}px width")
@@ -81,9 +81,13 @@ def test_the_scene_rows_icon_buttons_are_on_screen_and_tappable(app_factory):
     a.click_label("Edit scenes")
     buttons = [n for n in a.nodes() if n["role"] == "button"]
     problems = []
+    widest = max((n["w"] for n in a.nodes()), default=0)
     for tip in ICON_BUTTONS:
         spots = [n for n in a.nodes() if n["label"] == tip]
-        assert spots, f"no {tip!r} tooltip on the editor screen: {a.texts()[:300]}"
+        assert spots, (f"no {tip!r} tooltip on the editor screen: {len(buttons)} button(s) in the tree, "
+                       f"the widest thing on the screen is {widest}px in a {VIEWPORT_W}px viewport, "
+                       f"and the scene row's field is "
+                       f"{[(n['x'], n['w']) for n in a.nodes() if n['label'].startswith('Scene')]}")
         for s in spots:
             near = [b for b in buttons
                     if s["x"] - 6 <= b["x"] + b["w"] / 2 <= s["x"] + s["w"] + 6
@@ -111,11 +115,13 @@ def test_no_label_overflows_the_box_it_sits_in(app_factory):
                 if n["x"] < -1 or n["x"] + n["w"] > VIEWPORT_W + 1:
                     problems.append(f"{screen} ({state}): {_box(n)} runs off the {VIEWPORT_W}px width")
                     continue
-                lines = max(1, round(n["h"] / 18))
-                if len(n["label"]) >= 4 and n["h"] >= 12 and n["w"] < 4 * len(n["label"]) / lines:
-                    # a label squeezed under 4px a character per line is a clipped label
-                    problems.append(f"{screen} ({state}): {_box(n)} is too narrow for "
-                                    f"{len(n['label'])} characters over {lines} line(s)")
+                if len(n["label"]) >= 40 and "\n" not in n["label"] and n["h"] < 60:
+                    # a long sentence has to wrap to this many lines at 5px a character (a floor:
+                    # real text is wider); a box shorter than that is a label cut off by its card
+                    need = -(-len(n["label"]) * 5 // max(1, n["w"]))
+                    if n["h"] < need * 14:
+                        problems.append(f"{screen} ({state}): {_box(n)} is cut off: {len(n['label'])} characters "
+                                        f"need {need} line(s), at least {need * 14}px, and the box is {n['h']}px tall")
     assert not problems, "\n".join(problems)
 
 

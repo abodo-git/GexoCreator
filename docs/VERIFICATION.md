@@ -277,6 +277,20 @@ screen; a control stranded past the end of the publish list would still be misse
 render-geometry test (decode a frame, measure the bar band against the last bullet's ink in all
 three aspects) is still to come.
 
+## 2026-12-05 - does the browser suite bite? (deliberate-break check)
+
+Each known bug was put back, the suite run, then reverted with `git checkout`.
+
+- Stand-in banner fixed at 560px inside a 382px card: first run PASSED (wrong test: the seeded projects had no
+  banner, and the banner's box was clipped inside the viewport). Fixed: the seed uses `backend="stand-in"` and a
+  label whose box is shorter than its text needs is flagged. Now fails with: `Publish (top): 'Stand-in render: no
+  Gemini key was u' at 62,128 344x38 is cut off: 157 characters need 3 line(s), at least 42px, and the box is 38px
+  tall`. The real code passes. The 5px/char and 14px/line floors are a heuristic, not a pixel measurement.
+- Scene title field back to a fixed 720px: FAILS, with the buttons missing from the tree (message prints counts).
+- Idea field fixed at 720px on New project: PASSES. Not caught. Flutter clips the semantics boxes to the viewport,
+  so an overwide field looks fine to the tree. Needs a pixel check; open.
+- Unclickable Continue: not yet re-broken.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`
