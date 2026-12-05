@@ -341,6 +341,14 @@ Unproven: the colour-based ink finder assumes the default palette; other palette
   boxes after scrolling put the last button at y=823, under the nav bar at 820, which I cannot tell apart from a
   positioning lag in the semantics tree. So no bottom-of-screen assertion was added: it would be a guess. Recorded, not solved.
 
+## 2026-12-05 - full render after the layout change (demo mode, stand-in audio, no key)
+
+3 scenes each, through `run_all` and ffmpeg (ultrafast): 16:9 EN 1280x720 21.8s, 9:16 EN 720x1280 21.8s,
+1:1 AR 1024x1024 18.0s, each h264 + aac, rendered in 14-16s. One frame from each at t=4s:
+`docs/frames/render_16x9_en.png`, `render_9x16_en.png`, `render_1x1_ar.png`. Looked at the 9:16 EN and 1:1 AR
+frames: two-bullet scenes, title/rule/bullets/bars as one block, caption pill below, Arabic right-anchored. The
+16:9 frame was not looked at by eye. Bars are the stand-in tone's floor-and-spike, as recorded above.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`
