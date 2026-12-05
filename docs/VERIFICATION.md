@@ -109,6 +109,12 @@ Real runs, not mocks. Each entry was checked by looking at the produced file or 
 - Frames pulled from rendered mp4s: `docs/frames/caption_16x9_len_cut.png` (length fallback), `caption_16x9_sentence.png` ("too ambitious." on its own), `caption_16x9_clause.png` (clause break), `caption_9x16_a.png`, `caption_9x16_b.png`.
 - Test: `test_captions_break_on_punctuation` checks every chunk closes on punctuation or the word limit, in both languages and all three aspects.
 
+**Function words stay off the end of a caption**
+- A word-count cut could strand a function word: the 9:16 hook read "time every day transformed my" then "circadian rhythm.", and the 1:1 Arabic hook read "...أهم ثلاث مهام يجب" then "عليك إنهاؤها".
+- Now, when the word limit is what splits a clause, a trailing article, preposition, possessive, modal or conjunction moves to the next chunk, as long as at least two words stay behind. Punctuation cuts are left alone.
+- Frames from rendered mp4s: `docs/frames/caption_fnword_9x16.png` ("time every day transformed"), `caption_fnword_1x1_a.png` / `caption_fnword_1x1_b.png` (Arabic: "...ثلاث مهام" then "يجب عليك إنهاؤها قبل أي شيء آخر.").
+- Test: `test_captions_never_end_on_a_function_word`, both languages and all three aspects.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`

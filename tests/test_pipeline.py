@@ -231,3 +231,19 @@ def test_captions_break_on_punctuation():
             for k, c in enumerate(chunks[1:], 1):
                 prev = words[c[0] - 1]
                 assert prev[-1] in ".،,؟!?;:۔" or len(chunks[k - 1]) == max_words, (lang, aspect, chunks)
+
+
+def test_captions_never_end_on_a_function_word():
+    """A word-count cut must not strand a function word at the end of a caption: "transformed my"
+    reads as broken, so the article, preposition, possessive or conjunction moves to the next chunk."""
+    from gexocreator.video.render import SceneRenderer, word_timing, FUNCTION_WORDS
+    for lang, text in (("en", "Going to bed and waking up at the exact same time every day transformed my circadian rhythm."),
+                       ("ar", "الذهاب إلى النوم والاستيقاظ في نفس الوقت كل يوم غيّر إيقاعي اليومي.")):
+        for aspect, (W, H) in ASPECTS.items():
+            r = SceneRenderer(W, H, lang)
+            tim = word_timing(text, 0.35, 6.0)
+            for c in r._caption_chunks(tim, 5 if H > W else 7):
+                last = tim[c[-1]][0]
+                if last[-1] in ".،,؟!?:;۔" or len(c) < 3:
+                    continue
+                assert last.strip('"\'»)”,،.؟!?:;').lower() not in FUNCTION_WORDS[lang], (lang, aspect, c)

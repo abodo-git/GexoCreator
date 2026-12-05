@@ -6,6 +6,15 @@ from PIL import Image, ImageDraw
 from . import sfx
 from .text import font, shape, has_arabic
 
+# words that cannot carry the end of a caption: they attach to what follows them
+FUNCTION_WORDS = {
+    "en": set("the a an of to in on at for with from by as and or but nor my your his her its our "
+              "their this that these those is are was were be been being will would can could should "
+              "have has had do does did not no".split()),
+    "ar": {"في", "من", "إلى", "على", "عن", "مع", "و", "أو", "ثم", "لكن", "بل", "قد", "هذا", "هذه",
+           "ذلك", "تلك", "التي", "الذي", "كان", "كانت", "هو", "هي", "ما", "لا", "أن", "إن",
+           "يجب", "ينبغي", "يمكن", "سوف", "لم", "لن"},
+}
 FPS = 24
 LEAD, TAIL, TRANS = 0.35, 0.5, 0.6
 ASPECTS = {"16:9": (1280, 720), "9:16": (720, 1280), "1:1": (1024, 1024)}
@@ -310,6 +319,16 @@ class SceneRenderer:
                 merged[-1] = merged[-1] + c
             else:
                 merged.append(list(c))
+        # a word-count cut must not strand a function word at the end of a chunk ("...transformed my"):
+        # articles, prepositions, possessives and conjunctions belong with the phrase that follows them
+        fw = FUNCTION_WORDS.get(self.lang, FUNCTION_WORDS["en"])
+        for k in range(len(merged) - 1):
+            a, b = merged[k], merged[k + 1]
+            raw = timed[a[-1]][0]
+            bare = raw.strip('"\'»)”,،.؟!?:;').lower()
+            if (len(a) >= 3 and len(b) <= max_words and bare in fw
+                    and raw[-1:] not in ".,،؟!?:;"):
+                b.insert(0, a.pop())
         self._ck, self._cv = key, merged
         return merged
 
