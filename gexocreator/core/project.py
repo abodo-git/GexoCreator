@@ -33,6 +33,7 @@ class Project:
     hashtags: List[str] = field(default_factory=list)
     logo_path: str = ""            # optional watermark, top corner
     stage: str = "new"             # new | script | voice | video | done
+    backend: str = ""              # which backend made it: gemini (real) | stand-in (offline mock)
     created: float = field(default_factory=time.time)
 
     def video_for(self, aspect: str) -> str:

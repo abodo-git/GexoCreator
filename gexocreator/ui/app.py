@@ -259,7 +259,8 @@ def main(page: ft.Page):
             shot = poster_src(p)
             rows.append(ft.ListTile(title=dir_text(p.title or p.idea, ui_rtl),
                                     subtitle=ft.Text(f"{L('stage')}: {L('stage_' + p.stage)} · "
-                                                     f"{isolate(p.lang + ' · ' + p.aspect, ui_rtl)}"),
+                                                     f"{isolate(p.lang + ' · ' + p.aspect, ui_rtl)}"
+                                                     + (f" · {L('stand_in_badge')}" if p.backend == "stand-in" else "")),
                                     leading=(ft.Image(src=shot, width=76, height=44, fit=ft.BoxFit.COVER,
                                                       border_radius=6, error_content=ft.Icon(ft.Icons.MOVIE))
                                              if shot else ft.Icon(ft.Icons.MOVIE)),
@@ -392,6 +393,11 @@ def main(page: ft.Page):
         pbar = ft.ProgressBar(value=0, visible=False)
         pstatus = ft.Text("")
         top = []
+        if p.backend == "stand-in":
+            top.append(ft.Container(ft.Row([ft.Icon(ft.Icons.SCIENCE, size=18),
+                                            dir_text(L("stand_in_help"), is_rtl(st["lang"]), size=13)], spacing=8),
+                                    padding=12, border_radius=10,
+                                    bgcolor=ft.Colors.with_opacity(0.14, ft.Colors.RED_400)))
         if p.stage != "video":
             # a run that was closed or that failed mid-way lands here, with one tap to finish it
             top.append(ft.Container(ft.Column([ft.Text(L("resume_hint"), size=12),

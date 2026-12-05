@@ -1211,3 +1211,27 @@ def test_the_demo_switch_keeps_the_state_the_message_talks_about(page, monkeypat
     click(page, button(page, "Generate video"))
     assert has_text(page, "No Gemini API key yet"), texts(page)
     assert _switch(page).value is False, "the toggle went back on while the card said to turn it on"
+
+
+def test_a_stand_in_render_is_labelled_on_the_project_screen(page, monkeypatch, tmp_path):
+    make_project(page, monkeypatch)
+    path = next((tmp_path / "projects").glob("*.json"))
+    p = Project.load(str(path))
+    p.backend = "stand-in"
+    p.save(str(path))
+    go(page, 0)
+    assert has_text(page, "Stand-in render"), "the list row says it too"
+    click(page, button(page, "Fake title"))
+    assert has_text(page, "stand-in backend"), texts(page)
+
+
+def test_a_real_render_carries_no_stand_in_label(page, monkeypatch, tmp_path):
+    make_project(page, monkeypatch)
+    path = next((tmp_path / "projects").glob("*.json"))
+    p = Project.load(str(path))
+    p.backend = "gemini"
+    p.save(str(path))
+    go(page, 0)
+    assert not has_text(page, "Stand-in render")
+    click(page, button(page, "Fake title"))
+    assert not has_text(page, "stand-in backend"), texts(page)

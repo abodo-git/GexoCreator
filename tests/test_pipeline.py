@@ -418,3 +418,20 @@ def test_a_voice_run_that_dies_keeps_the_scenes_it_already_voiced(tmp_path, monk
     pipeline.run_all(resumed, str(tmp_path), demo=False)
     assert len(dying.voiced) == 1, "the retry voices only the scene that is missing, not the two it already has"
     assert resumed.stage == "video"
+
+
+def test_the_project_records_which_backend_made_it(tmp_path, monkeypatch):
+    from gexocreator.core import pipeline
+    monkeypatch.setattr(pipeline, "stage_video", lambda p, workdir, progress=None: setattr(p, "stage", "video"))
+    mock = Project(idea="x")
+    pipeline.run_all(mock, str(tmp_path), demo=True)
+    assert mock.backend == "stand-in", "a demo run must never look like real Gemini output"
+
+    class Realish:                       # same surface, not the mock class
+        def script(self, *a, **k): return MockBackend().script(*a, **k)
+        def tts(self, *a, **k): return MockBackend().tts(*a, **k)
+
+    monkeypatch.setattr(pipeline, "get_backend", lambda demo=False: Realish())
+    real = Project(idea="y")
+    pipeline.run_all(real, str(tmp_path), demo=False)
+    assert real.backend == "gemini"

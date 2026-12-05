@@ -72,6 +72,8 @@ def spec_checks(project, platform_id, seconds):
 def spec_warnings(project, platform_id, seconds):
     plat = PLATFORMS[platform_id]
     w = []
+    if project.backend == "stand-in":
+        w.append("rendered with the stand-in backend (no Gemini key): the script and the voice are placeholders")
     for c in spec_checks(project, platform_id, seconds):
         if c["kind"] == "aspect":
             w.append(f"aspect {c['aspect']} not ideal for {plat.name}; use {c['ok']}")
@@ -98,6 +100,8 @@ def export_pack(project, platform_id, out_dir, seconds=0.0):
     plat = PLATFORMS[platform_id]
     with open(os.path.join(d, "spec.json"), "w", encoding="utf-8") as f:
         json.dump({"platform": plat.name, "title": project.title, "aspect": vaspect,
+                   "backend": project.backend or "unknown",
+                   "stand_in": project.backend == "stand-in",
                    "caption": {"characters": len(cf["text"]), "limit": cf["limit"], "truncated": cf["truncated"]},
                    "warnings": spec_warnings(project, platform_id, seconds), "note": plat.note}, f, ensure_ascii=False, indent=2)
     return d

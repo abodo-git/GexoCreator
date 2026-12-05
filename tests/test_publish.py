@@ -182,3 +182,21 @@ def test_a_direct_post_uploads_the_variant_when_the_platform_cannot_take_the_nat
     assert manager.publish(p, "youtube", str(tmp_path / "o"))["status"] == "posted"
     assert seen == {"path": str(var), "aspect": "9:16"}
     assert p.aspect == "1:1" and p.video_path.endswith("v.mp4"), "the project keeps its own shape"
+
+
+def test_the_export_pack_says_when_the_video_is_a_stand_in(tmp_path):
+    p = proj(tmp_path)
+    p.backend = "stand-in"
+    d = export.export_pack(p, "x", str(tmp_path / "o"), seconds=30)
+    spec = json.load(open(os.path.join(d, "spec.json"), encoding="utf-8"))
+    assert spec["backend"] == "stand-in" and spec["stand_in"] is True
+    assert any("stand-in" in w for w in spec["warnings"]), spec["warnings"]
+
+
+def test_a_real_render_pack_does_not_call_itself_a_stand_in(tmp_path):
+    p = proj(tmp_path)
+    p.backend = "gemini"
+    d = export.export_pack(p, "x", str(tmp_path / "o"), seconds=30)
+    spec = json.load(open(os.path.join(d, "spec.json"), encoding="utf-8"))
+    assert spec["backend"] == "gemini" and spec["stand_in"] is False
+    assert not any("stand-in" in w for w in spec["warnings"])

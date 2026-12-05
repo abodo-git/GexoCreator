@@ -13,6 +13,12 @@ class MissingKey(RuntimeError):
     """A real run was asked for and there is no Gemini key. Never fake the video instead."""
 
 
+def backend_tag(backend) -> str:
+    """Which backend produced a project. Written by the stage that used it, so a stand-in render can
+    never be mistaken for real Gemini output on the project screen or in an export pack."""
+    return "stand-in" if isinstance(backend, MockBackend) else "gemini"
+
+
 def get_backend(demo: bool = False):
     key = config.get_secret("gemini_key")
     if demo:
@@ -25,6 +31,7 @@ def get_backend(demo: bool = False):
 
 
 def stage_script(p: Project, backend, n_scenes=5) -> Project:
+    p.backend = backend_tag(backend)
     d = backend.script(p.idea, p.lang, p.tone, n_scenes)
     p.title = d.get("title") or p.idea
     p.caption_text = d.get("caption", "")
@@ -45,6 +52,7 @@ def stage_voice(p: Project, backend, workdir: str, progress=None, cache_dir: str
     narration text, so a re-render re-voices only the scenes whose text changed and reuses the rest -
     new text must never be played over the old recording."""
     os.makedirs(workdir, exist_ok=True)
+    p.backend = backend_tag(backend)
     tag = f"{type(backend).__name__}:{getattr(backend, 'model', '')}:{p.voice}"
     if cache_dir:
         os.makedirs(cache_dir, exist_ok=True)
