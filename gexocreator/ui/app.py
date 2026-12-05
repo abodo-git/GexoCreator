@@ -39,6 +39,30 @@ def poster_src(p) -> str:
         return ""
 
 
+def cover_src(p) -> str:
+    """The cover still as a small data URI. Projects made before covers existed get theirs drawn on first view."""
+    video = getattr(p, "video_path", "") or ""
+    if not video or not os.path.exists(video):
+        return ""
+    try:
+        from ..video.cover import cover_path, render_cover
+        cp = cover_path(video)
+        if not os.path.exists(cp):
+            render_cover(p, cp)
+        key = ("cover", cp, os.path.getmtime(cp))
+        if key not in _POSTERS:
+            import base64, io
+            from PIL import Image
+            im = Image.open(cp).convert("RGB")
+            im.thumbnail((360, 360))
+            buf = io.BytesIO()
+            im.save(buf, "JPEG", quality=82)
+            _POSTERS[key] = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+        return _POSTERS[key]
+    except Exception:
+        return ""
+
+
 _BIDI = dict.fromkeys(map(ord, "\u200e\u200f\u061c\u202a\u202b\u202c\u202d\u202e"), None)
 
 _ARABIC_RANGES = ((0x0600, 0x06FF), (0x0750, 0x077F), (0x08A0, 0x08FF), (0xFB50, 0xFDFF), (0xFE70, 0xFEFF))
@@ -430,7 +454,9 @@ def main(page: ft.Page):
             top.append(problem_card(prob, lambda prob: run_project(prob["project"], pbar, pstatus)
                                     if prob.get("project") is not None else None))
 
-        info_col = [ft.Text(L("video")),
+        cover = cover_src(p)
+        cover_row = ([ft.Image(src=cover, width=fit(180), fit=ft.BoxFit.CONTAIN, border_radius=8, semantics_label=L("cover"))] if cover else [])
+        info_col = [ft.Text(L("video"))] + cover_row + [
                     ft.Row([ft.Text("\u200e" + (p.video_path or "-"), selectable=True, text_align=ft.TextAlign.LEFT),
                             ft.TextButton(L("play"), icon=ft.Icons.PLAY_ARROW, on_click=lambda e: open_target(p.video_path)),
                             ft.TextButton(L("open_folder"), icon=ft.Icons.FOLDER_OPEN,

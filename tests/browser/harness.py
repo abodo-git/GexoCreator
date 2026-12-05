@@ -148,11 +148,18 @@ class AppPage:
 def seed_project(home: str, **over) -> str:
     """A project on disk, the way the pipeline leaves one, so a test can start from a real screen."""
     from gexocreator.core.project import Project, Scene
+    with_video = over.pop("with_video", False)
     p = Project(idea=over.pop("idea", "a seeded idea"), title=over.pop("title", "Seeded project"),
                 caption_text="seeded caption", hashtags=["#seed"], **over)
     p.scenes = [Scene(title="First scene", narration="First scene talks about the morning.",
                       bullets=["Alpha bullet", "Beta bullet"], duration=6.0)]
     path = os.path.join(home, "projects", f"{p.id}.json")
+    if with_video:
+        import subprocess
+        v = os.path.join(home, "projects", f"{p.id}.mp4")
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=320x180:d=1",
+                        "-pix_fmt", "yuv420p", v], check=True)
+        p.video_path, p.stage = v, "video"
     p.save(path)
     return path
 

@@ -185,3 +185,17 @@ def test_publish_scrolls_as_one_screen_and_its_last_control_clears_the_tab_bar(a
     last = max(controls, key=lambda n: n["y"] + n["h"])
     assert last["y"] + last["h"] <= tab_top, (f"after scrolling to the end the last control {_box(last)} ends at "
                                               f"{last['y'] + last['h']}, under the tab bar at {tab_top}")
+
+
+def test_publish_shows_the_cover_image_inside_the_viewport(app_factory):
+    """A project with a finished video shows its cover on Publish; a project made before covers existed
+    gets one drawn on first view."""
+    a = app_factory(seed=lambda home: seed_project(home, title="Cover project", with_video=True))
+    a.click_label("Cover project")
+    a.page.wait_for_timeout(1200)
+    imgs = [n for n in a.nodes() if "Cover image" in n["label"]]
+    assert imgs, f"no cover image on the publish screen; labels: {[n['label'][:30] for n in a.nodes()][:12]}"
+    n = imgs[0]
+    assert n["w"] >= 120 and n["h"] >= 60, f"the cover is {n['w']}x{n['h']}: too small to read as a picture"
+    assert n["x"] >= 0 and n["x"] + n["w"] <= VIEWPORT_W and n["y"] >= 0, f"the cover sits outside the viewport: {_box(n)}"
+    a.shot("/tmp/pub_cover2.png")

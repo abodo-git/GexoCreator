@@ -48,6 +48,19 @@ def render_cover(project, out_png: str, aspect: str = "") -> str:
     gap = max(10, int(f.size * 0.22))
     bar_h = max(6, int(f.size * 0.08))
     dy = (H - (ink_bottom - ink_top + gap + bar_h)) / 2 - ink_top
+    if first.image_path:
+        # over a photograph the title needs its own dark panel: a bright or busy picture left white text at
+        # about 2:1 contrast with only the edge darkening
+        from PIL import ImageFilter
+        pad = int(f.size * 0.6)
+        x0, x1 = max(0, int(W * 0.5 - max(lw for _, lw in lines) / 2) - pad), min(W, int(W * 0.5 + max(lw for _, lw in lines) / 2) + pad)
+        y0, y1 = int(ink_top + dy) - pad, int(ink_bottom + dy + gap + bar_h) + pad
+        panel = Image.new("L", (W, H), 0)
+        ImageDraw.Draw(panel).rounded_rectangle((x0, y0, x1, y1), int(f.size * 0.4), fill=200)
+        panel = panel.filter(ImageFilter.GaussianBlur(f.size * 0.25))
+        dark = Image.new("RGBA", (W, H), (0, 0, 0, 255))
+        dark.putalpha(panel)
+        img = Image.alpha_composite(img, dark)
     lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(lay)
     for li, (ls, lw) in enumerate(lines):

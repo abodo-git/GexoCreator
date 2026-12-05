@@ -432,6 +432,13 @@ Tests: `tests/test_timing.py` renders two 9:16 videos (scene palettes differ, pa
 Seen: `docs/frames/editor_pause_430.png` (the extra dropdown fits the 430 px editor beside Transition).
 Not covered: crossfade shape between scenes (blend is unchanged and not measured beyond which scene is on screen), pause with music on, pause on the last scene.
 
+## 2026-12-05 Cover in the app, and cover over a real picture
+
+App: Publish shows the project's cover above the video path (`cover_src`; a project made before covers existed gets its cover drawn on first view). Browser test `test_publish_shows_the_cover_image_inside_the_viewport`: the image has a semantics label, is at least 120x60 and inside the 430 px viewport. Break (cover row removed) -> fails. Seen: a Publish screenshot with the cover (`docs/frames/publish_cover_430.png` was taken before the seed had a video and shows no cover; the passing run's frame was viewed, cover visible above the path). The harness seed gained `with_video=True` (a 1 s ffmpeg clip).
+Picture check: covers over a white photo, a hard checkerboard and bright noise, both portrait and landscape. First measurement said 2:1 contrast and I nearly reported a defect in the slides too. That number was wrong: I had used encoded sRGB values as luminance. With WCAG relative luminance, slide text over a white picture is 4.5:1 and over a sky-like photo 4.8:1, which meets AA and is not a defect.
+The cover now gets a soft dark panel behind the title when it sits on a picture. The test demands 7:1 (AAA, covers are read as small thumbnails); without the panel it fails with 4.5, 6.4 and 6.0; with it, 20 cover tests pass. Seen: `docs/frames/cover_over_photo.png` (EN and AR over a bright blurred photo, readable).
+Not checked: a real photograph (only synthetic pictures), and the panel's look on 1:1.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`

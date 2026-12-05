@@ -58,3 +58,37 @@ def test_video_stage_leaves_a_cover_beside_the_video_and_export_copies_it(tmp_pa
     assert Image.open(cp).size == ASPECTS[p.aspect]
     d = export_pack(p, "telegram", str(tmp_path / "out"))
     assert os.path.exists(os.path.join(d, "cover.png")), f"export pack {os.listdir(d)} has no cover.png"
+
+
+def _luma(a):
+    """Relative luminance as WCAG defines it (sRGB decoded to linear light)."""
+    c = a / 255
+    lin = np.where(c <= 0.03928, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+    return 0.2126 * lin[..., 0] + 0.7152 * lin[..., 1] + 0.0722 * lin[..., 2]
+
+
+@pytest.mark.parametrize("kind", ["white", "checker", "noise"])
+@pytest.mark.parametrize("aspect", ["9:16", "16:9"])
+def test_the_title_stays_readable_over_a_bright_or_busy_picture(tmp_path, kind, aspect):
+    """The worst backgrounds for white text: a plain white photo, a hard checkerboard, bright noise."""
+    W, H = ASPECTS[aspect]
+    if kind == "white":
+        pic = np.full((H, W, 3), 255, np.uint8)
+    elif kind == "checker":
+        yy, xx = np.mgrid[0:H, 0:W]
+        pic = np.where(((yy // 40 + xx // 40) % 2)[..., None] == 0, 255, 200).astype(np.uint8).repeat(3, axis=2)
+    else:
+        pic = np.random.default_rng(3).integers(170, 256, (H, W, 3)).astype(np.uint8)
+    pp = str(tmp_path / "pic.png")
+    Image.fromarray(pic).save(pp)
+    p = Project(title="Start Ridiculously Small", lang="en", aspect=aspect, scenes=[Scene(style=0, image_path=pp)])
+    out = render_cover(p, str(tmp_path / "c.png"))
+    a = np.asarray(Image.open(out).convert("RGB")).astype(float)
+    ink = a.min(axis=2) >= 235
+    rows = np.where(ink.any(axis=1))[0]
+    assert len(rows), "no title ink over the picture"
+    top, bot = rows.min(), rows.max()
+    box = _luma(a[top:bot + 1])
+    bg = np.median(box[~ink[top:bot + 1]])
+    ratio = (1.0 + 0.05) / (bg + 0.05)
+    assert ratio >= 7.0, f"{kind} {aspect}: title white on background luminance {bg:.3f}, contrast {ratio:.1f}:1 (want 7, the WCAG AAA level, because a cover is read as a small thumbnail)"
