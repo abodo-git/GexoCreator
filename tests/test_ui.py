@@ -616,3 +616,21 @@ def test_editor_will_not_delete_the_last_scene(page, monkeypatch, tmp_path):
     btns = [c for c in walk(page.controls) if getattr(c, "tooltip", None) == "Delete scene"]
     assert len(btns) == 1 and btns[0].disabled is True
     assert len(Project.load(str(tmp_path / "projects" / f"{pid}.json")).scenes) == 1
+
+
+def test_dashboard_lists_scheduled_posts_and_cancels_them(page, monkeypatch):
+    make_project(page, monkeypatch)
+    field(page, "Publish at (YYYY-MM-DD HH:MM)").value = "2030-01-02 09:30"
+    click(page, by_tooltip(page, "Schedule"))              # first row is the Telegram channel
+    go(page, 0)
+    assert has_text(page, "Scheduled posts")
+    assert has_text(page, "Fake title · Telegram channel")
+    assert has_text(page, "2030-01-02 09:30")
+    click(page, by_tooltip(page, "Cancel"))
+    assert scheduler.load() == []
+    assert not has_text(page, "Scheduled posts")
+    assert "Canceled" in snack_text(page)
+
+
+def test_no_queue_section_when_nothing_is_scheduled(page):
+    assert not has_text(page, "Scheduled posts")

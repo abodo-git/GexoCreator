@@ -112,10 +112,36 @@ def main(page: ft.Page):
             snack(f"{L('open_failed')}: {ex}")
 
     # ---------- views
+    def scheduled_section():
+        """Pending posts the background poller will publish, with a way to cancel one."""
+        items = [i for i in scheduler.load() if i.get("status") == "pending"]
+        if not items:
+            return ft.Container()
+        rows = []
+        for it in items:
+            pid = it.get("platform", "")
+            name = PLATFORMS[pid].name if pid in PLATFORMS else pid
+            try:
+                title = Project.load(it["project"]).title
+            except Exception:
+                title = os.path.basename(it.get("project", "")).rsplit(".", 1)[0]
+            try:
+                when = datetime.datetime.fromisoformat(it["when"]).strftime("%Y-%m-%d %H:%M")
+            except Exception:
+                when = it.get("when", "")
+            def cancel(e, iid=it.get("id")):
+                scheduler.remove(iid); render(); snack(L("canceled"))
+            rows.append(ft.ListTile(title=ft.Text(f"{title} · {name}"), subtitle=ft.Text(when), dense=True,
+                                    leading=ft.Icon(ft.Icons.SCHEDULE),
+                                    trailing=ft.IconButton(ft.Icons.CLOSE, tooltip=L("cancel"), on_click=cancel)))
+        return ft.Column([ft.Text(f"{L('scheduled_posts')} · {len(items)}", weight=ft.FontWeight.BOLD)] + rows,
+                         spacing=0, tight=True)
+
     def projects_view():
         ps, bad = list_projects_with_errors()
+        queue = scheduled_section()
         if not ps and not bad:
-            return ft.Column([ft.Text(L("no_projects"), size=18)], alignment=ft.MainAxisAlignment.CENTER, expand=True)
+            return ft.Column([queue, ft.Text(L("no_projects"), size=18)], alignment=ft.MainAxisAlignment.CENTER, expand=True)
         def ask_delete(p):
             def yes(ev):
                 page.pop_dialog()
@@ -156,7 +182,7 @@ def main(page: ft.Page):
                                     subtitle=ft.Text(f"{os.path.basename(f)} · {L('broken_hint')}"),
                                     leading=ft.Icon(ft.Icons.WARNING_AMBER),
                                     trailing=ft.IconButton(ft.Icons.DELETE_OUTLINE, tooltip=L("delete"), on_click=drop)))
-        return ft.ListView(rows, expand=True)
+        return ft.Column([queue, ft.ListView(rows, expand=True)], spacing=6, expand=True)
 
     def new_view():
         idea = ft.TextField(label=L("idea"), multiline=True, min_lines=3, max_lines=5)
