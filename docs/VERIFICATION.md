@@ -30,6 +30,13 @@ Real runs, not mocks. Each entry was checked by looking at the produced file or 
 - Settings (model fields, test key): `settings_phone_en.png`, `settings_desktop_ar.png`.
 - Editor with per-scene delete: `editor_scenes_en.png`.
 
+**Bidi: mixed Latin/Arabic titles inside the Arabic UI**
+- A project titled "5 tips for better sleep" and one titled "5 نصائح للنوم العميق", both in the Arabic UI.
+- Before the fix the Latin title rendered as "tips for better sleep 5" (leading digit pushed to the end).
+- Flutter ignores `Text.rtl` in this Flet version (checked in a browser side by side with the alternatives), so Latin strings inside the RTL UI are wrapped in Unicode LRI..PDI isolates; Arabic strings are left alone.
+- After the fix, checked at phone width (390x844) and desktop (1100x900): dashboard rows, publish titles and the caption box all read in their own order, Arabic text still RTL.
+- Evidence: `docs/frames/bidi_phone_dashboard.png`, `bidi_phone_latin_publish.png`, `bidi_phone_arabic_publish.png`, `bidi_desktop_dashboard.png`, `bidi_desktop_latin_publish.png`, `bidi_desktop_arabic_publish.png`.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`

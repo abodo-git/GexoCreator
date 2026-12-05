@@ -16,6 +16,47 @@ OUT = os.path.join(config.HOME, "projects")
 
 _BIDI = dict.fromkeys(map(ord, "\u200e\u200f\u061c\u202a\u202b\u202c\u202d\u202e"), None)
 
+_ARABIC_RANGES = ((0x0600, 0x06FF), (0x0750, 0x077F), (0x08A0, 0x08FF), (0xFB50, 0xFDFF), (0xFE70, 0xFEFF))
+
+
+def is_arabic(ch: str) -> bool:
+    o = ord(ch)
+    return any(lo <= o <= hi for lo, hi in _ARABIC_RANGES)
+
+
+def text_rtl(text: str, ui_rtl: bool) -> bool:
+    """Base direction for a user- or model-authored string: the first letter decides.
+
+    A Latin title inside the Arabic UI then keeps its own order ("5 tips ..." stays
+    that way round) while Arabic text is left to read RTL. Digits and punctuation are
+    neutral, so "5 نصائح" follows the Arabic letter that comes after them.
+    """
+    for ch in text or "":
+        if ch.isalpha():
+            return is_arabic(ch)
+    return bool(ui_rtl)
+
+
+def isolate(text: str, ui_rtl: bool) -> str:
+    """Wrap a string in the bidi isolate matching its own direction.
+
+    Flutter ignores Text.rtl in this Flet version (checked in a browser: "5 tips ..."
+    still came out as "tips ... 5" in an RTL page), while Unicode isolates work. So a
+    Latin title inside the Arabic UI is wrapped in LRI..PDI and keeps its order, and an
+    Arabic string inside an English UI is wrapped in RLI..PDI. Matching strings are left
+    untouched, so stored text is never polluted with marks.
+    """
+    rtl = text_rtl(text, ui_rtl)
+    if rtl == bool(ui_rtl):
+        return text or ""
+    return ("\u2067" if rtl else "\u2066") + (text or "") + "\u2069"
+
+
+def dir_text(text: str, ui_rtl: bool, **kw):
+    """ft.Text that keeps the string's own reading order in either UI direction."""
+    kw.setdefault("text_align", ft.TextAlign.RIGHT if ui_rtl else ft.TextAlign.LEFT)
+    return ft.Text(isolate(text, ui_rtl), rtl=text_rtl(text, ui_rtl), **kw)
+
 
 def clean_when(text: str) -> str:
     """Strip bidi marks and collapse spaces so a pasted time always parses."""
@@ -131,7 +172,10 @@ def main(page: ft.Page):
                 when = it.get("when", "")
             def cancel(e, iid=it.get("id")):
                 scheduler.remove(iid); render(); snack(L("canceled"))
-            rows.append(ft.ListTile(title=ft.Text(f"{title} · {name}"), subtitle=ft.Text(when), dense=True,
+            ui_rtl = is_rtl(st["lang"])
+            rows.append(ft.ListTile(title=ft.Row([dir_text(title, ui_rtl), ft.Text("·"), dir_text(name, ui_rtl)],
+                                                spacing=6, tight=True),
+                                    subtitle=ft.Text(when), dense=True,
                                     leading=ft.Icon(ft.Icons.SCHEDULE),
                                     trailing=ft.IconButton(ft.Icons.CLOSE, tooltip=L("cancel"), on_click=cancel)))
         return ft.Column([ft.Text(f"{L('scheduled_posts')} · {len(items)}", weight=ft.FontWeight.BOLD)] + rows,
@@ -168,7 +212,7 @@ def main(page: ft.Page):
                 ft.PopupMenuItem(content=ft.Text(L("open_folder")), icon=ft.Icons.FOLDER_OPEN, on_click=open_dir),
                 ft.PopupMenuItem(content=ft.Text(L("duplicate")), icon=ft.Icons.CONTENT_COPY, on_click=dup),
                 ft.PopupMenuItem(content=ft.Text(L("delete")), icon=ft.Icons.DELETE_OUTLINE, on_click=rm)])
-            rows.append(ft.ListTile(title=ft.Text(p.title or p.idea),
+            rows.append(ft.ListTile(title=dir_text(p.title or p.idea, is_rtl(st["lang"])),
                                     subtitle=ft.Text(f"{L('stage')}: {L('stage_' + p.stage)} · {p.lang} · {p.aspect}"),
                                     leading=ft.Icon(ft.Icons.MOVIE), trailing=menu, on_click=open_p))
         for f in bad:
@@ -240,15 +284,16 @@ def main(page: ft.Page):
         p = st["current"]
         if not p:
             return ft.Text(L("no_projects"))
-        head = ft.Text(p.title or p.idea, size=20, weight=ft.FontWeight.BOLD)
+        head = dir_text(p.title or p.idea, is_rtl(st["lang"]), size=20, weight=ft.FontWeight.BOLD)
 
         info_col = [ft.Text(L("video")),
                     ft.Row([ft.Text("\u200e" + (p.video_path or "-"), selectable=True, text_align=ft.TextAlign.LEFT),
                             ft.TextButton(L("play"), icon=ft.Icons.PLAY_ARROW, on_click=lambda e: open_target(p.video_path)),
                             ft.TextButton(L("open_folder"), icon=ft.Icons.FOLDER_OPEN,
                                           on_click=lambda e: open_target(p.video_path, folder=True))], spacing=8, wrap=True)]
+        cap_rtl = text_rtl(p.caption_text, is_rtl(st["lang"]))
         cap = ft.TextField(label=L("caption"), value=p.caption_text, multiline=True, min_lines=2, max_lines=4, width=720,
-                           text_align=ft.TextAlign.RIGHT if p.lang == "ar" else ft.TextAlign.LEFT)
+                           rtl=cap_rtl, text_align=ft.TextAlign.RIGHT if cap_rtl else ft.TextAlign.LEFT)
 
         def save_caption(e):
             p.caption_text = (cap.value or "").strip()
@@ -353,7 +398,10 @@ def main(page: ft.Page):
         if not p:
             return ft.Text(L("no_projects"))
         boxes, heads = [], []
-        al = ft.TextAlign.RIGHT if p.lang == "ar" else ft.TextAlign.LEFT
+        ui_rtl = is_rtl(st["lang"])
+
+        def align(text):
+            return ft.TextAlign.RIGHT if text_rtl(text, ui_rtl) else ft.TextAlign.LEFT
 
         def collect():
             """Copy what is on screen into the project before any structural change."""
@@ -381,9 +429,11 @@ def main(page: ft.Page):
                          ft.FilledButton(L("delete"), on_click=yes)]))
 
         for i, sc in enumerate(p.scenes):
-            tt = ft.TextField(label=f"{L('scene')} {i + 1}", value=sc.title, text_align=al, width=720)
-            nn = ft.TextField(label=L("narration"), value=sc.narration, multiline=True, min_lines=2, max_lines=4, text_align=al, width=720)
-            bb = ft.TextField(label=L("bullets"), value="\n".join(sc.bullets), multiline=True, min_lines=1, max_lines=3, text_align=al, width=720)
+            tt = ft.TextField(label=f"{L('scene')} {i + 1}", value=sc.title, text_align=align(sc.title), width=720)
+            nn = ft.TextField(label=L("narration"), value=sc.narration, multiline=True, min_lines=2, max_lines=4,
+                              text_align=align(sc.narration), width=720)
+            bb = ft.TextField(label=L("bullets"), value="\n".join(sc.bullets), multiline=True, min_lines=1, max_lines=3,
+                              text_align=align(" ".join(sc.bullets)), width=720)
             im = ft.TextField(label=L("image"), value=sc.image_path, text_align=ft.TextAlign.LEFT, width=720)
             boxes.append((tt, nn, bb, im))
             heads.append(ft.Row([tt, ft.IconButton(ft.Icons.DELETE_OUTLINE, tooltip=L("delete_scene"),

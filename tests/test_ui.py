@@ -162,12 +162,12 @@ def fake_pipeline(monkeypatch, **over):
     return run_all
 
 
-def make_project(page, monkeypatch):
-    fake_pipeline(monkeypatch)
+def make_project(page, monkeypatch, **over):
+    fake_pipeline(monkeypatch, **over)
     go(page, 1)
     field(page, "Your idea").value = "test idea"
     click(page, button(page, "Generate video"))
-    assert has_text(page, "Fake title"), texts(page)
+    assert has_text(page, over.get("title", "Fake title")), texts(page)
 
 
 # ---------- tests
@@ -624,7 +624,7 @@ def test_dashboard_lists_scheduled_posts_and_cancels_them(page, monkeypatch):
     click(page, by_tooltip(page, "Schedule"))              # first row is the Telegram channel
     go(page, 0)
     assert has_text(page, "Scheduled posts")
-    assert has_text(page, "Fake title · Telegram channel")
+    assert has_text(page, "Fake title") and has_text(page, "Telegram channel")
     assert has_text(page, "2030-01-02 09:30")
     click(page, by_tooltip(page, "Cancel"))
     assert scheduler.load() == []
@@ -653,3 +653,56 @@ def test_edited_caption_reaches_the_export_pack(page, monkeypatch, tmp_path):
     click(page, button(SimpleNamespace(controls=[row]), "Export pack"))
     pack = next((tmp_path / "projects").glob("*_export/tiktok"))
     assert "Export me #sleep" in (pack / "caption.txt").read_text()
+
+
+def test_text_direction_follows_the_first_letter():
+    assert app.text_rtl("5 tips for better sleep", True) is False
+    assert app.text_rtl("5 نصائح للنوم", True) is True
+    assert app.text_rtl("٣ نصائح", True) is True
+    assert app.text_rtl("Sleep better", True) is False
+    assert app.text_rtl("", True) is True
+    assert app.text_rtl("", False) is False
+
+
+def switch_to_arabic(pg):
+    go(pg, 3)
+    field(pg, "App language").value = "ar"
+    click(pg, button(pg, "Save"))
+
+
+def test_latin_title_keeps_its_order_in_the_arabic_ui(monkeypatch, tmp_path):
+    pg = build(monkeypatch, tmp_path, width=390)
+    make_project(pg, monkeypatch, title="5 tips for better sleep")
+    switch_to_arabic(pg)
+    go(pg, 0)
+    title = next(c for c in walk(pg.controls) if isinstance(c, ft.Text) and "5 tips for better sleep" in str(c.value))
+    assert title.value.startswith("\u2066") and title.value.endswith("\u2069"), \
+        "a Latin title must be bidi-isolated inside the Arabic UI, or a leading digit drags it to the end"
+    assert title.text_align == ft.TextAlign.RIGHT, "still right-aligned inside the RTL layout"
+
+
+def test_arabic_title_stays_rtl_in_the_arabic_ui(monkeypatch, tmp_path):
+    pg = build(monkeypatch, tmp_path, width=390)
+    make_project(pg, monkeypatch, title="5 نصائح للنوم العميق")
+    switch_to_arabic(pg)
+    go(pg, 0)
+    title = next(c for c in walk(pg.controls) if isinstance(c, ft.Text) and "5 نصائح للنوم العميق" in str(c.value))
+    assert "\u2066" not in title.value and "\u2067" not in title.value, "Arabic text needs no LTR wrapping"
+    assert title.rtl is True, "Arabic text must not be forced LTR"
+
+
+def test_publish_title_and_caption_follow_their_own_language(monkeypatch, tmp_path):
+    pg = build(monkeypatch, tmp_path, width=390)
+    make_project(pg, monkeypatch, title="5 tips for better sleep", caption="English caption here")
+    switch_to_arabic(pg)
+    go(pg, 2)
+    head = next(c for c in walk(pg.controls) if isinstance(c, ft.Text) and "5 tips for better sleep" in str(c.value))
+    assert head.value.startswith("\u2066")
+    assert field(pg, "نص المنشور").rtl is False
+
+
+def test_isolate_only_wraps_when_the_direction_differs():
+    assert app.isolate("5 tips for better sleep", True) == "\u20665 tips for better sleep\u2069"
+    assert app.isolate("5 نصائح للنوم", True) == "5 نصائح للنوم"
+    assert app.isolate("5 نصائح للنوم", False) == "\u20675 نصائح للنوم\u2069"
+    assert app.isolate("Sleep better", False) == "Sleep better"
