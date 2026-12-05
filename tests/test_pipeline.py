@@ -115,6 +115,23 @@ def test_portrait_layout_no_overlap():
     assert all(w <= 720 for _, ln, w, _, _ in L["bullets"])
 
 
+def test_bars_never_land_on_the_bullets_in_any_aspect():
+    """A square frame has less height than a portrait one, and the bars used to be drawn on top of the last bullet."""
+    from gexocreator.video.render import SceneRenderer, ASPECTS
+    from gexocreator.core.project import Scene
+    for aspect, (W, H) in ASPECTS.items():
+        for lang in ("en", "ar"):
+            sc = Scene(title="تحديد الأولويات في بداية اليوم" if lang == "ar" else "Start Ridiculously Small",
+                       bullets=["حدد 3 مهام رئيسية" if lang == "ar" else "Pick ONE simple habit",
+                                "ابدأ بالمهام الصعبة أولا" if lang == "ar" else "Keep it under 2 minutes",
+                                "تجنب تشتت الذهن" if lang == "ar" else "Avoid habit burnout"])
+            L = SceneRenderer(W, H, lang).layout(sc)
+            last = L["bullets"][-1]
+            bullets_end = last[3] + len(last[1]) * last[0].size * 1.3
+            base, mh = L["bars"]
+            assert bullets_end <= base - mh + 1, f"{aspect}/{lang}: bars overlap the last bullet"
+
+
 def test_all_motifs_render():
     from gexocreator.video.render import SceneRenderer
     from gexocreator.core.project import Scene

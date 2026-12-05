@@ -70,6 +70,14 @@ Real runs, not mocks. Each entry was checked by looking at the produced file or 
 - Result: title "How to Build a Morning Routine That Actually Sticks", 4 scenes (fade, slide, zoom, wipe), narration 10.42 / 8.86 / 9.16 / 9.39 s, video 1280x720 h264 + aac, 42.2 s, whole job 53 s.
 - Whole video sampled every 1.6 s (`docs/frames/live_169_contact_sheet.png`) and two frames read full size: `live_169_scene1.png`, `live_169_scene3.png`. Title, accent rule, three bullets in one column, audio bars on the voice, captions tracking speech, all three transitions, progress line. Nothing clipped at landscape width.
 
+**Live Arabic 1:1 run, real Gemini script and TTS (found two layout defects)**
+- Idea "ثلاث عادات ترفع إنتاجيتك في العمل", content language ar, 1:1, 3 scenes, demo switch off, real Gemini key (deleted after the run).
+- Result: 3 scenes, narration 12.86 / 15.02 / 14.06 s, video 1024x1024 h264 + aac, 45.5 s.
+- Defect 1: the audio bars were drawn on top of the last bullet. The bullet size came from the frame height, and a square frame leaves less vertical room than a portrait one, so the three bullets ran into the bar band. The bullets now shrink until the bars fit between them and the caption (portrait 37 px, landscape 36 px and square 33 px on these scenes).
+- Defect 2: the accent rule under the title crossed the descenders of Arabic letters (ي ج ن). The rule is now placed under the title's ink, measured from the shaped glyphs, not under its em box.
+- Verified after both fixes by re-rendering all four live projects and reading the frames and contact sheets: `docs/frames/live_11_scene1..3.png`, `docs/frames/live_11_contact_sheet.png`, and the refreshed 9:16 and 16:9 sets.
+- Tests: `test_bars_never_land_on_the_bullets_in_any_aspect` walks all three aspects in both languages; it fails on the old layout.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`

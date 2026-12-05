@@ -166,24 +166,35 @@ class SceneRenderer:
         max_w = W - 2 * int(W * 0.08)
         tf, tl = self._lines(scene.title, int(min(H * 0.085, W * 0.1)), "bold", max_w, 2)
         ty = int(H * 0.10)
-        t_end = ty + len(tl) * tf.size * 1.25 + 8
-        y = t_end + H * 0.05
-        blocks = []
-        bsize = int(min(H * 0.05, W * 0.052))
-        for b in scene.bullets[:3]:
-            dot = int(bsize * 0.28)
-            bf, bl = self._lines(b, bsize, "regular", max_w - dot * 3, 2)
-            blocks.append((bf, bl, max(w for _, w in bl), y, dot))
-            y += len(bl) * bf.size * 1.3 + bf.size * 0.6
+        # the accent rule sits below the title's ink, not below its em box: Arabic descenders
+        # (ي ج ن) hang far enough to be crossed by a rule placed on the box edge
+        probe = ImageDraw.Draw(Image.new("RGB", (4, 4)))
+        ink = max(probe.textbbox((0, 0), ls, font=tf)[3] for ls, _ in tl)
+        title_h = (len(tl) - 1) * tf.size * 1.25 + ink
+        t_end = ty + title_h + 10
         cap_lh = int(min(H * 0.052, W * 0.058)) * 1.35
         cap_top = H * 0.86 - (3 if H > W else 2) * cap_lh - 24
-        mh = max(H * 0.04, min(H * 0.16, (cap_top - y - H * 0.04) / 1.4))
+        # shrink the bullets until the audio bars still fit between them and the caption
+        # (a square frame has room for neither the portrait nor the landscape sizes)
+        bsize = int(min(H * 0.05, W * 0.052))
+        while True:
+            y = t_end + H * 0.05
+            blocks = []
+            for b in scene.bullets[:3]:
+                dot = int(bsize * 0.28)
+                bf, bl = self._lines(b, bsize, "regular", max_w - dot * 3, 2)
+                blocks.append((bf, bl, max(w for _, w in bl), y, dot))
+                y += len(bl) * bf.size * 1.3 + bf.size * 0.6
+            if y + H * 0.07 <= cap_top - H * 0.02 or bsize <= 20:
+                break
+            bsize -= 2
+        mh = max(H * 0.03, min(H * 0.16, (cap_top - y - H * 0.04) / 1.4))
         base = cap_top - H * 0.025 - mh * 0.35
         # one shared column for every bullet, so short and long ones line up
         row_w = max((max((w for _, w in bl[1]), default=0) + bl[4] * 3 for bl in blocks), default=0)
         self._lk = key
-        self._lv = {"tf": tf, "title": tl, "title_w": max(w for _, w in tl), "ty": ty, "bullets": blocks,
-                    "row_w": row_w, "bars": (base, mh)}
+        self._lv = {"tf": tf, "title": tl, "title_w": max(w for _, w in tl), "ty": ty, "title_h": title_h,
+                    "bullets": blocks, "row_w": row_w, "bars": (base, mh)}
         return self._lv
 
     def _bullet_x0(self, row_w):
@@ -218,7 +229,7 @@ class SceneRenderer:
             x = (W - lw) / 2
             d.text((x + 2, yy + 3), ls, font=tf, fill=(0, 0, 0, int(120 * a)))
             d.text((x, yy), ls, font=tf, fill=(255, 255, 255, int(255 * a)))
-        ly = y + len(L["title"]) * tf.size * 1.25 + tf.size * 0.3
+        ly = y + L["title_h"] + tf.size * 0.18
         bar_w = int(L["title_w"] * a)
         d.rounded_rectangle(((W - bar_w) / 2, ly, (W + bar_w) / 2, ly + 6), 3, fill=accent + (255,))
         # bullets: staggered
