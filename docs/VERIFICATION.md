@@ -115,6 +115,11 @@ Real runs, not mocks. Each entry was checked by looking at the produced file or 
 - Frames from rendered mp4s: `docs/frames/caption_fnword_9x16.png` ("time every day transformed"), `caption_fnword_1x1_a.png` / `caption_fnword_1x1_b.png` (Arabic: "...ثلاث مهام" then "يجب عليك إنهاؤها قبل أي شيء آخر.").
 - Test: `test_captions_never_end_on_a_function_word`, both languages and all three aspects.
 
+**Host queue survives a client disconnect**
+- Submitted a 3-scene 16:9 job over a raw socket and closed the connection the moment the job id came back, then polled from a second connection two seconds later.
+- The job kept running: progress moved queued -> script -> voice -> video to done, and the second connection downloaded a 1280x720, 29.8 s mp4 (4.4 MB). Nothing was lost and no stage restarted.
+- Script: the same shape as `/tmp/hoststress.py` (start the host with GEXO_HOST_TOKEN, POST, close, poll by id, download).
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`
