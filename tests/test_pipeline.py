@@ -370,3 +370,51 @@ def test_the_bar_box_shrinks_to_the_narration_it_carries(tmp_path):
     assert Lq["bar_h"] < Ll["bar_h"], "a quiet narration gets a shorter bar box"
     gap = _bars_top(Lq) - _bullets_ink_end(Lq)
     assert abs(gap - 1280 * 0.05) <= 2, gap
+
+
+# ---------- failure modes
+def test_a_missing_key_is_an_error_not_a_silent_mock(monkeypatch):
+    from gexocreator.core import pipeline, config
+    monkeypatch.setattr(config, "get_secret", lambda k: "")
+    with pytest.raises(pipeline.MissingKey):
+        pipeline.get_backend(demo=False)
+    assert isinstance(pipeline.get_backend(demo=True), MockBackend)
+
+
+def test_a_voice_run_that_dies_keeps_the_scenes_it_already_voiced(tmp_path, monkeypatch):
+    from gexocreator.core import pipeline
+
+    class Flaky(MockBackend):
+        """Same backend on both runs - the voice cache is keyed by the backend, so a different one
+        would legitimately miss. It dies on the third scene and works when retried."""
+        def __init__(self):
+            self.voiced = []
+            self.fail_at = 2
+
+        def tts(self, text, voice, out):
+            if len(self.voiced) == self.fail_at:
+                raise RuntimeError("network: connection reset by peer")
+            self.voiced.append(text)
+            return MockBackend.tts(self, text, voice, out)
+
+    monkeypatch.setattr(pipeline, "stage_video", lambda p, workdir, progress=None: setattr(p, "stage", "video"))
+    p = Project(idea="x")
+    pipeline.stage_script(p, MockBackend(), 3)
+    dying = Flaky()
+    monkeypatch.setattr(pipeline, "get_backend", lambda demo=False: dying)
+    with pytest.raises(RuntimeError):
+        pipeline.run_all(p, str(tmp_path), demo=False)
+
+    saved = Project.load(str(tmp_path / f"{p.id}.json"))
+    assert saved.stage == "script", "the run stopped in the voice stage and says so"
+    assert saved.scenes[0].duration > 0 and saved.scenes[1].duration > 0
+    assert not saved.scenes[2].duration, "the scene it never reached stays empty"
+    cache = tmp_path / pipeline.CACHE
+    assert len(list(cache.glob("*.wav"))) == 2, "the two voiced scenes are on disk, not lost"
+
+    dying.fail_at = 99          # the network is back
+    dying.voiced.clear()
+    resumed = Project.load(str(tmp_path / f"{p.id}.json"))
+    pipeline.run_all(resumed, str(tmp_path), demo=False)
+    assert len(dying.voiced) == 1, "the retry voices only the scene that is missing, not the two it already has"
+    assert resumed.stage == "video"

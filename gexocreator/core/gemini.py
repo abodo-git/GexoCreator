@@ -1,8 +1,10 @@
 """Gemini REST client (text + TTS) and an offline mock backend."""
 from __future__ import annotations
-import time, base64, json, math, struct, urllib.request, urllib.error, wave, re, io
+import os, time, base64, json, math, struct, urllib.request, urllib.error, wave, re, io
 
-BASE = "https://generativelanguage.googleapis.com/v1beta/models/"
+# GEXO_GEMINI_BASE points the client at a stub (a proxy, or a test that has to force a 429 or a
+# dead endpoint). It is unset in normal use.
+BASE = os.environ.get("GEXO_GEMINI_BASE") or "https://generativelanguage.googleapis.com/v1beta/models/"
 VOICES = ["Kore", "Puck", "Charon", "Fenrir", "Aoede", "Leda", "Orus", "Zephyr"]
 SAMPLE_RATE = 24000
 

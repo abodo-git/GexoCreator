@@ -226,7 +226,7 @@ def test_generate_without_key_and_without_demo_asks_for_key(page, monkeypatch):
     demo = next(c for c in walk(page.controls) if isinstance(c, ft.Switch))
     demo.value = False
     click(page, button(page, "Generate video"))
-    assert "Add your Gemini API key" in snack_text(page)
+    assert has_text(page, "No Gemini API key yet"), texts(page)
 
 
 def test_blank_idea_does_not_start_a_job(page, monkeypatch):
@@ -829,7 +829,7 @@ def test_interrupted_host_job_offers_to_send_again(page, monkeypatch):
     assert has_text(page, "The render host restarted"), texts(page)
     assert sum("The render host restarted" in x for x in texts(page)) == 1   # said once, not twice
     assert field(page, "Your idea").value == "interrupted idea"
-    click(page, button(page, "Send again"))
+    click(page, button(page, "Retry"))
     assert calls["n"] == 2 and has_text(page, "After resend"), texts(page)
 
 
@@ -848,7 +848,7 @@ def test_local_render_failure_offers_the_same_resubmit(page, monkeypatch, tmp_pa
     click(page, button(page, "Generate video"))
     assert has_text(page, "Something went wrong"), texts(page)
     assert field(page, "Your idea").value == "local idea"
-    click(page, button(page, "Send again"))
+    click(page, button(page, "Retry"))
     assert calls["n"] == 2
 
 
@@ -1124,3 +1124,79 @@ def test_english_narration_keeps_its_full_stop_in_the_arabic_editor(monkeypatch,
     click(pg, button(pg, "حفظ"))
     saved = next((tmp_path / "projects").glob("*.json")).read_text()
     assert "\u2068" not in saved and "\u2069" not in saved, "the isolates must never reach the project file"
+
+
+# ---------- failure modes: a plain message, a retry that resumes, a run that survives a restart
+def _switch(page):
+    return next(c for c in walk(page.controls) if isinstance(c, ft.Switch))
+
+
+def test_a_missing_key_says_so_instead_of_starting_a_fake_run(page, monkeypatch):
+    called = []
+    monkeypatch.setattr(app, "run_all", lambda *a, **k: called.append(a))
+    go(page, 1)
+    field(page, "Your idea").value = "no key idea"
+    _switch(page).value = False                     # real run, but there is no key on this device
+    click(page, button(page, "Generate video"))
+    assert called == [], "a run must never start on the stand-in backend without being asked"
+    assert has_text(page, "No Gemini API key yet"), texts(page)
+    button(page, "Retry"); button(page, "Settings")      # a way out, not a dead end
+
+
+def test_retry_after_a_failure_resumes_the_same_project(page, monkeypatch, tmp_path):
+    seen = []
+
+    def flaky(p, workdir, demo=False, progress=None, n_scenes=5):
+        seen.append(p.id)
+        if len(seen) == 1:
+            p.stage = "script"
+            p.save(os.path.join(workdir, p.id + ".json"))
+            raise RuntimeError("HTTP 429: quota")
+        p.stage = "video"; p.video_path = os.path.join(workdir, p.id + ".mp4")
+        open(p.video_path, "wb").write(b"x")
+        p.save(os.path.join(workdir, p.id + ".json"))
+        return p
+
+    monkeypatch.setattr(app, "run_all", flaky)
+    go(page, 1)
+    field(page, "Your idea").value = "retry idea"
+    _switch(page).value = True
+    click(page, button(page, "Generate video"))
+    assert has_text(page, "quota or rate limit"), texts(page)
+    assert has_text(page, "Retry keeps the scenes already voiced"), texts(page)
+    click(page, button(page, "Retry"))
+    assert len(seen) == 2 and seen[0] == seen[1], "retry carries on with the same project, not a new one"
+
+
+def test_a_project_that_stopped_before_its_video_offers_continue(page, monkeypatch, tmp_path):
+    make_project(page, monkeypatch)
+    path = next((tmp_path / "projects").glob("*.json"))
+    stopped = Project.load(str(path))
+    stopped.stage = "script"
+    stopped.save(str(path))
+    go(page, 0)
+    click(page, button(page, "Fake title"))        # open it: the card sits at the top of the project
+    assert has_text(page, "stopped before its video"), texts(page)
+
+    ran = []
+
+    def done(p, workdir, demo=False, progress=None, n_scenes=5):
+        ran.append(p.id)
+        p.stage = "video"; p.video_path = os.path.join(workdir, p.id + ".mp4")
+        open(p.video_path, "wb").write(b"x")
+        p.save(os.path.join(workdir, p.id + ".json"))
+        return p
+
+    monkeypatch.setattr(app, "run_all", done)
+    click(page, button(page, "Continue"))
+    assert ran == [stopped.id], "Continue finishes that project instead of starting another"
+    assert has_text(page, "Fake title")
+
+
+def test_a_finished_project_has_no_continue_button(page, monkeypatch):
+    make_project(page, monkeypatch)
+    go(page, 0)
+    click(page, button(page, "Fake title"))
+    labels = [label_of(c) for c in walk(page.controls) if hasattr(c, "on_click")]
+    assert "Continue" not in labels, labels
+    assert not has_text(page, "stopped before its video")

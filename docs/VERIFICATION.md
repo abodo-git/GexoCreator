@@ -203,6 +203,16 @@ Real runs, not mocks. Each entry was checked by looking at the produced file or 
 - Frames: `docs/frames/undo_named_en.png` (the bar naming the scene, the snackbar above the nav), `undo_twice_en.png` (all three scenes back after two undos).
 - Tests: `test_two_deletes_can_be_undone_in_reverse_order`, `test_the_undo_bar_names_the_scene_in_arabic`, `test_a_snackbar_sits_above_the_navigation_bar`, and the delete test now asserts the scene name instead of the generic label.
 
+**Failure modes, each one forced for real**
+- A missing key no longer falls back to the stand-in backend. `get_backend` raises `MissingKey` and the app says "No Gemini API key yet. Add one in Settings, or turn on Demo mode to try the app without one." Before this, an empty key silently produced a mock video with no warning. Forced in a browser: demo off, Generate, no key on the device.
+- Invalid key, real call to Google with a junk key: "The Gemini API key was rejected. Check it in Settings, then press Retry - the run carries on from the last finished scene."
+- Quota or rate limit, forced with a local stub that answers HTTP 429 to every model: "Gemini's quota or rate limit is used up. Wait a minute, then press Retry - the scenes already voiced are kept." Arabic: "انتهى حد استخدام Gemini أو وصلت لحد الطلبات. انتظر دقيقة ثم اضغط إعادة المحاولة، والمشاهد التي سُجل صوتها محفوظة."
+- Network down, forced by pointing the client at a dead port: "Lost the connection to Gemini. Check the network, then press Retry - the scenes already voiced are kept."
+- Every failure renders the same card: the plain sentence, what Retry keeps, a Retry button and a Settings button. Retry runs that same project object, so `stage_voice` comes back from `voice-cache` instead of re-voicing.
+- Voice now saves the project after every scene, so a run that is closed mid-way keeps the scenes it finished. Forced for real: started a 5-scene demo render, killed the app process during the video stage. On disk: stage `voice`, five scenes with durations 6.08/6.08/6.08/5.70/5.70 and their audio. Reopened the app: the project is listed as "Stage: Voice", opens with "This project stopped before its video. Continue finishes it without voicing the finished scenes again." and Continue finished it to a real mp4 (`8298aea2.mp4`), stage `video`.
+- Frames: `docs/frames/fail_nokey_en.png`, `fail_nokey_ar.png`, `fail_badkey_en.png`, `fail_quota_en.png`, `fail_quota_ar.png`, `fail_net_en.png`, `restart_listed_en.png`, `restart_finished_en.png`.
+- Tests: `test_a_missing_key_is_an_error_not_a_silent_mock`, `test_a_voice_run_that_dies_keeps_the_scenes_it_already_voiced`, `test_the_messages_say_what_to_do_and_retry_resumes`, `test_a_missing_key_says_so_instead_of_starting_a_fake_run`, `test_retry_after_a_failure_resumes_the_same_project`, `test_a_project_that_stopped_before_its_video_offers_continue`, `test_a_finished_project_has_no_continue_button`.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`

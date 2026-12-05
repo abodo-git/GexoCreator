@@ -6,7 +6,7 @@ from ..core import config
 from ..core.i18n import t, is_rtl
 from ..core.errors import friendly
 from ..core.project import Project, Scene
-from ..core.pipeline import run_all, render_variant
+from ..core.pipeline import run_all, render_variant, MissingKey
 from ..core.gemini import VOICES
 from ..publish.platforms import PLATFORMS
 from ..publish import manager, scheduler, export as publish_export
@@ -277,6 +277,64 @@ def main(page: ft.Page):
                                     trailing=ft.IconButton(ft.Icons.DELETE_OUTLINE, tooltip=L("delete"), on_click=drop)))
         return ft.Column([queue, ft.ListView(rows, expand=True)], spacing=6, expand=True)
 
+    def run_project(p, bar=None, status=None, n_scenes=None):
+        """Run a project from the stage it reached. Finished scenes are on disk and in the voice
+        cache, so a retry after a failure or a restart continues instead of starting over."""
+        names = {"script": "step_script", "voice": "step_voice", "video": "step_video"}
+        order = ["script", "voice", "video"]
+        st.pop("render_problem", None)
+        st.pop("resume_project", None)
+        if bar is not None:
+            bar.visible = True; bar.value = 0
+        if status is not None:
+            status.value = L("step_script")
+        page.update()
+
+        def work():
+            from ..server.client import RemoteInterrupted
+
+            def prog(step, f):
+                label = L("queued") if step == "queued" else L(names.get(step, "step_script"))
+                if status is not None:
+                    status.value = label if step == "queued" else f"{label} {int(f * 100)}%"
+                if bar is not None:
+                    bar.value = (order.index(step) + f) / 3 if step in order else 0
+                page.update()
+            try:
+                host = config.load_settings().get("host_url", "").strip()
+                demo = bool(st.get("demo", not config.get_secret("gemini_key")))
+                n = n_scenes if n_scenes is not None else max(len(p.scenes), 5)
+                if host and p.stage == "new":
+                    from ..server.client import render_remote
+                    os.makedirs(OUT, exist_ok=True)
+                    mp4, js = os.path.join(OUT, p.id + ".mp4"), os.path.join(OUT, p.id + ".json")
+                    render_remote(host, p.idea, mp4, config.get_secret("host_token") or None, p.lang, p.aspect,
+                                  scenes=n, demo=demo, progress=prog, project_out=js)
+                    done_p = Project.load(js); done_p.video_path = mp4; done_p.save(js)
+                else:
+                    run_all(p, OUT, demo, prog, n); done_p = p
+                st.pop("render_problem", None)
+                st["current"] = done_p; st["view"] = 2
+            except RemoteInterrupted:
+                st["render_problem"] = {"kind": "interrupted", "text": L("interrupted"), "project": p}
+            except Exception as ex:
+                st["render_problem"] = {"kind": "error", "text": friendly(ex, st["lang"]), "project": p}
+            render()
+        threading.Thread(target=work, daemon=True).start()
+
+    def problem_card(problem, retry):
+        """The failure in plain words, with a way out. Retry resumes that same project: the scenes
+        it already voiced come back from the cache instead of being recorded again."""
+        proj = problem.get("project")
+        rows = [dir_text(problem.get("text", ""), is_rtl(st["lang"]), size=14)]
+        if proj is not None:
+            rows.append(ft.Text(L("retry_hint"), size=12))
+        rows.append(ft.Row([ft.FilledButton(L("retry"), icon=ft.Icons.REFRESH, on_click=lambda e: retry(problem)),
+                            ft.TextButton(L("open_settings"), icon=ft.Icons.SETTINGS,
+                                          on_click=lambda e: (st.update(view=3), render()))], spacing=8, wrap=True))
+        return ft.Container(content=ft.Column(rows, spacing=6), padding=12, border_radius=10,
+                            bgcolor=ft.Colors.with_opacity(0.10, ft.Colors.AMBER))
+
     def new_view():
         idea = ft.TextField(label=L("idea"), multiline=True, min_lines=3, max_lines=5,
                             value=st.get("host_idea", ""))
@@ -294,60 +352,34 @@ def main(page: ft.Page):
         notice = ft.Column([], spacing=8, visible=False)
         btn = ft.FilledButton(L("generate"), icon=ft.Icons.AUTO_AWESOME)
 
-        def notice_row(problem):
-            """A render that died leaves the same one-tap way out on both paths - local and host - so
-            the user never has to know which one produced their video. Rebuilt from the session, so it
-            survives the view refresh that follows every job."""
-            return ft.Container(
-                content=ft.Column([dir_text(problem.get("text", ""), is_rtl(st["lang"]), size=14),
-                                   ft.FilledButton(L("resubmit"), icon=ft.Icons.REFRESH, on_click=go)], spacing=6),
-                padding=12, border_radius=10, bgcolor=ft.Colors.with_opacity(0.10, ft.Colors.AMBER))
-
         def go(e):
             if not idea.value.strip():
                 return
             if not demo.value and not config.get_secret("gemini_key"):
-                snack(L("need_key")); return
+                # never fall back to the stand-in backend: he would get a fake video and no warning
+                st["render_problem"] = {"kind": "nokey", "text": friendly(MissingKey("missing API key"), st["lang"])}
+                render(); return
             st["host_idea"] = idea.value.strip()
+            st["demo"] = demo.value
             st.pop("render_problem", None)
             p = Project(idea=idea.value.strip(), lang=lang.value, aspect=aspect.value, tone=tone.value, voice=voice.value,
                         logo_path=config.load_settings().get("logo_path", ""))
-            btn.disabled = True; bar.visible = True
-            notice.controls = []; notice.visible = False
-            page.update()
-            names = {"script": "step_script", "voice": "step_voice", "video": "step_video"}
-
-            def work():
-                from ..server.client import RemoteInterrupted
-
-                def prog(step, f):
-                    label = L("queued") if step == "queued" else L(names.get(step, "step_script"))
-                    status.value = label if step == "queued" else f"{label} {int(f * 100)}%"
-                    order = ["script", "voice", "video"]
-                    bar.value = (order.index(step) + f) / 3 if step in order else 0
-                    page.update()
-                try:
-                    host = config.load_settings().get("host_url", "").strip()
-                    if host:
-                        from ..server.client import render_remote
-                        os.makedirs(OUT, exist_ok=True)
-                        mp4, js = os.path.join(OUT, p.id + ".mp4"), os.path.join(OUT, p.id + ".json")
-                        render_remote(host, p.idea, mp4, config.get_secret("host_token") or None, p.lang, p.aspect,
-                                      scenes=int(nscenes.value), demo=demo.value,
-                                      progress=prog, project_out=js)
-                        done_p = Project.load(js); done_p.video_path = mp4; done_p.save(js)
-                    else:
-                        run_all(p, OUT, demo.value, prog, int(nscenes.value)); done_p = p
-                    st["current"] = done_p; st["view"] = 2
-                except RemoteInterrupted:
-                    st["render_problem"] = {"kind": "interrupted", "text": L("interrupted")}
-                except Exception as ex:
-                    st["render_problem"] = {"kind": "error", "text": friendly(ex, st["lang"])}
-                render()
-            threading.Thread(target=work, daemon=True).start()
+            run_project(p, bar, status, int(nscenes.value))
         btn.on_click = go
+        if st.get("resume_project"):
+            rp = st["resume_project"]
+            notice.controls = [ft.Container(
+                content=ft.Column([dir_text(rp.title or rp.idea, is_rtl(st["lang"]), size=14),
+                                   ft.Text(L("resume_hint"), size=12),
+                                   ft.FilledButton(L("continue"), icon=ft.Icons.PLAY_ARROW,
+                                                   on_click=lambda e, rp=rp: run_project(rp))], spacing=6),
+                padding=12, border_radius=10, bgcolor=ft.Colors.with_opacity(0.10, ft.Colors.BLUE))]
+            notice.visible = True
         if st.get("render_problem"):
-            notice.controls = [notice_row(st["render_problem"])]
+            notice.controls = list(notice.controls) + [
+                problem_card(st["render_problem"],
+                             lambda prob: run_project(prob["project"], bar, status, int(nscenes.value))
+                             if prob.get("project") is not None else go(None))]
             notice.visible = True
         return ft.Column([idea, ft.Row([lang, aspect, voice], wrap=True), ft.Row([tone, nscenes], wrap=True), demo, btn,
                           bar, status, notice], spacing=16, scroll=ft.ScrollMode.AUTO, expand=True)
@@ -357,6 +389,21 @@ def main(page: ft.Page):
         if not p:
             return ft.Text(L("no_projects"))
         head = dir_text(p.title or p.idea, is_rtl(st["lang"]), size=20, weight=ft.FontWeight.BOLD)
+        pbar = ft.ProgressBar(value=0, visible=False)
+        pstatus = ft.Text("")
+        top = []
+        if p.stage != "video":
+            # a run that was closed or that failed mid-way lands here, with one tap to finish it
+            top.append(ft.Container(ft.Column([ft.Text(L("resume_hint"), size=12),
+                                               ft.Row([ft.FilledButton(L("continue"), icon=ft.Icons.PLAY_ARROW,
+                                                                       on_click=lambda e: run_project(p, pbar, pstatus)),
+                                                       pbar, pstatus], spacing=8, wrap=True)], spacing=6),
+                                    padding=12, border_radius=10,
+                                    bgcolor=ft.Colors.with_opacity(0.10, ft.Colors.BLUE)))
+        if st.get("render_problem"):
+            prob = st["render_problem"]
+            top.append(problem_card(prob, lambda prob: run_project(prob["project"], pbar, pstatus)
+                                    if prob.get("project") is not None else None))
 
         info_col = [ft.Text(L("video")),
                     ft.Row([ft.Text("\u200e" + (p.video_path or "-"), selectable=True, text_align=ft.TextAlign.LEFT),
@@ -525,7 +572,7 @@ def main(page: ft.Page):
         host_btn = [ft.TextButton(L("rerender_host"), icon=ft.Icons.CLOUD_UPLOAD, on_click=rerender_host)] if host_url else []
         when_row = ft.Container(ft.Row([ft.TextButton(L("edit"), icon=ft.Icons.EDIT, on_click=to_edit), when] + host_btn, wrap=True),
                                 padding=ft.Padding(0, 16, 0, 0))
-        return ft.Column([head, info, when_row, ft.ListView(rows, expand=True)], spacing=6, expand=True)
+        return ft.Column([head] + top + [info, when_row, ft.ListView(rows, expand=True)], spacing=6, expand=True)
 
     def settings_view():
         stg = config.load_settings()

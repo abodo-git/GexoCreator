@@ -6,12 +6,20 @@ from .gemini import GeminiBackend, MockBackend
 from . import config
 
 TRANSITIONS = ["fade", "slide", "zoom", "wipe", "fade"]
+CACHE = "voice-cache"
+
+
+class MissingKey(RuntimeError):
+    """A real run was asked for and there is no Gemini key. Never fake the video instead."""
 
 
 def get_backend(demo: bool = False):
     key = config.get_secret("gemini_key")
-    if demo or not key:
+    if demo:
         return MockBackend()
+    if not key:
+        # used to fall back to the mock: the user got a silent stand-in video and no idea why
+        raise MissingKey("missing API key")
     s = config.load_settings()
     return GeminiBackend(key, s.get("text_model", ""), s.get("tts_model", ""))
 
@@ -32,7 +40,7 @@ def wav_duration(path: str) -> float:
         return w.getnframes() / float(w.getframerate())
 
 
-def stage_voice(p: Project, backend, workdir: str, progress=None, cache_dir: str = "") -> Project:
+def stage_voice(p: Project, backend, workdir: str, progress=None, cache_dir: str = "", save=None) -> Project:
     """Narrate every scene. With a cache_dir the audio is keyed by the backend, the voice and the exact
     narration text, so a re-render re-voices only the scenes whose text changed and reuses the rest -
     new text must never be played over the old recording."""
@@ -51,6 +59,8 @@ def stage_voice(p: Project, backend, workdir: str, progress=None, cache_dir: str
             if key:
                 shutil.copyfile(out, key)
         sc.audio_path = out
+        if save:
+            save()          # a run closed mid-way keeps the scenes it already voiced
         if progress:
             progress((i + 1) / len(p.scenes))
     p.stage = "voice"
@@ -81,8 +91,9 @@ def render_variant(p: Project, aspect: str, workdir: str, progress=None) -> str:
     return v.video_path
 
 
-def run_all(p: Project, workdir: str, demo=False, progress=None, n_scenes=5) -> Project:
-    """progress(step_name, fraction)"""
+def run_all(p: Project, workdir: str, demo=False, progress=None, n_scenes=5, cache_dir="") -> Project:
+    """progress(step_name, fraction). Resumable: the stage the project reached is skipped, and voice
+    comes back from cache_dir, so a retry after a failure or a restart does not start over."""
     b = get_backend(demo)
     pr = (lambda step: (lambda f: progress and progress(step, f)))
     if progress: progress("script", 0)
@@ -90,7 +101,8 @@ def run_all(p: Project, workdir: str, demo=False, progress=None, n_scenes=5) -> 
     if p.stage == "new":
         stage_script(p, b, n_scenes); save()
     if p.stage == "script":
-        stage_voice(p, b, workdir, pr("voice")); save()
+        stage_voice(p, b, workdir, pr("voice"), cache_dir=cache_dir or os.path.join(workdir, CACHE), save=save)
+        save()
     stage_video(p, workdir, pr("video"))
     p.save(os.path.join(workdir, f"{p.id}.json"))
     return p
