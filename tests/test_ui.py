@@ -1,0 +1,346 @@
+"""Headless tests for the Flet app wiring: real control tree, fake page, no browser.
+
+These drive the same handlers a click would, so a broken closure, a missing
+control or a wrong argument to the pipeline fails here instead of in the UI.
+"""
+import dataclasses, json, os
+from types import SimpleNamespace
+
+import flet as ft
+import pytest
+
+from gexocreator.core import config
+from gexocreator.core.project import Project, Scene
+from gexocreator.publish import manager, scheduler
+from gexocreator.publish.platforms import PLATFORMS
+from gexocreator.ui import app
+
+
+# ---------- harness
+class FakePage:
+    def __init__(self):
+        self.controls = []
+        self.title = ""
+        self.rtl = False
+        self.dialogs = []
+        self.updates = 0
+        self.theme = None
+        self.theme_mode = None
+        self.padding = 0
+
+    def update(self):
+        self.updates += 1
+
+    def show_dialog(self, d):
+        self.dialogs.append(d)
+
+    def pop_dialog(self):
+        return self.dialogs.pop() if self.dialogs else None
+
+
+class SyncThread:
+    """Runs the worker inline so a click completes before the test asserts."""
+
+    def __init__(self, target=None, daemon=None, name=None, **kw):
+        self.target = target
+
+    def start(self):
+        self.target()
+
+
+def walk(c):
+    if isinstance(c, (list, tuple)):
+        for x in c:
+            yield from walk(x)
+        return
+    if not isinstance(c, ft.Control):
+        return
+    yield c
+    for f in dataclasses.fields(c):
+        if f.name.startswith("_"):
+            continue
+        v = getattr(c, f.name, None)
+        if isinstance(v, (ft.Control, list, tuple)):
+            yield from walk(v)
+
+
+def label_of(ctrl):
+    c = getattr(ctrl, "content", None)
+    if isinstance(c, str):
+        return c
+    if isinstance(c, ft.Text) and isinstance(c.value, str):
+        return c.value
+    t = getattr(ctrl, "title", None)          # ListTile carries its label in .title
+    if isinstance(t, ft.Text) and isinstance(t.value, str):
+        return t.value
+    return ""
+
+
+def texts(page):
+    return [x.value for x in walk(page.controls) if isinstance(x, ft.Text) and isinstance(x.value, str)]
+
+
+def has_text(page, needle):
+    return any(needle in s for s in texts(page))
+
+
+def button(page, label, kind=None):
+    hits = [c for c in walk(page.controls)
+            if hasattr(c, "on_click") and label_of(c) == label and (kind is None or isinstance(c, kind))]
+    assert hits, f"no clickable control labelled {label!r}; saw {[label_of(c) for c in walk(page.controls) if hasattr(c, 'on_click')]}"
+    return hits[0]
+
+
+def by_tooltip(page, tip):
+    hits = [c for c in walk(page.controls) if getattr(c, "tooltip", None) == tip]
+    assert hits, f"no control with tooltip {tip!r}"
+    return hits[0]
+
+
+def field(page, label):
+    hits = [c for c in walk(page.controls)
+            if isinstance(c, (ft.TextField, ft.Dropdown)) and getattr(c, "label", None) == label]
+    assert hits, f"no field labelled {label!r}; saw {[getattr(c, 'label', None) for c in walk(page.controls) if isinstance(c, (ft.TextField, ft.Dropdown))]}"
+    return hits[0]
+
+
+def nav(page):
+    return next(c for c in walk(page.controls) if isinstance(c, ft.NavigationBar))
+
+
+def go(page, index):
+    bar = nav(page)
+    bar.selected_index = index
+    bar.on_change(SimpleNamespace(control=bar))
+
+
+def click(page, ctrl):
+    ctrl.on_click(SimpleNamespace(control=ctrl))
+
+
+def snack_text(page):
+    assert page.dialogs, "expected a snackbar/dialog"
+    return " ".join(texts(SimpleNamespace(controls=[page.dialogs[-1]])))
+
+
+@pytest.fixture
+def page(tmp_path, monkeypatch):
+    monkeypatch.setenv("GEXO_NO_TICKER", "1")
+    monkeypatch.setattr(config, "HOME", str(tmp_path))
+    monkeypatch.setattr(config, "_keyring", lambda: None)
+    monkeypatch.setattr(app, "OUT", str(tmp_path / "projects"))
+    monkeypatch.setattr(app, "threading", SimpleNamespace(Thread=SyncThread))
+    p = FakePage()
+    app.main(p)
+    return p
+
+
+def fake_pipeline(monkeypatch, **over):
+    """Stand-in for run_all: writes a project file with scenes and a fake video."""
+    def run_all(p, workdir, demo=False, progress=None, n_scenes=5):
+        p.title = over.get("title", "Fake title")
+        p.caption_text = over.get("caption", "fake caption")
+        p.hashtags = ["#fake"]
+        p.scenes = [Scene(title=f"S{i}", narration=f"N{i}", bullets=["a", "b"]) for i in range(2)]
+        if progress:
+            progress("script", 1.0)
+            progress("voice", 1.0)
+            progress("video", 1.0)
+        os.makedirs(workdir, exist_ok=True)
+        v = os.path.join(workdir, p.id + ".mp4")
+        open(v, "wb").write(b"x")
+        p.video_path = v
+        p.stage = "video"
+        p.save(os.path.join(workdir, p.id + ".json"))
+        return p
+    monkeypatch.setattr(app, "run_all", run_all)
+    return run_all
+
+
+def make_project(page, monkeypatch):
+    fake_pipeline(monkeypatch)
+    go(page, 1)
+    field(page, "Your idea").value = "test idea"
+    click(page, button(page, "Generate video"))
+    assert has_text(page, "Fake title"), texts(page)
+
+
+# ---------- tests
+def test_boots_with_four_views(page):
+    assert has_text(page, "GexoCreator")
+    labels = [d.label for d in nav(page).destinations]
+    assert labels == ["Projects", "New project", "Publish", "Settings"]
+    assert has_text(page, "No projects yet")
+
+
+def test_switching_app_language_persists_and_flips_rtl(page, tmp_path):
+    go(page, 3)
+    field(page, "App language").value = "ar"
+    click(page, button(page, "Save"))
+    assert page.rtl is True
+    assert [d.label for d in nav(page).destinations] == ["المشاريع", "مشروع جديد", "النشر", "الإعدادات"]
+    assert json.loads((tmp_path / "settings.json").read_text())["ui_lang"] == "ar"
+
+
+def test_settings_saves_host_and_key_without_echoing_secret(page, tmp_path):
+    go(page, 3)
+    field(page, "Gemini API key").value = "k-123"
+    field(page, "Render host URL (optional)").value = "http://127.0.0.1:9000"
+    field(page, "Render host token").value = "tok"
+    click(page, button(page, "Save"))
+    s = json.loads((tmp_path / "settings.json").read_text())
+    assert s["host_url"] == "http://127.0.0.1:9000"
+    assert config.get_secret("gemini_key") == "k-123"
+    assert config.get_secret("host_token") == "tok"
+    # the saved key is never rendered back into the field
+    assert all("k-123" != s for s in texts(page))
+
+
+def test_demo_generate_opens_publish_with_every_platform(page, monkeypatch, tmp_path):
+    make_project(page, monkeypatch)
+    assert has_text(page, "Fake title")
+    for plat in PLATFORMS.values():
+        assert has_text(page, plat.name), plat.name
+    assert has_text(page, "Not linked")
+    assert list((tmp_path / "projects").glob("*.json"))
+
+
+def test_generate_without_key_and_without_demo_asks_for_key(page, monkeypatch):
+    fake_pipeline(monkeypatch)
+    go(page, 1)
+    field(page, "Your idea").value = "x"
+    demo = next(c for c in walk(page.controls) if isinstance(c, ft.Switch))
+    demo.value = False
+    click(page, button(page, "Generate video"))
+    assert "Add your Gemini API key" in snack_text(page)
+
+
+def test_blank_idea_does_not_start_a_job(page, monkeypatch):
+    called = []
+    fake_pipeline(monkeypatch)
+    monkeypatch.setattr(app, "run_all", lambda *a, **k: called.append(a))
+    go(page, 1)
+    click(page, button(page, "Generate video"))
+    assert called == []
+
+
+def test_link_dialog_stores_credentials_and_flips_to_linked(page, monkeypatch):
+    make_project(page, monkeypatch)
+    click(page, button(page, "Link account"))
+    dlg = page.dialogs[-1]
+    fields = [c for c in walk(dlg) if isinstance(c, ft.TextField)]
+    assert [f.label for f in fields] == list(PLATFORMS["telegram"].fields)
+    fields[0].value = "bot-token"
+    fields[1].value = "42"
+    click(page, button(SimpleNamespace(controls=[dlg]), "Save"))
+    assert manager.is_linked("telegram")
+    assert config.get_secret("telegram_bot_token") == "bot-token"
+    assert has_text(page, "Linked")
+
+
+def test_schedule_rejects_bad_time_and_accepts_good_one(page, monkeypatch):
+    make_project(page, monkeypatch)
+    when = field(page, "Publish at (YYYY-MM-DD HH:MM)")
+    when.value = "not a date"
+    click(page, by_tooltip(page, "Schedule"))
+    assert "Invalid time" in snack_text(page)
+    assert scheduler.load() == []
+    when.value = "2030-01-02 09:30"
+    click(page, by_tooltip(page, "Schedule"))
+    items = scheduler.load()
+    assert len(items) == 1 and items[0]["platform"] == "telegram" and items[0]["when"] == "2030-01-02T09:30:00"
+
+
+def test_export_platform_writes_pack_and_reports_status(page, monkeypatch, tmp_path):
+    make_project(page, monkeypatch)
+    row = next(c for c in walk(page.controls) if isinstance(c, ft.ListTile) and label_of(c) == "TikTok")
+    click(page, button(SimpleNamespace(controls=[row]), "Export pack"))
+    assert "TikTok: Exported" in snack_text(page)
+    packs = list((tmp_path / "projects").glob("*_export/tiktok"))
+    assert packs and sorted(os.listdir(packs[0])) == ["caption.txt", "reminder.ics", "spec.json", "video.mp4"]
+
+
+def test_editor_edits_persist_and_return_to_publish(page, monkeypatch, tmp_path):
+    make_project(page, monkeypatch)
+    pid = next((tmp_path / "projects").glob("*.json")).stem
+    click(page, button(page, "Edit scenes"))
+    field(page, "Scene 1").value = "Edited title"
+    field(page, "Narration").value = "Edited narration"
+    field(page, "Bullets (one per line)").value = "one\n\n  two  \nthree\nfour"
+
+    from gexocreator.core import pipeline
+    monkeypatch.setattr(pipeline, "get_backend", lambda demo=False: object())
+    monkeypatch.setattr(pipeline, "stage_voice", lambda p, b, wd, prog=None: p)
+
+    def fake_video(p, wd, prog=None):
+        p.video_path = os.path.join(wd, p.id + ".mp4")
+        open(p.video_path, "wb").write(b"x")
+        return p
+    monkeypatch.setattr(pipeline, "stage_video", fake_video)
+
+    click(page, button(page, "Re-render"))
+    saved = Project.load(str(tmp_path / "projects" / f"{pid}.json"))
+    assert saved.scenes[0].title == "Edited title"
+    assert saved.scenes[0].narration == "Edited narration"
+    assert saved.scenes[0].bullets == ["one", "two", "three"]
+    assert has_text(page, "Fake title") and has_text(page, "Telegram channel")
+
+
+def test_projects_list_opens_saved_project(page, monkeypatch):
+    make_project(page, monkeypatch)
+    go(page, 0)
+    assert has_text(page, "Fake title")
+    tile = next(c for c in walk(page.controls) if isinstance(c, ft.ListTile))
+    click(page, tile)
+    assert has_text(page, "Telegram channel")
+
+
+def test_every_english_string_has_arabic():
+    from gexocreator.core.i18n import STRINGS
+    assert [k for k in STRINGS["en"] if k not in STRINGS["ar"]] == []
+
+
+def test_arabic_mode_renders_every_view_without_raw_keys(page, monkeypatch):
+    from gexocreator.core.i18n import STRINGS
+    keys = set(STRINGS["en"]) | set(STRINGS["ar"])
+    go(page, 3)
+    field(page, "App language").value = "ar"
+    click(page, button(page, "Save"))          # still the English view; Save applies the switch
+    fake_pipeline(monkeypatch)
+    go(page, 1)
+    field(page, "فكرتك").value = "فكرة تجريبية"
+    click(page, button(page, "إنشاء الفيديو"))
+    assert has_text(page, "Fake title")
+    assert [s for s in texts(page) if s in keys] == []
+    click(page, button(page, "تعديل المشاهد"))
+    assert [s for s in texts(page) if s in keys] == []
+    go(page, 3)
+    assert [s for s in texts(page) if s in keys] == []
+
+
+def test_remote_render_sends_host_token_and_loads_returned_project(page, monkeypatch, tmp_path):
+    from gexocreator.server import client as hostclient
+    go(page, 3)
+    field(page, "Render host URL (optional)").value = "http://127.0.0.1:9000"
+    field(page, "Render host token").value = "tok-9"
+    click(page, button(page, "Save"))
+    seen = {}
+
+    def fake(base, idea, out_path, token=None, lang="en", aspect="16:9", scenes=5, demo=False,
+             progress=None, poll=1.0, max_wait=1800, project_out=None):
+        seen.update(base=base, token=token, idea=idea, lang=lang, aspect=aspect, demo=demo, project_out=project_out)
+        open(out_path, "wb").write(b"x")
+        Project(idea=idea, title="Remote title", stage="video").save(project_out)
+        if progress:
+            progress("video", 1.0)
+        return out_path
+    monkeypatch.setattr(hostclient, "render_remote", fake)
+
+    go(page, 1)
+    field(page, "Your idea").value = "remote idea"
+    click(page, button(page, "Generate video"))
+    assert seen["base"] == "http://127.0.0.1:9000" and seen["token"] == "tok-9"
+    assert seen["idea"] == "remote idea" and seen["demo"] is True
+    assert has_text(page, "Remote title") and has_text(page, "Telegram channel")
+    done = Project.load(seen["project_out"])
+    assert done.video_path.endswith(".mp4") and os.path.exists(done.video_path)

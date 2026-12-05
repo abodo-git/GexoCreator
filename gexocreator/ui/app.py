@@ -225,7 +225,8 @@ def main(page: ft.Page):
                     snack(L("done"))
             except Exception:
                 pass
-    threading.Thread(target=ticker, daemon=True).start()
+    if not os.environ.get("GEXO_NO_TICKER"):   # tests drive the app without the background poller
+        threading.Thread(target=ticker, daemon=True).start()
 
 
 def run(**kw):
