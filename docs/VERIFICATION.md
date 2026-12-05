@@ -289,7 +289,7 @@ Each known bug was put back, the suite run, then reverted with `git checkout`.
 - Scene title field back to a fixed 720px: FAILS, with the buttons missing from the tree (message prints counts).
 - Idea field fixed at 720px on New project: PASSES. Not caught. Flutter clips the semantics boxes to the viewport,
   so an overwide field looks fine to the tree. Needs a pixel check; open.
-- Unclickable Continue: not yet re-broken.
+- Unclickable Continue (resume card wrapped in a ListTile with a no-op tap): FAILS with "Continue left the resume card in place, so the tap did nothing". Reverted.
 
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
