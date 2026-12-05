@@ -210,3 +210,24 @@ def test_no_bullet_scene_is_one_centred_block():
             assert 0 <= gap <= H * 0.12, (aspect, lang, gap)
             # the block is centred, not glued to the top anchor
             assert L["ty"] >= int(H * 0.10) - 1, (aspect, lang, L["ty"])
+
+
+def test_captions_break_on_punctuation():
+    """A caption that opens mid-phrase looks broken to a viewer even when the audio is fine, so
+    chunks break after sentence and clause punctuation and fall back to the word count only when a
+    single clause runs long."""
+    from gexocreator.video.render import SceneRenderer, word_timing
+    for lang, text in (("en", "Small steps win. Start with one thing, then add the next. Keep going."),
+                       ("ar", "الخطوات الصغيرة تفوز. ابدأ بشيء واحد، ثم أضف التالي. استمر.")):
+        for aspect, (W, H) in ASPECTS.items():
+            r = SceneRenderer(W, H, lang)
+            max_words = 5 if H > W else 7
+            tim = word_timing(text, 0.35, 6.0)
+            words = [w for w, _, _ in tim]
+            chunks = r._caption_chunks(tim, max_words)
+            assert [i for c in chunks for i in c] == list(range(len(words)))  # every word once, in order
+            assert all(len(c) <= max_words for c in chunks)
+            assert all(len(c) > 1 for c in chunks), chunks
+            for k, c in enumerate(chunks[1:], 1):
+                prev = words[c[0] - 1]
+                assert prev[-1] in ".،,؟!?;:۔" or len(chunks[k - 1]) == max_words, (lang, aspect, chunks)

@@ -102,6 +102,13 @@ Real runs, not mocks. Each entry was checked by looking at the produced file or 
 - Frames: `docs/frames/nobullet_9x16_en.png`, `nobullet_9x16_ar.png`, `nobullet_16x9_en.png`, `nobullet_16x9_ar.png`, `nobullet_1x1_en.png`, `nobullet_1x1_ar.png`, plus `nobullet_video_9x16_ar.png` pulled from a rendered mp4 (not a direct frame call) to confirm the encoded video matches.
 - Test: `test_no_bullet_scene_is_one_centred_block` checks the rule-to-bars gap is 0-12% of the frame height and that the block is not glued to the top anchor, for all three aspects and both languages.
 
+**Captions break on punctuation; landscape bar band**
+- Captions were a fixed 5-word (portrait) or 7-word (landscape) window, so a caption could open mid-phrase: the 16:9 hook read "habits, pick just one simple action that".
+- Now a chunk closes after sentence punctuation, or after clause punctuation once it holds 3+ words, and falls back to the word count only when a single clause runs long. A one-word chunk folds into its neighbour, and the highlighted word is never split.
+- The landscape bar band on scenes without bullets went from 9% to 16% of the frame height (ceiling lifted on scenes with bullets too); portrait and square are untouched.
+- Frames pulled from rendered mp4s: `docs/frames/caption_16x9_len_cut.png` (length fallback), `caption_16x9_sentence.png` ("too ambitious." on its own), `caption_16x9_clause.png` (clause break), `caption_9x16_a.png`, `caption_9x16_b.png`.
+- Test: `test_captions_break_on_punctuation` checks every chunk closes on punctuation or the word limit, in both languages and all three aspects.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`

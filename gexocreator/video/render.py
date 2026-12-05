@@ -189,15 +189,19 @@ class SceneRenderer:
                 break
             bsize -= 2
         if blocks:
-            mh = max(H * 0.03, min(H * 0.16, (cap_top - y - H * 0.04) / 1.4))
+            room = (cap_top - y - H * 0.04) / 1.4
+            mh = max(H * 0.03, min(H * 0.20 if W > H else H * 0.16, room))
+            if W > H:  # a landscape frame has the width to carry a taller band; a thin one reads as dots
+                mh = max(mh, min(H * 0.11, room))
             base = cap_top - H * 0.025 - mh * 0.35
         else:
             # no bullets (hook / outro): centre the title, rule and bars as one block instead of
             # leaving the title at the top and the bars sunk to the caption, with a dead band between
-            mh = max(H * 0.03, min(H * 0.09, H * 0.09))
             gap = H * 0.05
-            block_h = title_h + tf.size * 0.18 + 6 + gap + 6 + mh + 0.35 * (6 + mh)
             top, bot = H * 0.10, cap_top - H * 0.04
+            fixed = title_h + tf.size * 0.18 + 6 + gap + 6
+            mh = min(H * (0.16 if W > H else 0.09), max(H * 0.03, (bot - top - fixed) / 1.35))
+            block_h = fixed + mh + 0.35 * (6 + mh)
             ty = int(top + max(0.0, (bot - top - block_h) / 2))
             base = ty + title_h + tf.size * 0.18 + 6 + gap + mh
         # one shared column for every bullet, so short and long ones line up
@@ -282,8 +286,35 @@ class SceneRenderer:
         # progress hint: accent line at bottom
         return img.convert("RGB")
 
+    def _caption_chunks(self, timed, max_words):
+        """Group words into captions that break on sentence and clause boundaries, so a caption never
+        opens mid-phrase. A clause that runs past max_words falls back to the word count."""
+        if not timed:
+            return []
+        key = (len(timed), max_words, timed[0][0], timed[-1][0])
+        if getattr(self, "_ck", None) == key:
+            return self._cv
+        end_sentence, end_clause = ".؟!?…:۔", "،,;؛—"
+        chunks, cur = [], []
+        for i, (w, _, _) in enumerate(timed):
+            cur.append(i)
+            tail = (w.rstrip("\"')»”’") or w)[-1:]
+            if tail in end_sentence or (tail in end_clause and len(cur) >= 3) or len(cur) >= max_words:
+                chunks.append(cur); cur = []
+        if cur:
+            chunks.append(cur)
+        # a one-word caption reads as a stub, so fold it into its neighbour when the result still fits
+        merged = []
+        for c in chunks:
+            if merged and (len(merged[-1]) == 1 or len(c) == 1) and len(merged[-1]) + len(c) <= max_words:
+                merged[-1] = merged[-1] + c
+            else:
+                merged.append(list(c))
+        self._ck, self._cv = key, merged
+        return merged
+
     def _captions(self, img, timed, t, accent):
-        """timed: list of (word, start, end) in scene time. Shows a phrase of up to 7 words."""
+        """timed: list of (word, start, end) in scene time. Shows one caption chunk at a time."""
         W, H = self.W, self.H
         cur = 0
         for i, (_, s, e) in enumerate(timed):
@@ -291,9 +322,15 @@ class SceneRenderer:
                 cur = i
         if t < timed[0][1] - 0.05:
             return img
-        CH = 5 if H > W else 7
-        grp = cur // CH
-        chunk = timed[grp * CH:(grp + 1) * CH]
+        chunks = self._caption_chunks(timed, 5 if H > W else 7)
+        base_i = 0
+        for c in chunks:
+            if cur in c:
+                base_i = c[0]
+                chunk = timed[c[0]:c[-1] + 1]
+                break
+        else:
+            chunk = timed[:1]
         f = font(int(min(H * 0.052, W * 0.058)), "bold")
         words = [w for w, _, _ in chunk]
         max_w = W * 0.84
@@ -314,7 +351,7 @@ class SceneRenderer:
                 ws = shape(w)
                 fw = font(f.size, "bold", w)
                 wl = fw.getlength(ws)
-                active = (grp * CH + k) == cur
+                active = (base_i + k) == cur
                 col = accent + (255,) if active else (255, 255, 255, 255)
                 if self.rtl:
                     x -= wl
