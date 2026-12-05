@@ -439,6 +439,12 @@ Picture check: covers over a white photo, a hard checkerboard and bright noise, 
 The cover now gets a soft dark panel behind the title when it sits on a picture. The test demands 7:1 (AAA, covers are read as small thumbnails); without the panel it fails with 4.5, 6.4 and 6.0; with it, 20 cover tests pass. Seen: `docs/frames/cover_over_photo.png` (EN and AR over a bright blurred photo, readable).
 Not checked: a real photograph (only synthetic pictures), and the panel's look on 1:1.
 
+## 2026-12-05 RTL: nested brackets
+
+Checked four nested cases (Latin pair with an inner pair, Arabic pair around an inner Latin pair, pair in pair, Arabic pair after Latin). The existing handling already gives the right result, so no code change. Expected visual strings were worked out by hand from the bidi rules before looking at the output, then asserted (`_vis`, Arabic runs collapsed to "A"). Seen at 2x: `docs/frames/rtl_nested_9x16.png` (Latin units whole; "[ب]" mirrored at the left end).
+Break: bracket-pair rule removed -> 2 fail, but only the Arabic-pair case and the earlier single-pair test; the three Latin-nested cases pass without the rule because the plain bidi algorithm already handles them. So those three are regression guards, not proof the rule is needed.
+Not covered: brackets split by wrapping inside a nested pair; unbalanced nesting.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`

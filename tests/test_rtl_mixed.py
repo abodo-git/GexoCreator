@@ -79,3 +79,18 @@ def test_a_bracket_pair_split_by_wrapping_keeps_each_half_with_its_latin_word():
     assert second == "rule]", f"closing half of a split pair left its word: {second!r}"
     assert first.startswith("[2-minute") or "[2-minute" in first, f"opening half left its word: {first!r}"
     assert shape("قاعدة (Notion", True).count("(") == 1 and "(Notion" in shape("قاعدة (Notion", True)
+
+
+def _vis(s):
+    """The visual line with the Arabic letters replaced by 'A' so the expected strings read clearly."""
+    out = "".join("A" if "\ufb50" <= c <= "\ufeff" else c for c in shape(s, True))
+    import re
+    return re.sub("A+", "A", out)
+
+
+def test_nested_brackets_keep_latin_units_whole_and_mirror_the_arabic_ones():
+    # worked out by hand from the bidi rules: in an RTL line the right end is the logical start
+    assert _vis("قاعدة (Notion [Pro] app) هنا") == "A (Notion [Pro] app) A", "bracketed Latin with a nested pair was split"
+    assert _vis("(قاعدة (Notion)) نهاية") == "A ((Notion) A)", "outer pair around Arabic must mirror, inner Latin pair must not"
+    assert _vis("قاعدة ([Docs]) هنا") == "A ([Docs]) A"
+    assert _vis("استخدم (Notion (Pro)) و[ب]") == "[A]A (Notion (Pro)) A", "an Arabic pair mirrors: '[' at the left end, ']' beside its first word"
