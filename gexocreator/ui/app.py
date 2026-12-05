@@ -349,6 +349,10 @@ def main(page: ft.Page):
         aspect = ft.Dropdown(label=L("aspect"), value="16:9", width=200, options=[ft.DropdownOption(a) for a in ("16:9", "9:16", "1:1")])
         tone = ft.Dropdown(label=L("tone"), value="informative", width=200,
                            options=[ft.DropdownOption(k, L("tone_" + k)) for k in ("informative", "energetic", "friendly", "serious")])
+        music = ft.Dropdown(label=L("music"), value="calm", width=200,
+                            options=[ft.DropdownOption(k, L("music_" + k)) for k in ("calm", "upbeat", "off")])
+        music_vol = ft.Dropdown(label=L("music_vol"), value="1.0", width=200,
+                                options=[ft.DropdownOption(v, L(k)) for v, k in (("0.6", "vol_low"), ("1.0", "vol_normal"), ("1.6", "vol_loud"))])
         nscenes = ft.Dropdown(label=L("scenes"), value="5", width=140,
                               options=[ft.DropdownOption(v) for v in ("3", "5", "7", "10")])
         voice = ft.Dropdown(label=L("voice"), value="Kore", width=200, options=[ft.DropdownOption(v) for v in VOICES])
@@ -371,6 +375,7 @@ def main(page: ft.Page):
             st["demo"] = demo.value
             st.pop("render_problem", None)
             p = Project(idea=idea.value.strip(), lang=lang.value, aspect=aspect.value, tone=tone.value, voice=voice.value,
+                        music=music.value, music_volume=float(music_vol.value),
                         logo_path=config.load_settings().get("logo_path", ""))
             run_project(p, bar, status, int(nscenes.value))
         btn.on_click = go
@@ -389,7 +394,8 @@ def main(page: ft.Page):
                              lambda prob: run_project(prob["project"], bar, status, int(nscenes.value))
                              if prob.get("project") is not None else go(None))]
             notice.visible = True
-        return ft.Column([idea, ft.Row([lang, aspect, voice], wrap=True), ft.Row([tone, nscenes], wrap=True), demo, btn,
+        return ft.Column([idea, ft.Row([lang, aspect, voice], wrap=True), ft.Row([tone, nscenes], wrap=True),
+                          ft.Row([music, music_vol], wrap=True), demo, btn,
                           bar, status, notice], spacing=16, scroll=ft.ScrollMode.AUTO, expand=True)
 
     def publish_view():

@@ -405,6 +405,18 @@ Seen by eye: `docs/frames/covers.png` (9:16 EN, 16:9 AR with Latin, 1:1 EN with 
 Tests: `tests/test_cover.py`, 14 cases (3 aspects x EN/AR x short/long titles measured from pixels: centred within 2% of height, gap letters-to-bar, margins; palette follows scene style; video stage writes the cover; export pack copies it). Breaks: bar placed by line box -> 6 failures with numbers (gap -20px, centre 328 vs 360); cover call removed -> fails.
 Not covered: a cover over a real picture background (only gradient backgrounds checked), the cover is not shown in the app UI yet.
 
+## 2026-12-05 Music bed: measured, then fixed; moods and volume
+
+Measured the existing bed first (voice-shaped signal, voice RMS -12.7 dBFS): bed under narration was -36.5 dBFS, 23.8 dB under the voice, and -40 dBFS in the gaps. Ducking to 0.45 was pointless at that level. Normal mixes sit 12-18 dB under the voice.
+Fixes, each found by measuring or by the spectrogram (`docs/frames/music_spectrograms.png`, viewed):
+- the bed is scaled to a fixed RMS (-23 dBFS alone), now 15.3 dB under the voice, duck 0.5 (-6 dB), back to full after narration;
+- the slow swell went to zero, so the bed faded to silence every 8 s (visible as a black band in the first spectrogram); it now moves by about 3 dB;
+- chord changes had a fade-out and fade-in that dipped the level about 10 dB at every change; chords now crossfade.
+New: moods calm and upbeat (C-G-Am-F with a soft eighth-note pulse at 112 bpm), project fields `music` (calm | upbeat | off) and `music_volume` (0.6 / 1.0 / 1.6), two dropdowns on New project (`docs/frames/new_project_music.png`, viewed). Old project files load with the defaults.
+Tests: `tests/test_music.py`, 10 cases: voice-to-bed 12-18 dB, gap level, ducking gain 0.5 and return to 1.0 (least squares on the difference of two mixes), volume steps in dB, no clipping at the loud setting, off and unknown mood silent, spectral pulse at 3.73 Hz only in upbeat, calm pad tones on the Am chord, no hiss above 6 kHz, no silence dips, and a real mp4 per mood decoded with ffmpeg whose level is above the no-music one.
+Breaks: bed level back to the old -31.5 -> fails (22.8 dB); duck 1.0 -> fails (8.3 dB); pulse disabled -> fails; swell back to full depth -> fails (49.6 dB variation). Crossfade removed (overlap 0.001) was NOT caught: a hard cut produced no larger sample jump than the pad's own slope. The dip test did catch the old fade-in/out shape before the fix (13 dB variation).
+Not judged by ear: nothing here says it sounds good, only that levels, ducking and spectrum are right. Dropdown selection was not driven in the browser (Flutter dropdowns); the setting reaching the mp4 is covered by the render test.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`

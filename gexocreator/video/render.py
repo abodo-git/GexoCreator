@@ -17,6 +17,7 @@ FUNCTION_WORDS = {
 }
 FPS = 24
 LEAD, TAIL, TRANS = 0.35, 0.5, 0.6
+DUCK = 0.5          # the bed's gain under narration (about -6 dB)
 ASPECTS = {"16:9": (1280, 720), "9:16": (720, 1280), "1:1": (1024, 1024)}
 PALETTES = [((18, 24, 48), (52, 34, 110), (255, 196, 61)),
             ((8, 48, 56), (14, 100, 110), (255, 120, 90)),
@@ -529,18 +530,21 @@ def read_wav(path):
     return np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
 
 
-def build_audio(project, durations, out_wav, music=True):
+def build_audio(project, durations, out_wav, music=None):
     total = sum(durations) + 1.0
     track = np.zeros(int(total * sfx.SR) + 10, dtype=np.float32)
     t0 = 0.0
     wh, pp, ch = sfx.whoosh(), sfx.pop(), sfx.chime()
+    mood = getattr(project, "music", "calm")
+    if music is None:
+        music = mood in sfx.MOODS
     if music:
-        bed = sfx.music_bed(total)
+        bed = sfx.music_bed(total, mood if mood in sfx.MOODS else "calm") * float(getattr(project, "music_volume", 1.0))
         duck = np.ones(len(bed), dtype=np.float32)
         t0d = 0.0
         for sc, d in zip(project.scenes, durations):
             a = int((t0d + LEAD) * sfx.SR); b = a + int(max(1.5, sc.duration) * sfx.SR)
-            duck[a:b] = 0.45
+            duck[a:b] = DUCK
             t0d += d
         k = np.ones(int(0.25 * sfx.SR)) / int(0.25 * sfx.SR)
         duck = np.convolve(duck, k, mode="same").astype(np.float32)
