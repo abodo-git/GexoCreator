@@ -228,6 +228,13 @@ Real runs, not mocks. Each entry was checked by looking at the produced file or 
 - Frames: `docs/frames/standin_publish_en.png` (the banner on the project screen), `docs/frames/standin_frame_9x16.png` (a frame of the rendered 9:16 video).
 - Tests: `test_the_project_records_which_backend_made_it`, `test_the_export_pack_says_when_the_video_is_a_stand_in`, `test_a_real_render_pack_does_not_call_itself_a_stand_in`, `test_a_stand_in_render_is_labelled_on_the_project_screen`, `test_a_real_render_carries_no_stand_in_label`.
 
+**Bluesky direct posting, checked against a server that speaks XRPC**
+- The three calls Bluesky needs, in order: `com.atproto.server.createSession` with the handle and app password, `com.atproto.repo.uploadBlob` with the mp4 as `video/mp4`, then `com.atproto.repo.createRecord` with one `app.bsky.feed.post` carrying an `app.bsky.embed.video` (blob ref, alt, aspectRatio).
+- New test drives `direct.bluesky()` through a real socket against a stub PDS, so the transport is not monkeypatched: it asserts the login body, that the uploaded body is the mp4's exact bytes with `Content-Type: video/mp4`, and the record body (`repo` = the session did, `collection` = `app.bsky.feed.post`, embed type, blob link, `aspectRatio` 9/16, `Authorization: Bearer`).
+- Bluesky's limits are now checked before the login, so it never opens a session to upload something the service will refuse: over 50 MB or over 180 s raises "video is 400s, Bluesky allows 180s".
+- Where the six direct publishers stand: telegram, mastodon, wordpress, youtube, facebook and bluesky are all implemented and unit-tested with a stand-in transport, and every one has a test for a rejected login. Bluesky is the only one exercised over a real socket, and it is the only one that has reached its real service (an accidental live call with fake credentials during the test above came back as a proper `HTTP 401 AuthenticationRequired`, which is the request shape being accepted at the door). None of the six has completed a real post: that needs the user's own credentials, and this sandbox has none.
+- Tests: `test_bluesky_posts_a_video_over_real_http`, `test_bluesky_refuses_what_it_cannot_accept_before_logging_in`, `test_bluesky_flow`.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`

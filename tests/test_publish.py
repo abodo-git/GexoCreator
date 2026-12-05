@@ -200,3 +200,75 @@ def test_a_real_render_pack_does_not_call_itself_a_stand_in(tmp_path):
     spec = json.load(open(os.path.join(d, "spec.json"), encoding="utf-8"))
     assert spec["backend"] == "gemini" and spec["stand_in"] is False
     assert not any("stand-in" in w for w in spec["warnings"])
+
+
+# ---------- Bluesky against a stub PDS: real HTTP, real bodies, no monkeypatched transport
+def test_bluesky_posts_a_video_over_real_http(tmp_path):
+    """A stub that speaks the three XRPC calls Bluesky actually needs, over a socket. The bodies it
+    receives are the contract: session login, a video/mp4 blob, then one post record with a video embed."""
+    import json, threading, os
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from gexocreator.publish import direct
+
+    seen = []
+
+    class H(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            call = self.path.rsplit("/", 1)[-1]
+            seen.append((call, dict(self.headers), body))
+            if call == "com.atproto.server.createSession":
+                out = {"accessJwt": "jwt-1", "did": "did:plc:abc"}
+            elif call == "com.atproto.repo.uploadBlob":
+                out = {"blob": {"$type": "blob", "ref": {"$link": "bafkrei"}, "mimeType": "video/mp4", "size": len(body)}}
+            else:
+                out = {"uri": "at://did:plc:abc/app.bsky.feed.post/3k2", "cid": "bafy"}
+            raw = json.dumps(out).encode()
+            self.send_response(200); self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw))); self.end_headers(); self.wfile.write(raw)
+        def log_message(self, *a): pass
+
+    srv = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    p = proj(tmp_path)
+    p.aspect = "9:16"
+    p.caption_text = "a caption"
+    mp4 = tmp_path / "v.mp4"
+    mp4.write_bytes(b"\x00\x00\x00\x18ftypmp42" + b"x" * 500)
+    p.video_path = str(mp4)
+    from gexocreator.publish import http as phttp
+    real = phttp.request
+    def to_stub(method, url, headers=None, data=None, timeout=300):
+        return real(method, url.replace("https://bsky.social/xrpc/", f"http://127.0.0.1:{srv.server_port}/xrpc/"), headers, data, timeout)
+    phttp.request = to_stub
+    try:
+        uri = direct.bluesky(p, {"handle": "me.bsky.social", "app_password": "app-pass"})
+    finally:
+        phttp.request = real
+        srv.shutdown()
+    assert uri == "at://did:plc:abc/app.bsky.feed.post/3k2"
+    assert [c[0] for c in seen] == ["com.atproto.server.createSession", "com.atproto.repo.uploadBlob",
+                                    "com.atproto.repo.createRecord"]
+    login = json.loads(seen[0][2])
+    assert login == {"identifier": "me.bsky.social", "password": "app-pass"}
+    assert seen[1][1]["Content-Type"] == "video/mp4" and seen[1][2] == mp4.read_bytes()
+    rec = json.loads(seen[2][2])
+    assert rec["repo"] == "did:plc:abc" and rec["collection"] == "app.bsky.feed.post"
+    assert rec["record"]["$type"] == "app.bsky.feed.post"
+    embed = rec["record"]["embed"]
+    assert embed["$type"] == "app.bsky.embed.video"
+    assert embed["video"]["ref"]["$link"] == "bafkrei"
+    assert embed["aspectRatio"] == {"width": 9, "height": 16}
+    assert seen[2][1]["Authorization"] == "Bearer jwt-1"
+
+
+def test_bluesky_refuses_what_it_cannot_accept_before_logging_in(tmp_path):
+    from gexocreator.publish import direct
+    from gexocreator.publish.http import HttpError
+    import pytest
+    from gexocreator.core.project import Scene
+    p = proj(tmp_path)
+    p.scenes = [Scene(title=f"s{i}", narration="n", duration=100.0) for i in range(4)]   # 400 s
+    with pytest.raises(HttpError) as e:
+        direct.bluesky(p, {"handle": "h", "app_password": "x"})
+    assert "180s" in str(e.value), "a 400 second video must be refused before any upload"

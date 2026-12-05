@@ -71,11 +71,17 @@ def bluesky(project, creds):
     import datetime, os
     pds = "https://bsky.social/xrpc/"
     jh = {"Content-Type": "application/json"}
+    # Bluesky's limits, checked before the login: no point opening a session to upload something it
+    # will refuse, and the message says which limit and by how much.
+    size = os.path.getsize(project.video_path)
+    if size > 50 * 1024 * 1024:
+        raise http.HttpError(f"video is {size / 1048576:.1f} MB, Bluesky allows 50 MB")
+    seconds = sum(getattr(s, "duration", 0) or 0 for s in project.scenes)
+    if seconds > 180:
+        raise http.HttpError(f"video is {int(round(seconds))}s, Bluesky allows 180s")
     _, sess = http.request("POST", pds + "com.atproto.server.createSession", jh,
                            json.dumps({"identifier": creds["handle"], "password": creds["app_password"]}).encode())
     auth = {"Authorization": f"Bearer {sess['accessJwt']}"}
-    if os.path.getsize(project.video_path) > 50 * 1024 * 1024:
-        raise http.HttpError("video larger than Bluesky 50 MB limit")
     with open(project.video_path, "rb") as f:
         _, up = http.request("POST", pds + "com.atproto.repo.uploadBlob", {**auth, "Content-Type": "video/mp4"}, f.read())
     W, H = {"16:9": (16, 9), "9:16": (9, 16), "1:1": (1, 1)}.get(project.aspect, (16, 9))
