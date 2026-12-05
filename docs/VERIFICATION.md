@@ -141,6 +141,11 @@ Real runs, not mocks. Each entry was checked by looking at the produced file or 
 - Late-kill stress run: four 16:9 jobs, two workers, killed when two were at video 22% and two were still queued. After the restart exactly two read `interrupted` with the message, and the two that never began were re-queued and finished on their own.
 - Tests: `test_interrupted_host_job_offers_to_send_again`, `test_client_reports_an_interrupted_job`, `test_client_retries_a_blipped_link`.
 
+**Re-rendering from the publish screen keeps one project**
+- Seeded a project on disk, opened it from the projects list, clicked "Re-render on host" against a real host, then loaded a fresh session to read the list.
+- Result: `docs/frames/publish_rerender_host.png` (the button on the publish screen) and `docs/frames/publish_rerender_one_entry.png` (the projects list afterwards: one entry, same id, now carrying the host's render).
+- The projects directory held exactly `seed0001.json` and `seed0001.mp4` afterwards, so the re-render wrote back into the same project instead of adding a second one.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`
