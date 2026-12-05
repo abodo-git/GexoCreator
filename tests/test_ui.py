@@ -526,3 +526,57 @@ def test_open_folder_from_the_dashboard(page, monkeypatch, tmp_path):
     go(page, 0)
     click_menu(page, "Open folder")
     assert calls and calls[0][0] == "xdg-open" and calls[0][1] == str(tmp_path / "projects")
+
+
+def test_new_project_sends_scene_count_and_tone(page, monkeypatch, tmp_path):
+    seen = {}
+
+    def run_all(p, workdir, demo=False, progress=None, n_scenes=5):
+        seen.update(n=n_scenes, tone=p.tone, idea=p.idea, demo=demo)
+        p.title = "Made"; p.stage = "video"
+        p.video_path = os.path.join(workdir, p.id + ".mp4")
+        os.makedirs(workdir, exist_ok=True); open(p.video_path, "wb").write(b"x")
+        p.save(os.path.join(workdir, p.id + ".json"))
+        return p
+    monkeypatch.setattr(app, "run_all", run_all)
+
+    go(page, 1)
+    field(page, "Your idea").value = "sleep tips"
+    field(page, "Scenes").value = "3"
+    field(page, "Tone").value = "energetic"
+    click(page, button(page, "Generate video"))
+    assert seen == {"n": 3, "tone": "energetic", "idea": "sleep tips", "demo": True}
+
+
+def test_remote_render_receives_the_scene_count(page, monkeypatch):
+    from gexocreator.server import client as hostclient
+    go(page, 3)
+    field(page, "Render host URL (optional)").value = "http://127.0.0.1:9000"
+    click(page, button(page, "Save"))
+    seen = {}
+
+    def fake(base, idea, out_path, token=None, lang="en", aspect="16:9", scenes=5, demo=False,
+             progress=None, poll=1.0, max_wait=1800, project_out=None):
+        seen["scenes"] = scenes
+        open(out_path, "wb").write(b"x")
+        Project(idea=idea, title="Remote", stage="video").save(project_out)
+        return out_path
+    monkeypatch.setattr(hostclient, "render_remote", fake)
+
+    go(page, 1)
+    field(page, "Your idea").value = "remote idea"
+    field(page, "Scenes").value = "7"
+    click(page, button(page, "Generate video"))
+    assert seen["scenes"] == 7
+
+
+def test_damaged_project_file_is_listed_and_can_be_deleted(page, monkeypatch, tmp_path):
+    make_project(page, monkeypatch)
+    broken = tmp_path / "projects" / "broken.json"
+    broken.write_text("{not json")
+    go(page, 0)
+    assert has_text(page, "Unreadable project")
+    assert has_text(page, "broken.json")
+    click(page, by_tooltip(page, "Delete"))
+    assert not broken.exists()
+    assert has_text(page, "Fake title"), "the healthy project must still be listed"

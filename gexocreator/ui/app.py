@@ -72,14 +72,19 @@ def duplicate_project(p, out=None):
     return d
 
 
-def list_projects():
-    out = []
+def list_projects_with_errors():
+    """Projects on disk, and the files that would not load (damaged or half-written)."""
+    ok, bad = [], []
     for f in sorted(glob.glob(os.path.join(OUT, "*.json")), key=os.path.getmtime, reverse=True):
         try:
-            out.append(Project.load(f))
+            ok.append(Project.load(f))
         except Exception:
-            pass
-    return out
+            bad.append(f)
+    return ok, bad
+
+
+def list_projects():
+    return list_projects_with_errors()[0]
 
 
 def main(page: ft.Page):
@@ -108,8 +113,8 @@ def main(page: ft.Page):
 
     # ---------- views
     def projects_view():
-        ps = list_projects()
-        if not ps:
+        ps, bad = list_projects_with_errors()
+        if not ps and not bad:
             return ft.Column([ft.Text(L("no_projects"), size=18)], alignment=ft.MainAxisAlignment.CENTER, expand=True)
         def ask_delete(p):
             def yes(ev):
@@ -140,6 +145,17 @@ def main(page: ft.Page):
             rows.append(ft.ListTile(title=ft.Text(p.title or p.idea),
                                     subtitle=ft.Text(f"{L('stage')}: {L('stage_' + p.stage)} · {p.lang} · {p.aspect}"),
                                     leading=ft.Icon(ft.Icons.MOVIE), trailing=menu, on_click=open_p))
+        for f in bad:
+            def drop(e, f=f):
+                try:
+                    os.remove(f)
+                except OSError:
+                    pass
+                render(); snack(L("deleted"))
+            rows.append(ft.ListTile(title=ft.Text(L("broken_project")),
+                                    subtitle=ft.Text(f"{os.path.basename(f)} · {L('broken_hint')}"),
+                                    leading=ft.Icon(ft.Icons.WARNING_AMBER),
+                                    trailing=ft.IconButton(ft.Icons.DELETE_OUTLINE, tooltip=L("delete"), on_click=drop)))
         return ft.ListView(rows, expand=True)
 
     def new_view():
@@ -147,7 +163,10 @@ def main(page: ft.Page):
         lang = ft.Dropdown(label=L("language"), value="en" if st["lang"] == "en" else "ar", width=200,
                            options=[ft.DropdownOption("en", "English"), ft.DropdownOption("ar", "العربية")])
         aspect = ft.Dropdown(label=L("aspect"), value="16:9", width=200, options=[ft.DropdownOption(a) for a in ("16:9", "9:16", "1:1")])
-        tone = ft.TextField(label=L("tone"), value="informative", width=240)
+        tone = ft.Dropdown(label=L("tone"), value="informative", width=200,
+                           options=[ft.DropdownOption(k, L("tone_" + k)) for k in ("informative", "energetic", "friendly", "serious")])
+        nscenes = ft.Dropdown(label=L("scenes"), value="5", width=140,
+                              options=[ft.DropdownOption(v) for v in ("3", "5", "7", "10")])
         voice = ft.Dropdown(label=L("voice"), value="Kore", width=200, options=[ft.DropdownOption(v) for v in VOICES])
         demo = ft.Switch(label=L("demo"), value=not config.get_secret("gemini_key"))
         bar = ft.ProgressBar(value=0, visible=False)
@@ -177,17 +196,19 @@ def main(page: ft.Page):
                         os.makedirs(OUT, exist_ok=True)
                         mp4, js = os.path.join(OUT, p.id + ".mp4"), os.path.join(OUT, p.id + ".json")
                         render_remote(host, p.idea, mp4, config.get_secret("host_token") or None, p.lang, p.aspect,
-                                      demo=demo.value, progress=lambda s_, f: prog(s_ if s_ in names else "script", f), project_out=js)
+                                      scenes=int(nscenes.value), demo=demo.value,
+                                      progress=lambda s_, f: prog(s_ if s_ in names else "script", f), project_out=js)
                         done_p = Project.load(js); done_p.video_path = mp4; done_p.save(js)
                     else:
-                        run_all(p, OUT, demo.value, prog); done_p = p
+                        run_all(p, OUT, demo.value, prog, int(nscenes.value)); done_p = p
                     st["current"] = done_p; st["view"] = 2
                 except Exception as ex:
                     snack(friendly(ex, st["lang"])); btn.disabled = False; bar.visible = False
                 render()
             threading.Thread(target=work, daemon=True).start()
         btn.on_click = go
-        return ft.Column([idea, ft.Row([lang, aspect, voice], wrap=True), tone, demo, btn, bar, status], spacing=16, scroll=ft.ScrollMode.AUTO, expand=True)
+        return ft.Column([idea, ft.Row([lang, aspect, voice], wrap=True), ft.Row([tone, nscenes], wrap=True), demo, btn, bar, status],
+                         spacing=16, scroll=ft.ScrollMode.AUTO, expand=True)
 
     def publish_view():
         p = st["current"]
