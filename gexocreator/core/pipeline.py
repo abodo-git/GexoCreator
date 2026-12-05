@@ -75,10 +75,20 @@ def stage_voice(p: Project, backend, workdir: str, progress=None, cache_dir: str
     return p
 
 
+def _cover(p: Project, video_path: str) -> None:
+    """A cover still beside the video. A failure here must not lose the video it belongs to."""
+    try:
+        from ..video.cover import render_cover, cover_path
+        render_cover(p, cover_path(video_path))
+    except Exception:
+        pass
+
+
 def stage_video(p: Project, workdir: str, progress=None) -> Project:
     from ..video.render import render_video
     out = os.path.join(workdir, f"{p.id}.mp4")
     p.video_path = render_video(p, out, progress)
+    _cover(p, p.video_path)
     p.stage = "video"
     return p
 
@@ -96,6 +106,7 @@ def render_variant(p: Project, aspect: str, workdir: str, progress=None) -> str:
     v.aspect = aspect
     out = os.path.join(workdir, f"{p.id}.{aspect.replace(':', 'x')}.mp4")
     v.video_path = render_video(v, out, progress)
+    _cover(v, v.video_path)
     return v.video_path
 
 

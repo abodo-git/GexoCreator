@@ -88,12 +88,15 @@ def spec_warnings(project, platform_id, seconds):
 
 
 def export_pack(project, platform_id, out_dir, seconds=0.0):
-    """Creates out_dir/<platform>/{video.mp4, caption.txt, spec.json}. Returns the folder."""
+    """Creates out_dir/<platform>/{video.mp4, cover.png, caption.txt, spec.json}. Returns the folder."""
     d = os.path.join(out_dir, platform_id)
     os.makedirs(d, exist_ok=True)
     vid, vaspect = pack_video(project, platform_id)
     if vid and os.path.exists(vid):
         shutil.copy2(vid, os.path.join(d, "video.mp4"))
+        from ..video.cover import cover_path
+        if os.path.exists(cover_path(vid)):
+            shutil.copy2(cover_path(vid), os.path.join(d, "cover.png"))
     cf = caption_fit(platform_id, project.caption_text or project.title, project.hashtags)
     with open(os.path.join(d, "caption.txt"), "w", encoding="utf-8") as f:
         f.write(cf["text"])

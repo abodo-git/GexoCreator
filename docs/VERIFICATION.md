@@ -397,6 +397,14 @@ Fix: the whole Publish screen is one scrolling column (scroll viewport now 705px
 Test: `test_publish_scrolls_as_one_screen_and_its_last_control_clears_the_tab_bar`. Break (old layout restored): fails with "only 193px of the 900px screen scrolls". Browser suite 7 passed.
 Not covered: scroll on Editor and Settings (they fit a phone with these seeds), and the Projects list with many projects.
 
+## 2026-12-05 Cover thumbnail
+
+New: `video/cover.py` draws a cover still per video (first scene's palette or picture, title centred and large, accent bar, logo), at the video's aspect, AR/EN with the mixed-text and RTL fixes. `stage_video` and `render_variant` write `<video>.cover.png` beside the video; export packs now carry `cover.png`.
+First draft was a re-use of the slide layout and was bad (title pinned at the top, 40% of the frame empty). Second draft centred by line boxes and the accent bar cut through the Latin word "Notion" in an Arabic title (box versus ink again). Final draft measures the ink on its own sheet and places bar and centring by it.
+Seen by eye: `docs/frames/covers.png` (9:16 EN, 16:9 AR with Latin, 1:1 EN with a long title wrapped to 4 lines).
+Tests: `tests/test_cover.py`, 14 cases (3 aspects x EN/AR x short/long titles measured from pixels: centred within 2% of height, gap letters-to-bar, margins; palette follows scene style; video stage writes the cover; export pack copies it). Breaks: bar placed by line box -> 6 failures with numbers (gap -20px, centre 328 vs 360); cover call removed -> fails.
+Not covered: a cover over a real picture background (only gradient backgrounds checked), the cover is not shown in the app UI yet.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`
