@@ -325,6 +325,22 @@ Frames: `docs/frames/frame_1x1_ar.png`, `frame_9x16_en.png`, `frame_16x9_en.png`
 the space above where it goes). Unit suite 168 passed in 56s (browser suite, 6 tests, unchanged: 85s).
 Unproven: the colour-based ink finder assumes the default palette; other palettes have other accents.
 
+## 2026-12-05 - bar profile, every palette, and the scroll attempt
+
+- Bar shape. The "flat fence with one spike" in `frame_1x1_ar.png` came from two things. The geometry fixture draws
+  every bar at 1.0 (so the box is measured at its tallest), so that frame was flat by construction. And the
+  only audio on this machine is the stand-in backend's pure tone, which has one loud band over a 0.12 floor: for
+  that audio the profile really is a floor and a spike (tone at 2.0s: 2 distinct heights; at 0.75s: 4). For a
+  synthetic voice-shaped signal (wandering fundamental, harmonics, syllable-rate loudness, breath noise) the
+  sampling gives a spread of heights. `test_the_bars_have_a_profile_for_voice_like_audio` asserts >= 6 distinct heights
+  and a loudest bar >= 0.3 above the median; the tone fails it, the voice-like signal passes. Unproven on real Gemini
+  speech: no real voice audio is on this machine and no live run was made. Frames now use voice-shaped bars.
+- Palettes 1-4 in all three aspects pass the gap and centring checks (24 cases).
+- Scroll. Wheel and PageDown do nothing through the semantics layer. Setting `scrollTop` on the one semantics node with
+  `overflow-y: scroll` does scroll the Publish screen (scrollTop 1124 of 1404, 280px visible), but the reported
+  boxes after scrolling put the last button at y=823, under the nav bar at 820, which I cannot tell apart from a
+  positioning lag in the semantics tree. So no bottom-of-screen assertion was added: it would be a guess. Recorded, not solved.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`
