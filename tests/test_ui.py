@@ -794,3 +794,31 @@ def test_export_keeps_the_platforms_own_words_when_it_is_not_about_login(page, m
     click(page, button(page, "Export pack"))
     msg = snack_text(page)
     assert "50 MB" in msg, msg
+
+
+def test_interrupted_host_job_offers_to_send_again(page, monkeypatch):
+    """When the host loses a job mid-render the app must show that state and offer a resubmit, and it
+    must keep the idea text so sending it again costs one tap."""
+    from gexocreator.server import client as hostclient
+    go(page, 3)
+    field(page, "Render host URL (optional)").value = "http://127.0.0.1:9000"
+    click(page, button(page, "Save"))
+    calls = {"n": 0}
+
+    def fake(base, idea, out_path, *a, **kw):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise hostclient.RemoteInterrupted("host restarted while this job was rendering")
+        open(out_path, "wb").write(b"x")
+        Project(idea=idea, title="After resend", stage="video").save(kw["project_out"])
+        return out_path
+    monkeypatch.setattr(hostclient, "render_remote", fake)
+
+    go(page, 1)
+    field(page, "Your idea").value = "interrupted idea"
+    click(page, button(page, "Generate video"))
+    assert has_text(page, "The render host restarted"), texts(page)
+    assert sum("host restarted while this job was rendering" in x for x in texts(page)) == 1   # said once, not twice
+    assert field(page, "Your idea").value == "interrupted idea"
+    click(page, button(page, "Send again"))
+    assert calls["n"] == 2 and has_text(page, "After resend"), texts(page)

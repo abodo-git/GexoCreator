@@ -1,5 +1,10 @@
 """Client for the render host: submit a job, poll, download the mp4."""
-import json, time, urllib.request
+import json, time, urllib.error, urllib.request
+
+
+class RemoteInterrupted(RuntimeError):
+    """The host restarted while the job was rendering. Nothing can be downloaded: the caller should
+    offer to submit the job again rather than keep polling or pretend it is still running."""
 
 
 def _req(base, path, token=None, data=None):
@@ -14,11 +19,26 @@ def render_remote(base, idea, out_path, token=None, lang="en", aspect="16:9", sc
     jid = json.loads(_req(base, "/jobs", token, {"idea": idea, "lang": lang, "aspect": aspect,
                                                  "scenes": scenes, "demo": demo}).read())["id"]
     t0 = time.time()
+    misses = 0
     while time.time() - t0 < max_wait:
-        st = json.loads(_req(base, f"/jobs/{jid}", token).read())
+        try:
+            st = json.loads(_req(base, f"/jobs/{jid}", token).read())
+            misses = 0
+        except urllib.error.HTTPError as e:
+            if e.code == 404:   # the host came back without this job in its registry
+                raise RemoteInterrupted("the host no longer knows this job; submit it again")
+            raise
+        except urllib.error.URLError:
+            # the host is restarting or the link blipped: give it a few polls before giving up
+            misses += 1
+            if misses > 8:
+                raise
+            time.sleep(poll)
+            continue
         if progress: progress(st.get("stage", ""), st.get("progress", 0))
         if st["status"] == "done": break
         if st["status"] == "error": raise RuntimeError(st.get("error", "remote render failed"))
+        if st["status"] == "interrupted": raise RemoteInterrupted(st.get("error") or "interrupted")
         time.sleep(poll)
     else:
         raise TimeoutError("render host timed out")

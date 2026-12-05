@@ -237,7 +237,8 @@ def main(page: ft.Page):
         return ft.Column([queue, ft.ListView(rows, expand=True)], spacing=6, expand=True)
 
     def new_view():
-        idea = ft.TextField(label=L("idea"), multiline=True, min_lines=3, max_lines=5)
+        idea = ft.TextField(label=L("idea"), multiline=True, min_lines=3, max_lines=5,
+                            value=st.get("host_idea", ""))
         lang = ft.Dropdown(label=L("language"), value="en" if st["lang"] == "en" else "ar", width=200,
                            options=[ft.DropdownOption("en", "English"), ft.DropdownOption("ar", "العربية")])
         aspect = ft.Dropdown(label=L("aspect"), value="16:9", width=200, options=[ft.DropdownOption(a) for a in ("16:9", "9:16", "1:1")])
@@ -249,23 +250,39 @@ def main(page: ft.Page):
         demo = ft.Switch(label=L("demo"), value=not config.get_secret("gemini_key"))
         bar = ft.ProgressBar(value=0, visible=False)
         status = ft.Text("")
+        notice = ft.Column([], spacing=8, visible=False)
         btn = ft.FilledButton(L("generate"), icon=ft.Icons.AUTO_AWESOME)
+
+        def notice_row(message):
+            """A job the host lost mid-render cannot resume, so say what happened and offer the one
+            action that helps. It is rebuilt from the session, so it survives the view refresh."""
+            return ft.Container(
+                content=ft.Column([dir_text(L("interrupted"), is_rtl(st["lang"]), size=14),
+                                   ft.FilledButton(L("resubmit"), icon=ft.Icons.REFRESH, on_click=go)], spacing=6),
+                padding=12, border_radius=10, bgcolor=ft.Colors.with_opacity(0.10, ft.Colors.AMBER))
 
         def go(e):
             if not idea.value.strip():
                 return
             if not demo.value and not config.get_secret("gemini_key"):
                 snack(L("need_key")); return
+            st["host_idea"] = idea.value.strip()
+            st.pop("host_interrupt", None)
             p = Project(idea=idea.value.strip(), lang=lang.value, aspect=aspect.value, tone=tone.value, voice=voice.value,
                         logo_path=config.load_settings().get("logo_path", ""))
-            btn.disabled = True; bar.visible = True; page.update()
+            btn.disabled = True; bar.visible = True
+            notice.controls = []; notice.visible = False
+            page.update()
             names = {"script": "step_script", "voice": "step_voice", "video": "step_video"}
 
             def work():
+                from ..server.client import RemoteInterrupted
+
                 def prog(step, f):
-                    status.value = f"{L(names[step])} {int(f * 100)}%"
+                    label = L("queued") if step == "queued" else L(names.get(step, "step_script"))
+                    status.value = label if step == "queued" else f"{label} {int(f * 100)}%"
                     order = ["script", "voice", "video"]
-                    bar.value = (order.index(step) + f) / 3
+                    bar.value = (order.index(step) + f) / 3 if step in order else 0
                     page.update()
                 try:
                     host = config.load_settings().get("host_url", "").strip()
@@ -275,18 +292,23 @@ def main(page: ft.Page):
                         mp4, js = os.path.join(OUT, p.id + ".mp4"), os.path.join(OUT, p.id + ".json")
                         render_remote(host, p.idea, mp4, config.get_secret("host_token") or None, p.lang, p.aspect,
                                       scenes=int(nscenes.value), demo=demo.value,
-                                      progress=lambda s_, f: prog(s_ if s_ in names else "script", f), project_out=js)
+                                      progress=prog, project_out=js)
                         done_p = Project.load(js); done_p.video_path = mp4; done_p.save(js)
                     else:
                         run_all(p, OUT, demo.value, prog, int(nscenes.value)); done_p = p
                     st["current"] = done_p; st["view"] = 2
+                except RemoteInterrupted as ex:
+                    st["host_interrupt"] = str(ex)
                 except Exception as ex:
                     snack(friendly(ex, st["lang"])); btn.disabled = False; bar.visible = False
                 render()
             threading.Thread(target=work, daemon=True).start()
         btn.on_click = go
-        return ft.Column([idea, ft.Row([lang, aspect, voice], wrap=True), ft.Row([tone, nscenes], wrap=True), demo, btn, bar, status],
-                         spacing=16, scroll=ft.ScrollMode.AUTO, expand=True)
+        if st.get("host_interrupt"):
+            notice.controls = [notice_row(st["host_interrupt"])]
+            notice.visible = True
+        return ft.Column([idea, ft.Row([lang, aspect, voice], wrap=True), ft.Row([tone, nscenes], wrap=True), demo, btn,
+                          bar, status, notice], spacing=16, scroll=ft.ScrollMode.AUTO, expand=True)
 
     def publish_view():
         p = st["current"]

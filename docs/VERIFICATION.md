@@ -133,6 +133,14 @@ Real runs, not mocks. Each entry was checked by looking at the produced file or 
 - Stress run: four 16:9 jobs, two workers, SIGKILL and restart on the same root. All four finished after the restart and a requeued job downloaded as a valid mp4.
 - Test: `test_recover_requeues_jobs_that_never_started` checks the order, that only queued jobs come back, that a started job stays interrupted, and that the payload is on disk.
 
+**The phone can hand a render to a desktop from the app**
+- Settings already held the host URL and token; the new-project screen now shows the host's own stage and percentage (queued, script, voice, video), and a job the host lost mid-render comes back as an amber banner with a resubmit button, with the idea text still in the field.
+- The banner is rebuilt from the session, so it survives the view refresh that follows a job; the raw host message is no longer printed a second time under the localized line.
+- The client now survives a blip: eight consecutive connection failures are retried before it gives up, and a 404 for a job the restarted host does not know is reported as interrupted rather than polled until the timeout.
+- Frames from a real browser against a real host (`docs/frames/`): `host_ui_ar_running.png`, `host_ui_en_running.png` (live stage and percentage), `host_ui_ar_interrupted.png`, `host_ui_en_interrupted.png` (banner + resubmit, idea preserved).
+- Late-kill stress run: four 16:9 jobs, two workers, killed when two were at video 22% and two were still queued. After the restart exactly two read `interrupted` with the message, and the two that never began were re-queued and finished on their own.
+- Tests: `test_interrupted_host_job_offers_to_send_again`, `test_client_reports_an_interrupted_job`, `test_client_retries_a_blipped_link`.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`

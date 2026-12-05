@@ -124,3 +124,56 @@ def test_recover_requeues_jobs_that_never_started(tmp_path):
     assert b.view("j1")["status"] == "queued" and b.view("j2")["status"] == "queued"
     assert b.view("j3")["status"] == "interrupted"
     assert b.jobs["j1"]["body"]["idea"] == "one"          # the payload is on disk, so no client needed
+
+
+def test_client_reports_an_interrupted_job(tmp_path, monkeypatch):
+    """A job the host lost mid-render must reach the UI as a state it can act on, not as a poll loop
+    that runs until the timeout."""
+    import pytest
+    from gexocreator.server import client
+
+    class R:
+        def __init__(self, obj): self.obj = obj
+        def read(self): return json.dumps(self.obj).encode()
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    seq = [{"id": "j1"}, {"status": "running", "stage": "video", "progress": 0.4},
+           {"status": "interrupted", "error": "host restarted while this job was rendering"}]
+    calls = {"n": 0}
+
+    def fake_req(base, path, token=None, data=None):
+        o = seq[min(calls["n"], len(seq) - 1)]; calls["n"] += 1
+        return R(o)
+
+    monkeypatch.setattr(client, "_req", fake_req)
+    with pytest.raises(client.RemoteInterrupted):
+        client.render_remote("http://127.0.0.1:1", "x", str(tmp_path / "o.mp4"), poll=0.01, max_wait=5)
+
+
+def test_client_retries_a_blipped_link(tmp_path, monkeypatch):
+    import urllib.error
+    from gexocreator.server import client
+
+    class R:
+        def __init__(self, obj): self.obj = obj
+        def read(self): return json.dumps(self.obj).encode()
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    seq = [{"id": "j1"}, "drop", "drop", {"status": "running", "stage": "voice", "progress": 0.5},
+           {"status": "done"}, b"ftypDATA"]
+    calls = {"n": 0}
+
+    def fake_req(base, path, token=None, data=None):
+        o = seq[min(calls["n"], len(seq) - 1)]; calls["n"] += 1
+        if o == "drop":
+            raise urllib.error.URLError("connection refused")
+        if isinstance(o, bytes):
+            import io
+            return io.BytesIO(o)
+        return R(o)
+
+    monkeypatch.setattr(client, "_req", fake_req)
+    out = client.render_remote("http://127.0.0.1:1", "x", str(tmp_path / "o.mp4"), poll=0.01)
+    assert open(out, "rb").read() == b"ftypDATA"
