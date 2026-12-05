@@ -153,3 +153,24 @@ def test_picture_and_logo(tmp_path):
     assert im.getpixel((640 - 30, 20))[1] > 150     # green logo top-right
     bad = r.frame(Scene(title="T", narration="x", image_path="/nope.png"), 1.0, 5, 0)
     assert bad.size == (640, 360)                   # falls back to gradient
+
+
+def test_bullets_share_one_column_in_both_languages():
+    """Short and long bullets must start on the same edge; centring each row staggered them."""
+    import numpy as np
+    from gexocreator.video.render import SceneRenderer, PALETTES
+    from gexocreator.core.project import Scene
+    sc = Scene(title="Habits", style=0,
+               bullets=["Short one", "A much longer bullet that wraps over two lines for sure", "Mid length here"])
+    for lang, side in (("en", "left"), ("ar", "right")):
+        r = SceneRenderer(720, 1280, lang)
+        L = r.layout(sc)
+        img = np.array(r.frame(sc, 3.0, 5, 0).convert("RGB")).astype(int)
+        accent = np.array(PALETTES[0][2])
+        xs = []
+        for bf, lines, bw, yy, dot in L["bullets"]:
+            band = img[int(yy):int(yy) + int(bf.size * 1.3), :, :]
+            cols = np.where((np.abs(band - accent).sum(axis=2) < 30).any(axis=0))[0]
+            assert cols.size, f"no bullet dot drawn in the {lang} frame"
+            xs.append(int(cols.min()) if side == "left" else int(cols.max()))
+        assert max(xs) - min(xs) <= 1, f"{lang} bullets drifted across columns: {xs}"

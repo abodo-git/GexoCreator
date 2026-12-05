@@ -179,9 +179,16 @@ class SceneRenderer:
         cap_top = H * 0.86 - (3 if H > W else 2) * cap_lh - 24
         mh = max(H * 0.04, min(H * 0.16, (cap_top - y - H * 0.04) / 1.4))
         base = cap_top - H * 0.025 - mh * 0.35
+        # one shared column for every bullet, so short and long ones line up
+        row_w = max((max((w for _, w in bl[1]), default=0) + bl[4] * 3 for bl in blocks), default=0)
         self._lk = key
-        self._lv = {"tf": tf, "title": tl, "title_w": max(w for _, w in tl), "ty": ty, "bullets": blocks, "bars": (base, mh)}
+        self._lv = {"tf": tf, "title": tl, "title_w": max(w for _, w in tl), "ty": ty, "bullets": blocks,
+                    "row_w": row_w, "bars": (base, mh)}
         return self._lv
+
+    def _bullet_x0(self, row_w):
+        """Left edge of the bullet column: the same x for every bullet on the slide."""
+        return (self.W + row_w) / 2 if self.rtl else (self.W - row_w) / 2
 
     def frame(self, scene, t, dur, idx, accent_words=None, bars=None, progress=0.0):
         W, H = self.W, self.H
@@ -221,8 +228,7 @@ class SceneRenderer:
                 continue
             bf, lines, bw, yy, dot = blk
             off = (1 - ba) * 60 * (1 if self.rtl else -1)
-            row_w = bw + dot * 3
-            x0 = (W + row_w) / 2 if self.rtl else (W - row_w) / 2
+            x0 = self._bullet_x0(L["row_w"])
             if self.rtl:
                 d.ellipse((x0 + off - dot * 2, yy + bf.size * 0.35, x0 + off - dot, yy + bf.size * 0.35 + dot), fill=accent + (int(255 * ba),))
             else:

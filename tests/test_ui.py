@@ -706,3 +706,23 @@ def test_isolate_only_wraps_when_the_direction_differs():
     assert app.isolate("5 نصائح للنوم", True) == "5 نصائح للنوم"
     assert app.isolate("5 نصائح للنوم", False) == "\u20675 نصائح للنوم\u2069"
     assert app.isolate("Sleep better", False) == "Sleep better"
+
+
+def test_numbers_and_dates_read_left_to_right_in_both_uis():
+    assert app.text_rtl("2026-12-05 20:00", True) is False
+    assert app.isolate("2026-12-05 20:00", True) == "\u20662026-12-05 20:00\u2069"
+    assert app.text_rtl("9:16", True) is False
+    assert app.isolate("2026-12-05 20:00", False) == "2026-12-05 20:00"
+
+
+def test_queue_row_keeps_its_date_and_project_order_in_the_arabic_ui(monkeypatch, tmp_path):
+    pg = build(monkeypatch, tmp_path, width=390)
+    make_project(pg, monkeypatch, title="5 tips for better sleep")
+    field(pg, "Publish at (YYYY-MM-DD HH:MM)").value = "2030-01-02 09:30"
+    click(pg, by_tooltip(pg, "Schedule"))
+    switch_to_arabic(pg)
+    go(pg, 0)
+    when = next(c for c in walk(pg.controls) if isinstance(c, ft.Text) and "2030-01-02 09:30" in str(c.value))
+    assert when.value == "\u20662030-01-02 09:30\u2069", "the RTL page must not swap the date round"
+    sub = next(c for c in walk(pg.controls) if isinstance(c, ft.Text) and "en · 16:9" in str(c.value))
+    assert "\u2066en · 16:9\u2069" in sub.value, "the language and ratio tail must keep its order"

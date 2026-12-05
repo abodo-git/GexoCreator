@@ -34,6 +34,8 @@ def text_rtl(text: str, ui_rtl: bool) -> bool:
     for ch in text or "":
         if ch.isalpha():
             return is_arabic(ch)
+    if any(ch.isdigit() for ch in text or ""):
+        return False      # dates, times, "9:16": numbers always read left to right
     return bool(ui_rtl)
 
 
@@ -175,7 +177,7 @@ def main(page: ft.Page):
             ui_rtl = is_rtl(st["lang"])
             rows.append(ft.ListTile(title=ft.Row([dir_text(title, ui_rtl), ft.Text("·"), dir_text(name, ui_rtl)],
                                                 spacing=6, tight=True),
-                                    subtitle=ft.Text(when), dense=True,
+                                    subtitle=dir_text(when, ui_rtl), dense=True,
                                     leading=ft.Icon(ft.Icons.SCHEDULE),
                                     trailing=ft.IconButton(ft.Icons.CLOSE, tooltip=L("cancel"), on_click=cancel)))
         return ft.Column([ft.Text(f"{L('scheduled_posts')} · {len(items)}", weight=ft.FontWeight.BOLD)] + rows,
@@ -212,8 +214,10 @@ def main(page: ft.Page):
                 ft.PopupMenuItem(content=ft.Text(L("open_folder")), icon=ft.Icons.FOLDER_OPEN, on_click=open_dir),
                 ft.PopupMenuItem(content=ft.Text(L("duplicate")), icon=ft.Icons.CONTENT_COPY, on_click=dup),
                 ft.PopupMenuItem(content=ft.Text(L("delete")), icon=ft.Icons.DELETE_OUTLINE, on_click=rm)])
-            rows.append(ft.ListTile(title=dir_text(p.title or p.idea, is_rtl(st["lang"])),
-                                    subtitle=ft.Text(f"{L('stage')}: {L('stage_' + p.stage)} · {p.lang} · {p.aspect}"),
+            ui_rtl = is_rtl(st["lang"])
+            rows.append(ft.ListTile(title=dir_text(p.title or p.idea, ui_rtl),
+                                    subtitle=ft.Text(f"{L('stage')}: {L('stage_' + p.stage)} · "
+                                                     f"{isolate(p.lang + ' · ' + p.aspect, ui_rtl)}"),
                                     leading=ft.Icon(ft.Icons.MOVIE), trailing=menu, on_click=open_p))
         for f in bad:
             def drop(e, f=f):

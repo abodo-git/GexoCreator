@@ -37,6 +37,21 @@ Real runs, not mocks. Each entry was checked by looking at the produced file or 
 - After the fix, checked at phone width (390x844) and desktop (1100x900): dashboard rows, publish titles and the caption box all read in their own order, Arabic text still RTL.
 - Evidence: `docs/frames/bidi_phone_dashboard.png`, `bidi_phone_latin_publish.png`, `bidi_phone_arabic_publish.png`, `bidi_desktop_dashboard.png`, `bidi_desktop_latin_publish.png`, `bidi_desktop_arabic_publish.png`.
 
+**Live English 9:16 run, real Gemini script and TTS**
+- Same app path as a user takes: idea "three habits that improved my sleep", content language en, 9:16, 3 scenes, demo switch off, the user's real Gemini key.
+- Result: title "3 Daily Habits That Revolutionized My Sleep", 3 scenes with titles, 3 bullets each and transitions fade/slide/zoom, audio 11.0 + 12.94 + 11.96 s, video 720x1280, h264 + aac, 39.4 s, whole job 95 s on this 1-CPU sandbox.
+- Frames checked: title, accent rule, bullets, audio bars, caption with the spoken word highlighted, progress line. `docs/frames/live_en_916_scene1..3.png`.
+
+**Bullets line up in one column (render fix)**
+- Before: each bullet row was centred on its own width, so short and long bullets stair-stepped (visible in the English frames and in the Arabic ones).
+- Now: every bullet shares one column edge, left in English and right in Arabic, with the dot in a fixed gutter.
+- Checked by re-rendering both live projects (English 39.4 s, Arabic 43.1 s) and reading the frames: `docs/frames/live_en_916_scene1..3.png`, `docs/frames/live_ar_916_scene1.png`. `tests/test_pipeline.py::test_bullets_share_one_column_in_both_languages` reads the dot pixels out of a rendered frame and fails if they drift (verified by putting the old centring back: dots came out at 260, 63, 205).
+
+**Queue rows keep their date and ratio order in the Arabic UI**
+- Dates and ratios are numbers, so they now always read left to right, and the language/ratio tail of a project row is isolated like a title.
+- Before: the queue showed "20:00 2026-12-05"; now "2026-12-05 20:00".
+- Evidence: `docs/frames/queue_ar_phone.png`, `docs/frames/queue_ar_desktop.png`.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`
