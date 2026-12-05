@@ -15,11 +15,12 @@ GAP_TOL = 0.012      # of the frame height
 CENTRE_TOL = 0.012
 
 
-def _frame(aspect, lang="en", n=3, title="Start Ridiculously Small", bars=1.0):
+def _frame(aspect, lang="en", n=3, title="Start Ridiculously Small", bars=1.0, style=0):
     W, H = ASPECTS[aspect]
-    sc = Scene(title=title, bullets=["Pick ONE simple habit", "Keep it under 2 minutes", "Avoid habit burnout"][:n])
+    sc = Scene(title=title, style=style,
+               bullets=["Pick ONE simple habit", "Keep it under 2 minutes", "Avoid habit burnout"][:n])
     r = SceneRenderer(W, H, lang)
-    img = r.frame(sc, 4.0, 6.0, 0, bars=[bars] * 28)
+    img = r.frame(sc, 4.0, 6.0, 0, bars=bars if hasattr(bars, '__len__') else [bars] * 28)
     return np.asarray(img).astype(int), r.layout(sc), PALETTES[sc.style % len(PALETTES)][2]
 
 
@@ -55,3 +56,44 @@ def test_the_block_is_centred_in_the_band_above_the_caption_in_the_pixels(aspect
     assert abs(above - below) <= tol, (f"{aspect} {n} bullets: {above:.0f}px of air above the title and {below:.0f}px "
                                        f"below the bars inside the band {top:.0f}..{bot:.0f}; expected them to match "
                                        f"within {tol:.0f}px")
+
+
+@pytest.mark.parametrize("style", range(1, len(PALETTES)))
+@pytest.mark.parametrize("aspect", list(ASPECTS))
+def test_the_gap_and_centring_hold_on_every_palette(aspect, style):
+    """The ink finder looks for the palette's own accent colour, so every palette is exercised, not
+    only the default."""
+    W, H = ASPECTS[aspect]
+    a, L, accent = _frame(aspect, "en", 3, style=style)
+    ink_top, ink_bottom, bars_top, bars_bottom = _measure(a, accent, W, H)
+    gap, tol = bars_top - ink_bottom, H * GAP_TOL
+    assert abs(gap - H * 0.05) <= tol, (f"palette {style} {aspect}: bars start {gap}px under the last bullet's ink; "
+                                        f"expected {H * 0.05:.0f}px +/- {tol:.0f}")
+    top, bot = L["band"]
+    above, below = ink_top - top, bot - bars_bottom
+    assert abs(above - below) <= H * CENTRE_TOL, (f"palette {style} {aspect}: {above:.0f}px above the title, "
+                                                  f"{below:.0f}px below the bars; expected a match within {H * CENTRE_TOL:.0f}px")
+
+
+def _speech_like(seconds=3.0):
+    """A voice-shaped signal: a wandering fundamental with harmonics, syllable-rate loudness, some breath noise.
+    A pure tone (the stand-in backend's audio) has one loud band and a floor, which is not a waveform."""
+    from gexocreator.video import sfx
+    t = np.arange(int(seconds * sfx.SR)) / sfx.SR
+    f0 = 120 + 20 * np.sin(2 * np.pi * 0.7 * t)
+    ph = 2 * np.pi * np.cumsum(f0) / sfx.SR
+    sig = sum((1 / h ** 1.1) * np.sin(h * ph) for h in range(1, 40))
+    am = 0.5 + 0.5 * np.sin(2 * np.pi * 4 * t) ** 2
+    rng = np.random.default_rng(1)
+    return (sig / np.abs(sig).max() * am * 0.5 + 0.02 * rng.standard_normal(len(t))).astype(np.float32)
+
+
+def test_the_bars_have_a_profile_for_voice_like_audio():
+    """Not a fence with one spike: for voice-like audio the 28 bars take many different heights."""
+    from gexocreator.video.render import spectrum_bars
+    for t in (0.75, 1.75, 2.75):
+        b = spectrum_bars(_speech_like(), t)
+        distinct = len({round(float(x), 1) for x in b})
+        spread = float(b.max() - np.sort(b)[len(b) // 2])
+        assert distinct >= 6 and spread >= 0.3, (f"at {t}s the bars take {distinct} distinct heights (want >= 6) "
+                                                  f"and the loudest is {spread:.2f} above the median bar (want >= 0.3)")
