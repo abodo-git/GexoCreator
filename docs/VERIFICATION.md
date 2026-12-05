@@ -65,6 +65,11 @@ Real runs, not mocks. Each entry was checked by looking at the produced file or 
 **Mixed Arabic/Latin snackbar text**
 - Checked in a browser in an RTL page: "Telegram channel: تم التصدير" reads correctly right to left, with or without isolation, because the Latin run isolates itself. Evidence: `docs/frames/bidi_snackbar_mixed.png`.
 
+**Live English 16:9 run, real Gemini script and TTS**
+- Idea "a morning routine that actually sticks", content language en, 16:9, 4 scenes, demo switch off, the user's real Gemini key (deleted after the run).
+- Result: title "How to Build a Morning Routine That Actually Sticks", 4 scenes (fade, slide, zoom, wipe), narration 10.42 / 8.86 / 9.16 / 9.39 s, video 1280x720 h264 + aac, 42.2 s, whole job 53 s.
+- Whole video sampled every 1.6 s (`docs/frames/live_169_contact_sheet.png`) and two frames read full size: `live_169_scene1.png`, `live_169_scene3.png`. Title, accent rule, three bullets in one column, audio bars on the voice, captions tracking speech, all three transitions, progress line. Nothing clipped at landscape width.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`
