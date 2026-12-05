@@ -818,7 +818,50 @@ def test_interrupted_host_job_offers_to_send_again(page, monkeypatch):
     field(page, "Your idea").value = "interrupted idea"
     click(page, button(page, "Generate video"))
     assert has_text(page, "The render host restarted"), texts(page)
-    assert sum("host restarted while this job was rendering" in x for x in texts(page)) == 1   # said once, not twice
+    assert sum("The render host restarted" in x for x in texts(page)) == 1   # said once, not twice
     assert field(page, "Your idea").value == "interrupted idea"
     click(page, button(page, "Send again"))
     assert calls["n"] == 2 and has_text(page, "After resend"), texts(page)
+
+
+def test_local_render_failure_offers_the_same_resubmit(page, monkeypatch, tmp_path):
+    """A local render that fails must not be a dead end while the host path offers a retry: same
+    banner, same button, idea kept."""
+    calls = {"n": 0}
+
+    def boom(p, workdir, demo=False, progress=None, n_scenes=5):
+        calls["n"] += 1
+        raise RuntimeError("ffmpeg exited with code 1")
+
+    monkeypatch.setattr(app, "run_all", boom)
+    go(page, 1)
+    field(page, "Your idea").value = "local idea"
+    click(page, button(page, "Generate video"))
+    assert has_text(page, "Something went wrong"), texts(page)
+    assert field(page, "Your idea").value == "local idea"
+    click(page, button(page, "Send again"))
+    assert calls["n"] == 2
+
+
+def test_publish_rerender_on_host_keeps_one_project(page, monkeypatch, tmp_path):
+    """A re-render from the publish screen must land in the same project, not add a second entry."""
+    from gexocreator.server import client as hostclient
+    make_project(page, monkeypatch)
+    files = [f for f in os.listdir(app.OUT) if f.endswith(".json")]
+    assert len(files) == 1
+    pid = files[0][:-5]
+    go(page, 3)
+    field(page, "Render host URL (optional)").value = "http://127.0.0.1:9000"
+    click(page, button(page, "Save"))
+    go(page, 2)
+
+    def fake(base, idea, out_path, *a, **kw):
+        open(out_path, "wb").write(b"x")
+        Project(idea=idea, title="Host title", stage="video").save(kw["project_out"])
+        return out_path
+    monkeypatch.setattr(hostclient, "render_remote", fake)
+    click(page, button(page, "Re-render on host"))
+    files = [f for f in os.listdir(app.OUT) if f.endswith(".json")]
+    assert files == [pid + ".json"], files            # still one project, same id
+    again = Project.load(os.path.join(app.OUT, pid + ".json"))
+    assert again.id == pid and again.title == "Host title" and again.video_path.endswith(".mp4")

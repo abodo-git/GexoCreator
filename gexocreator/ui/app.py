@@ -253,11 +253,12 @@ def main(page: ft.Page):
         notice = ft.Column([], spacing=8, visible=False)
         btn = ft.FilledButton(L("generate"), icon=ft.Icons.AUTO_AWESOME)
 
-        def notice_row(message):
-            """A job the host lost mid-render cannot resume, so say what happened and offer the one
-            action that helps. It is rebuilt from the session, so it survives the view refresh."""
+        def notice_row(problem):
+            """A render that died leaves the same one-tap way out on both paths - local and host - so
+            the user never has to know which one produced their video. Rebuilt from the session, so it
+            survives the view refresh that follows every job."""
             return ft.Container(
-                content=ft.Column([dir_text(L("interrupted"), is_rtl(st["lang"]), size=14),
+                content=ft.Column([dir_text(problem.get("text", ""), is_rtl(st["lang"]), size=14),
                                    ft.FilledButton(L("resubmit"), icon=ft.Icons.REFRESH, on_click=go)], spacing=6),
                 padding=12, border_radius=10, bgcolor=ft.Colors.with_opacity(0.10, ft.Colors.AMBER))
 
@@ -267,7 +268,7 @@ def main(page: ft.Page):
             if not demo.value and not config.get_secret("gemini_key"):
                 snack(L("need_key")); return
             st["host_idea"] = idea.value.strip()
-            st.pop("host_interrupt", None)
+            st.pop("render_problem", None)
             p = Project(idea=idea.value.strip(), lang=lang.value, aspect=aspect.value, tone=tone.value, voice=voice.value,
                         logo_path=config.load_settings().get("logo_path", ""))
             btn.disabled = True; bar.visible = True
@@ -297,15 +298,15 @@ def main(page: ft.Page):
                     else:
                         run_all(p, OUT, demo.value, prog, int(nscenes.value)); done_p = p
                     st["current"] = done_p; st["view"] = 2
-                except RemoteInterrupted as ex:
-                    st["host_interrupt"] = str(ex)
+                except RemoteInterrupted:
+                    st["render_problem"] = {"kind": "interrupted", "text": L("interrupted")}
                 except Exception as ex:
-                    snack(friendly(ex, st["lang"])); btn.disabled = False; bar.visible = False
+                    st["render_problem"] = {"kind": "error", "text": friendly(ex, st["lang"])}
                 render()
             threading.Thread(target=work, daemon=True).start()
         btn.on_click = go
-        if st.get("host_interrupt"):
-            notice.controls = [notice_row(st["host_interrupt"])]
+        if st.get("render_problem"):
+            notice.controls = [notice_row(st["render_problem"])]
             notice.visible = True
         return ft.Column([idea, ft.Row([lang, aspect, voice], wrap=True), ft.Row([tone, nscenes], wrap=True), demo, btn,
                           bar, status, notice], spacing=16, scroll=ft.ScrollMode.AUTO, expand=True)
@@ -402,7 +403,39 @@ def main(page: ft.Page):
         def to_edit(e):
             st["view"] = 4; render()
         # the TextField's floating label sits above its box, so it needs room below the caption
-        when_row = ft.Container(ft.Row([ft.TextButton(L("edit"), icon=ft.Icons.EDIT, on_click=to_edit), when], wrap=True),
+        host_url = config.load_settings().get("host_url", "").strip()
+
+        def rerender_host(e):
+            """Re-render this finished project on the host and land the result back in the same project
+            file, so one video never turns into two entries in the projects list."""
+            from ..server.client import render_remote
+
+            def work():
+                try:
+                    mp4 = os.path.join(OUT, p.id + ".mp4")
+                    js = os.path.join(OUT, p.id + ".json")
+                    tmp = os.path.join(OUT, p.id + ".host.json")
+                    render_remote(host_url, p.idea, mp4, config.get_secret("host_token") or None, p.lang, p.aspect,
+                                  scenes=max(1, len(p.scenes)), demo=not config.get_secret("gemini_key"),
+                                  project_out=tmp)
+                    fresh = Project.load(tmp)
+                    fresh.id = p.id          # same project, same entry in the list
+                    fresh.video_path = mp4
+                    fresh.stage = "video"
+                    fresh.save(js)
+                    try:
+                        os.remove(tmp)
+                    except OSError:
+                        pass
+                    st["current"] = fresh
+                    snack(L("done"))
+                except Exception as ex:
+                    snack(friendly(ex, st["lang"]))
+                render()
+            threading.Thread(target=work, daemon=True).start()
+
+        host_btn = [ft.TextButton(L("rerender_host"), icon=ft.Icons.CLOUD_UPLOAD, on_click=rerender_host)] if host_url else []
+        when_row = ft.Container(ft.Row([ft.TextButton(L("edit"), icon=ft.Icons.EDIT, on_click=to_edit), when] + host_btn, wrap=True),
                                 padding=ft.Padding(0, 16, 0, 0))
         return ft.Column([head, info, when_row, ft.ListView(rows, expand=True)], spacing=6, expand=True)
 
