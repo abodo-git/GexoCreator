@@ -364,6 +364,14 @@ frames: two-bullet scenes, title/rule/bullets/bars as one block, caption pill be
   Caveat: the words in the test are extreme (20+ letters), the limit is a guard, not a typical case.
 - Unit suite: 190 passed in 59s.
 
+## 2026-12-05 RTL mixed text (Latin, symbols, digits inside Arabic)
+
+Defect: the Arabic face has no Latin letters, brackets or "$". They drew as empty boxes in the video, and a line opening with a Latin word was laid out left to right.
+Fix: `MixedFont` borrows the Latin face for those runs on one baseline; `shape(s, rtl=True)` forces right-to-left base direction.
+Seen by eye: `docs/frames/rtl_mixed_9x16.png` (Notion, Python, Habits, $5.99, parentheses, digits render; title and bullets read in RTL order).
+Tests: `tests/test_rtl_mixed.py`, 4 cases. Deliberate breaks: Latin face disabled -> 2 fail; base direction removed -> 1 fails. Restored -> 4 pass.
+Not verified by eye: the "iPhone 15 Pro (Google Docs)" caption chunk was not on screen. Bracket mirroring was not checked.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`

@@ -25,12 +25,72 @@ def find_font(weight="regular", arabic=True):
     raise FileNotFoundError("no usable font; place NotoSansArabic-Regular.ttf in assets/fonts")
 
 
+_LATIN_CHARS = set("()[]{}$@#&+=/\\<>~^*_|\"'`%")
+
+
+def needs_latin_face(c):
+    """Characters the Arabic face has no glyph for (it draws a box): Latin letters and the symbols
+    that sit next to them. Digits, spaces and the shared punctuation stay in the surrounding face."""
+    return (c.isascii() and c.isalpha()) or c in _LATIN_CHARS
+
+
+class MixedFont:
+    """An Arabic face that borrows the Latin face for Latin runs, so 'Notion' or '(2 L)' inside an
+    Arabic line is drawn instead of coming out as boxes. Same size and baseline for both."""
+
+    def __init__(self, arabic, latin):
+        self.arabic, self.latin = arabic, latin
+        self.size, self.path = arabic.size, arabic.path
+
+    def runs(self, text):
+        out = []
+        for c in text:
+            f = self.latin if needs_latin_face(c) else self.arabic
+            if out and out[-1][0] is f:
+                out[-1][1].append(c)
+            else:
+                out.append((f, [c]))
+        return [(f, "".join(cs)) for f, cs in out]
+
+    def getlength(self, text):
+        return sum(f.getlength(t) for f, t in self.runs(text))
+
+    def draw(self, d, xy, text, fill):
+        x, y = xy
+        base = y + self.arabic.getmetrics()[0]       # draw on one baseline: the two faces differ in ascent
+        for f, t in self.runs(text):
+            d.text((x, base), t, font=f, fill=fill, anchor="ls")
+            x += f.getlength(t)
+
+    def bbox(self, d, text):
+        base = self.arabic.getmetrics()[0]
+        boxes = [d.textbbox((0, base), t, font=f, anchor="ls") for f, t in self.runs(text)] or [(0, 0, 0, 0)]
+        return (0, min(b[1] for b in boxes), self.getlength(text), max(b[3] for b in boxes))
+
+
+def draw_text(d, xy, text, f, fill):
+    """d.text that works for a plain face and for a MixedFont."""
+    if isinstance(f, MixedFont):
+        f.draw(d, xy, text, fill)
+    else:
+        d.text(xy, text, font=f, fill=fill)
+
+
+def text_bbox(d, text, f):
+    return f.bbox(d, text) if isinstance(f, MixedFont) else d.textbbox((0, 0), text, font=f)
+
+
 def font(size, weight="regular", sample=""):
-    """Pick an Arabic-capable face only when the text needs it (Noto Sans Arabic has no Latin glyphs)."""
+    """Pick an Arabic-capable face only when the text needs it; Latin runs inside Arabic text borrow
+    the Latin face (Noto Sans Arabic has no Latin glyphs)."""
     ar = has_arabic(sample)
     k = (size, weight, ar)
     if k not in _cache:
-        _cache[k] = ImageFont.truetype(find_font(weight, ar), size, layout_engine=ImageFont.Layout.BASIC)
+        face = ImageFont.truetype(find_font(weight, ar), size, layout_engine=ImageFont.Layout.BASIC)
+        if ar:
+            latin = ImageFont.truetype(find_font(weight, False), size, layout_engine=ImageFont.Layout.BASIC)
+            face = MixedFont(face, latin)
+        _cache[k] = face
     return _cache[k]
 
 
@@ -38,10 +98,12 @@ def has_arabic(s):
     return any("\u0600" <= c <= "\u06ff" for c in s)
 
 
-def shape(s):
-    """Return display-ready string for a single word/line (visual order, joined glyphs)."""
+def shape(s, rtl=False):
+    """Return display-ready string for a single word/line (visual order, joined glyphs).
+    rtl=True makes the line's base direction right-to-left whatever its first letter is: in an
+    Arabic project a line that opens with a Latin word still reads from the right."""
     if not has_arabic(s):
         return s
     import arabic_reshaper
     from bidi.algorithm import get_display
-    return get_display(arabic_reshaper.reshape(s))
+    return get_display(arabic_reshaper.reshape(s), base_dir="R" if rtl else None)

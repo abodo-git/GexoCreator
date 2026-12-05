@@ -4,7 +4,7 @@ import math, os, shutil, subprocess, wave
 import numpy as np
 from PIL import Image, ImageDraw
 from . import sfx
-from .text import font, shape, has_arabic
+from .text import font, shape, has_arabic, draw_text, text_bbox
 
 # words that cannot carry the end of a caption: they attach to what follows them
 FUNCTION_WORDS = {
@@ -92,7 +92,7 @@ class SceneRenderer:
 
     def _fit(self, text, size, weight, max_w):
         f = font(size, weight, text)
-        s = shape(text)
+        s = shape(text, self.rtl)
         while f.getlength(s) > max_w and size > 18:
             size -= 2
             f = font(size, weight, text)
@@ -157,14 +157,14 @@ class SceneRenderer:
             lines, cur = [], []
             for w in words:
                 trial = " ".join(cur + [w])
-                if cur and f.getlength(shape(trial)) > max_w:
+                if cur and f.getlength(shape(trial, self.rtl)) > max_w:
                     lines.append(" ".join(cur)); cur = [w]
                 else:
                     cur.append(w)
             lines.append(" ".join(cur))
-            ok = len(lines) <= max_lines and all(f.getlength(shape(x)) <= max_w for x in lines)
+            ok = len(lines) <= max_lines and all(f.getlength(shape(x, self.rtl)) <= max_w for x in lines)
             if ok or size <= 16:
-                return f, [(shape(x), f.getlength(shape(x))) for x in lines]
+                return f, [(shape(x, self.rtl), f.getlength(shape(x, self.rtl))) for x in lines]
             size -= 2
 
     def layout(self, scene):
@@ -188,10 +188,10 @@ class SceneRenderer:
         # the accent rule sits below the title's ink, not below its em box: Arabic descenders
         # (ي ج ن) hang far enough to be crossed by a rule placed on the box edge
         probe = ImageDraw.Draw(Image.new("RGB", (4, 4)))
-        ink = max(probe.textbbox((0, 0), ls, font=tf)[3] for ls, _ in tl)
+        ink = max(text_bbox(probe, ls, tf)[3] for ls, _ in tl)
         # the first line's ink starts below its em box (internal leading): the eye centres the ink,
         # so the block is centred by where the title's ink begins, not by where its box begins
-        title_off = min(probe.textbbox((0, 0), ls, font=tf)[1] for ls, _ in tl)
+        title_off = min(text_bbox(probe, ls, tf)[1] for ls, _ in tl)
         title_h = (len(tl) - 1) * tf.size * 1.25 + ink
         cap_lh = int(min(H * 0.052, W * 0.058)) * 1.35
         cap_top = H * 0.86 - (3 if H > W else 2) * cap_lh - 24
@@ -289,8 +289,8 @@ class SceneRenderer:
         for li, (ls, lw) in enumerate(L["title"]):
             yy = y + li * tf.size * 1.25
             x = (W - lw) / 2
-            d.text((x + 2, yy + 3), ls, font=tf, fill=(0, 0, 0, int(120 * a)))
-            d.text((x, yy), ls, font=tf, fill=(255, 255, 255, int(255 * a)))
+            draw_text(d, (x + 2, yy + 3), ls, tf, (0, 0, 0, int(120 * a)))
+            draw_text(d, (x, yy), ls, tf, (255, 255, 255, int(255 * a)))
         ly = y + L["title_h"] + tf.size * 0.18
         bar_w = int(L["title_w"] * a)
         d.rounded_rectangle(((W - bar_w) / 2, ly, (W + bar_w) / 2, ly + 6), 3, fill=accent + (255,))
@@ -309,7 +309,7 @@ class SceneRenderer:
             for li, (ls, lw) in enumerate(lines):
                 ty = yy + li * bf.size * 1.3
                 tx = (x0 + off - dot * 3 - lw) if self.rtl else (x0 + off + dot * 3)
-                d.text((tx, ty), ls, font=bf, fill=(255, 255, 255, int(235 * ba)))
+                draw_text(d, (tx, ty), ls, bf, (255, 255, 255, int(235 * ba)))
         img = Image.alpha_composite(img, lay)
         # audio-reactive bars + progress line
         if bars is not None:
@@ -432,10 +432,10 @@ class SceneRenderer:
                 col = accent + (255,) if active else (255, 255, 255, 255)
                 if self.rtl:
                     x -= wl
-                    d.text((x, yy), ws, font=fw, fill=col)
+                    draw_text(d, (x, yy), ws, fw, col)
                     x -= f.getlength(" ")
                 else:
-                    d.text((x, yy), ws, font=fw, fill=col)
+                    draw_text(d, (x, yy), ws, fw, col)
                     x += wl + f.getlength(" ")
                 k += 1
         return Image.alpha_composite(img, lay)
