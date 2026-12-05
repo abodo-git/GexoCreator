@@ -242,6 +242,41 @@ Real runs, not mocks. Each entry was checked by looking at the produced file or 
 - Frame: `docs/frames/settings_models_en.png`.
 - Tests: `test_test_key_lists_the_models_that_key_can_use`.
 
+## 2026-12-05 - browser suite: what is really on a 430x900 phone screen
+
+`tests/browser/` boots the real app (`python -m gexocreator.ui --web`) against a throwaway data
+folder, opens it in Chrome at 430x900, and measures the rendered page instead of the widget tree.
+It runs in the same command as the unit suite: `python -m pytest tests -q`. A machine without
+Playwright or Chrome skips these tests instead of failing.
+
+Six tests, all passing:
+
+- `test_every_control_is_inside_the_viewport_with_a_hit_area` walks Projects, Publish, Editor,
+  New project and Settings: every button, tab, switch and field has a non-zero hit area, stays
+  inside the 430px width, starts at or below the top edge, and on the four screens that fit a
+  phone it is not cut by the bottom edge. The failure message prints the control's label and the
+  box it got.
+- `test_the_scene_rows_icon_buttons_are_on_screen_and_tappable` checks the Move up, Move down and
+  Delete scene tooltips each have a button of at least 32x32 under them. This is the regression
+  the suite exists for: a fixed-width field pushed those buttons past the right edge.
+- `test_no_label_overflows_the_box_it_sits_in` measures every label's box against the 430px width
+  and against a floor of 4px a character per line, which catches a banner running off its card and
+  a label squeezed into a sliver.
+- `test_tapping_a_project_row_opens_that_project` taps the row and waits for the project page.
+- `test_the_resume_card_continue_actually_continues` taps Continue, waits for the card to go, then
+  reads the project file until its stage leaves `script`. The tap, not the handler, is what is
+  proven.
+- `test_the_no_key_card_agrees_with_the_switch_beside_it` turns Demo mode off, presses Generate and
+  asserts the card says a key is missing while `aria-checked` reads `false`.
+
+A failing test saves its screen to `tests/browser/failures/<test>.png`.
+
+Not covered yet: scrolling a long screen and re-measuring it. A wheel event does not reach the
+Flutter canvas through the semantics layer, so the vertical check only runs at the top of each
+screen; a control stranded past the end of the publish list would still be missed. The
+render-geometry test (decode a frame, measure the bar band against the last bullet's ink in all
+three aspects) is still to come.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`

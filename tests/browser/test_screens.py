@@ -1,0 +1,163 @@
+"""What is really on the phone screen: inside the viewport, inside its box, and doing what it says.
+
+Every browser-level defect this app has had was invisible to the unit tests: a 720px field that
+pushed the move and delete buttons off a phone, a scene label clipped by a scroll edge, a Continue
+button that existed, said Continue, and did nothing because the row swallowed the tap. These tests
+measure the rendered page, not the widget tree.
+
+The viewport is 430x900, the narrowest screen the app has to survive. Every screen is measured at
+the top: nothing may stick out above the fold, past the sides, or be taller than the screen.
+
+Not yet covered: scrolling a long screen (Publish) and re-measuring. A wheel event does not reach
+the Flutter canvas through the semantics layer, so the vertical check only runs at the top of each
+screen. A control stranded past the end of a long list would still be missed.
+"""
+from .harness import seed_project
+
+VIEWPORT_W, VIEWPORT_H = 430, 900
+CONTROL_ROLES = {"button", "tab", "switch", "textbox", "checkbox", "link"}
+ICON_BUTTONS = ("Move up", "Move down", "Delete scene")     # tooltips on the scene row's icon buttons
+
+
+def _box(n):
+    return f"{n['label'][:36]!r} at {n['x']},{n['y']} {n['w']}x{n['h']}"
+
+
+def _walk(a):
+    """Every screen a phone can reach, in the order a thumb reaches them."""
+    yield "Projects"
+    a.click_label("Editor project")
+    yield "Publish"
+    a.click_label("Edit scenes")
+    yield "Editor"
+    a.click_label("New project", exact=True)
+    yield "New project"
+    a.click_label("Settings", exact=True)
+    yield "Settings"
+
+
+def _seed(home):
+    seed_project(home, title="Editor project")
+    seed_project(home, stage="script", title="Stopped project")
+
+
+def _sideways(problems, screen, nodes):
+    for n in nodes:
+        if n["role"] in CONTROL_ROLES and (n["w"] <= 0 or n["h"] <= 0):
+            problems.append(f"{screen}: {n['role']} {_box(n)} has no hit area")
+        if not n["label"] and n["role"] not in CONTROL_ROLES:
+            continue
+        if n["x"] < -1 or n["x"] + n["w"] > VIEWPORT_W + 1:
+            problems.append(f"{screen}: {_box(n)} runs off the {VIEWPORT_W}px width")
+
+
+def test_every_control_is_inside_the_viewport_with_a_hit_area(app_factory):
+    """A control with no hit area, or one hanging off the screen, cannot be tapped by a thumb.
+    The failure message names the control and prints the box it got, not a stack."""
+    a = app_factory(seed=_seed)
+    problems = []
+    for screen in _walk(a):
+        at_top = a.nodes()
+        _sideways(problems, screen, at_top)
+        for n in at_top:
+            if n["role"] in CONTROL_ROLES and n["y"] < -1:
+                problems.append(f"{screen}: {n['role']} {_box(n)} starts above the top of the screen")
+            elif n["role"] in CONTROL_ROLES and n["h"] > VIEWPORT_H:
+                problems.append(f"{screen}: {n['role']} {_box(n)} is taller than the whole screen")
+        if screen != "Publish":      # the publish screen scrolls by design; its list is long
+            for n in at_top:
+                if n["role"] in CONTROL_ROLES and n["y"] <= VIEWPORT_H < n["y"] + n["h"]:
+                    # these four screens fit on a phone, so a control cut by the bottom edge is a
+                    # control the thumb cannot reach
+                    problems.append(f"{screen}: {n['role']} {_box(n)} is cut by the bottom edge of the screen")
+    assert not problems, "\n".join(problems)
+
+
+def test_the_scene_rows_icon_buttons_are_on_screen_and_tappable(app_factory):
+    """The regression this suite exists for: a fixed-width field pushed the icon buttons past the
+    right edge, so the tooltip sat there with nothing to tap under it."""
+    a = app_factory(seed=_seed)
+    a.click_label("Editor project")
+    a.click_label("Edit scenes")
+    buttons = [n for n in a.nodes() if n["role"] == "button"]
+    problems = []
+    for tip in ICON_BUTTONS:
+        spots = [n for n in a.nodes() if n["label"] == tip]
+        assert spots, f"no {tip!r} tooltip on the editor screen: {a.texts()[:300]}"
+        for s in spots:
+            near = [b for b in buttons
+                    if s["x"] - 6 <= b["x"] + b["w"] / 2 <= s["x"] + s["w"] + 6
+                    and s["y"] - 6 <= b["y"] + b["h"] / 2 <= s["y"] + s["h"] + 6]
+            if not near:
+                problems.append(f"{tip!r} sits at {s['x']},{s['y']} with no button under it")
+            elif any(b["w"] < 32 or b["h"] < 32 for b in near):
+                problems.append(f"{tip!r} has a button too small to hit: "
+                                + ", ".join(f"{b['w']}x{b['h']}" for b in near))
+    assert not problems, "\n".join(problems)
+
+
+def test_no_label_overflows_the_box_it_sits_in(app_factory):
+    """Measured from the boxes the browser gave the text, not the size the widget claims: this is
+    the check for a banner running off its card, and for a label squeezed into a sliver."""
+    a = app_factory(seed=_seed)
+    problems = []
+    for screen in _walk(a):
+        for state in ("top", "bottom"):
+            if state == "bottom":
+                a.scroll_to_bottom()
+            for n in a.nodes():
+                if not n["label"] or n["w"] == 0:
+                    continue
+                if n["x"] < -1 or n["x"] + n["w"] > VIEWPORT_W + 1:
+                    problems.append(f"{screen} ({state}): {_box(n)} runs off the {VIEWPORT_W}px width")
+                    continue
+                lines = max(1, round(n["h"] / 18))
+                if len(n["label"]) >= 4 and n["h"] >= 12 and n["w"] < 4 * len(n["label"]) / lines:
+                    # a label squeezed under 4px a character per line is a clipped label
+                    problems.append(f"{screen} ({state}): {_box(n)} is too narrow for "
+                                    f"{len(n['label'])} characters over {lines} line(s)")
+    assert not problems, "\n".join(problems)
+
+
+def test_tapping_a_project_row_opens_that_project(app_factory):
+    """The row's label says it opens the project, so a tap has to open the project."""
+    a = app_factory(seed=_seed)
+    a.click_label("Editor project")
+    assert a.wait_for_text("Edit scenes"), \
+        f"the row did not open a project page; the screen says: {a.texts()[:400]}"
+
+
+def test_the_resume_card_continue_actually_continues(app_factory):
+    """A handler-level test cannot see this one: the button existed, said Continue, and did nothing
+    because the ListTile row swallowed the tap. The proof is that the pipeline moves on."""
+    from gexocreator.core.project import Project
+    paths = {}
+
+    def seed(home):
+        paths["stopped"] = seed_project(home, stage="script", title="Stopped project")
+
+    a = app_factory(seed=seed)
+    a.click_label("Stopped project")
+    hint = "stopped before its video"
+    assert a.wait_for_text(hint), f"no resume card: {a.texts()[:400]}"
+    a.click_label("Continue")
+    assert a.wait_for_text_gone(hint), \
+        f"Continue left the resume card in place, so the tap did nothing: {a.texts()[:400]}"
+    assert a.wait_until(lambda: Project.load(paths["stopped"]).stage != "script", 30), \
+        f"the card went but the project never left the script stage: {a.texts()[:300]}"
+
+
+def test_the_no_key_card_agrees_with_the_switch_beside_it(app_factory):
+    """If the card says turn Demo mode on, the switch must not be on already: a screen that
+    contradicts itself reads as the app being broken."""
+    a = app_factory()
+    a.click_label("New project", exact=True)
+    typed = a.type_into(140, 120, "a short idea for the card test")
+    assert typed == "a short idea for the card test", f"the idea field took {typed!r}"
+    assert a.switch_state() == "true", "demo mode should start on when there is no key"
+    a.click_switch()
+    assert a.switch_state() == "false"
+    a.click_label("Generate video")
+    assert a.wait_for_text("No Gemini API key yet"), f"no card: {a.texts()[:400]}"
+    assert a.switch_state() == "false", \
+        f"the card says turn Demo mode on but the switch reads {a.switch_state()!r}"

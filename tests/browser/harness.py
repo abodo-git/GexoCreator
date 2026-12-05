@@ -1,0 +1,227 @@
+"""The real app in a real browser.
+
+These tests boot `python -m gexocreator.ui --web` against a throwaway data folder, open it in Chrome
+through Playwright, and measure what is actually on the screen: where controls sit, what is clipped,
+and what a tap does. The unit tests stop at the widget tree, and every browser-level defect this
+project has had was invisible there.
+
+A machine without Playwright or Chrome skips them instead of failing, so `pytest` still runs.
+"""
+from __future__ import annotations
+import json, os, socket, subprocess, sys, time
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+CHROME = os.environ.get("GEXO_TEST_CHROME") or "/usr/bin/google-chrome"
+VIEWPORT = {"width": 430, "height": 900}          # a phone: the narrowest screen the app must survive
+LAST_PAGE = []                                   # the newest page, so a failing test can save its screen
+
+
+def _free_port() -> int:
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    p = s.getsockname()[1]
+    s.close()
+    return p
+
+
+def _wait_up(port: int, timeout: float = 60) -> None:
+    import urllib.request
+    end = time.time() + timeout
+    while time.time() < end:
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=2) as r:
+                if r.status == 200:
+                    return
+        except Exception:
+            time.sleep(0.5)
+    raise RuntimeError(f"the app did not answer on port {port}")
+
+
+class AppPage:
+    """A page plus the handful of moves every browser test needs."""
+
+    def __init__(self, page, home: str):
+        self.page = page
+        self.home = home
+
+    # ---- reading the screen
+    def nodes(self, role: str | None = None):
+        """Every semantics node, with the box the browser really gave it."""
+        js = """(role) => Array.from(document.querySelectorAll('flt-semantics' + (role ? '[role="' + role + '"]' : '')))
+                 .map(e => { const r = e.getBoundingClientRect();
+                             return {role: e.getAttribute('role') || '', label: (e.getAttribute('aria-label') || e.textContent || '').trim(),
+                                     x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height),
+                                     parent: (() => { const p = e.parentElement && e.parentElement.closest('flt-semantics');
+                                                      if (!p) return null; const q = p.getBoundingClientRect();
+                                                      return {x: Math.round(q.x), y: Math.round(q.y), w: Math.round(q.width), h: Math.round(q.height)}; })() } })"""
+        return self.page.evaluate(js, role)
+
+    def texts(self) -> str:
+        return " | ".join(n["label"] for n in self.nodes() if n["label"])
+
+    def has_text(self, needle: str) -> bool:
+        return needle in self.texts()
+
+    def wait_until(self, ok, timeout: float = 8.0) -> bool:
+        """Poll the screen: the app redraws on its own thread, so a tap lands before the view does."""
+        end = time.time() + timeout
+        while time.time() < end:
+            if ok():
+                return True
+            self.page.wait_for_timeout(400)
+        return False
+
+    def wait_for_text(self, needle: str, timeout: float = 8.0) -> bool:
+        return self.wait_until(lambda: self.has_text(needle), timeout)
+
+    def wait_for_text_gone(self, needle: str, timeout: float = 8.0) -> bool:
+        return self.wait_until(lambda: not self.has_text(needle), timeout)
+
+    # ---- acting
+    def click_label(self, label: str, exact: bool = False):
+        loc = self.page.locator('flt-semantics[role="button"], flt-semantics[role="tab"]')
+        for j in range(loc.count()):
+            el = loc.nth(j)
+            t = (el.get_attribute("aria-label") or el.text_content() or "").strip()
+            if (t == label) if exact else (label in t):
+                loc.nth(j).click(force=True)
+                self.page.wait_for_timeout(1500)
+                return True
+        raise AssertionError(f"no button labelled {label!r}; the screen says: {self.texts()[:400]}")
+
+    def click_switch(self):
+        sw = self.page.locator('flt-semantics[role="switch"]')
+        assert sw.count(), f"no switch on this screen: {self.texts()[:300]}"
+        sw.first.click(force=True)
+        self.page.wait_for_timeout(600)
+
+    def switch_state(self) -> str:
+        sw = self.page.locator('flt-semantics[role="switch"]')
+        assert sw.count(), "no switch on this screen"
+        return sw.first.get_attribute("aria-checked") or ""
+
+    def tap(self, x: int, y: int):
+        self.page.mouse.click(x, y)
+        self.page.wait_for_timeout(1200)
+
+    def type_into(self, x: int, y: int, text: str) -> str:
+        """Text goes into Flutter's own hidden field, so it has to be focused the way a thumb would:
+        click whatever element sits at that point (the field's semantics box), then type."""
+        self.page.evaluate("([x, y]) => { const el = document.elementFromPoint(x, y); if (el) el.click(); }", [x, y])
+        self.page.wait_for_timeout(700)
+        self.page.keyboard.type(text, delay=25)
+        self.page.wait_for_timeout(500)
+        return self.page.evaluate("() => { const t = document.querySelector('textarea,input'); return t ? t.value : ''; }")
+
+    def scroll_to_bottom(self, steps: int = 14) -> None:
+        """Wheel down until the page stops moving, so the bottom of a long screen can be measured."""
+        last = None
+        for _ in range(steps):
+            # a wheel event dispatched at a point bubbles to the engine; Playwright's own wheel does
+            # not reach the Flutter canvas under the semantics layer
+            self.page.evaluate("""() => { const el = document.elementFromPoint(215, 400) ||
+                document.querySelector('flt-glass-pane') || document.body;
+                el.dispatchEvent(new WheelEvent('wheel', {deltaY: 600, deltaMode: 0, bubbles: true, cancelable: true})); }""")
+            self.page.wait_for_timeout(300)
+            cur = max((n["y"] + n["h"] for n in self.nodes()), default=0)
+            if last is not None and cur >= last - 1:
+                return
+            last = cur
+
+    def shot(self, path: str):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        self.page.screenshot(path=path)
+        return path
+
+
+def seed_project(home: str, **over) -> str:
+    """A project on disk, the way the pipeline leaves one, so a test can start from a real screen."""
+    from gexocreator.core.project import Project, Scene
+    p = Project(idea=over.pop("idea", "a seeded idea"), title=over.pop("title", "Seeded project"),
+                caption_text="seeded caption", hashtags=["#seed"], **over)
+    p.scenes = [Scene(title="First scene", narration="First scene talks about the morning.",
+                      bullets=["Alpha bullet", "Beta bullet"], duration=6.0)]
+    path = os.path.join(home, "projects", f"{p.id}.json")
+    p.save(path)
+    return path
+
+
+def _playwright():
+    try:
+        from playwright.sync_api import sync_playwright
+    except Exception:
+        pytest.skip("Playwright is not installed here; browser tests skipped")
+    if not os.path.exists(CHROME):
+        pytest.skip(f"no Chrome at {CHROME}; set GEXO_TEST_CHROME to run the browser tests")
+    return sync_playwright
+
+
+@pytest.fixture
+def app_factory(tmp_path):
+    """Boot the real app against a throwaway data folder and hand back its page.
+
+    `seed` runs before the app starts, so a test can begin from a project on disk instead of
+    driving the whole pipeline to get one. Every instance is torn down at the end of the test.
+    """
+    sync_playwright = _playwright()
+    live = []
+
+    def boot(seed=None, lang: str = "en") -> AppPage:
+        home = tmp_path / f"home{len(live)}"
+        (home / "projects").mkdir(parents=True)
+        (home / "settings.json").write_text(
+            json.dumps({"ui_lang": lang, "text_model": "", "tts_model": ""}), encoding="utf-8")
+        if seed is not None:
+            seed(str(home))
+        port = _free_port()
+        env = dict(os.environ, GEXO_HOME=str(home), GEXO_NO_TICKER="1", PYTHONPATH=ROOT,
+                   GEXO_X264_PRESET="ultrafast")
+        env.pop("GEXO_GEMINI_KEY", None)
+        proc = subprocess.Popen([sys.executable, "-m", "gexocreator.ui", "--web", "--port", str(port)],
+                                cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+        pw = sync_playwright().start()
+        browser = None
+        live.append((proc, pw, lambda: browser))
+        try:
+            _wait_up(port)
+            browser = pw.chromium.launch(executable_path=CHROME, args=["--no-sandbox"])
+            page = browser.new_page(viewport=VIEWPORT)
+            page.goto(f"http://127.0.0.1:{port}/", wait_until="load")
+            page.wait_for_timeout(5000)
+            page.evaluate("const e=document.querySelector('flt-semantics-placeholder'); if(e) e.click();")
+            page.wait_for_timeout(1200)
+        except Exception:
+            browser and browser.close()
+            pw.stop()
+            proc.terminate()
+            raise
+        app = AppPage(page, str(home))
+        LAST_PAGE.append(app)
+        return app
+
+    try:
+        yield boot
+    finally:
+        for proc, pw, get_browser in live:
+            b = get_browser()
+            if b is not None:
+                try:
+                    b.close()
+                except Exception:
+                    pass
+            try:
+                pw.stop()
+            except Exception:
+                pass
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except Exception:
+                proc.kill()
+
+
+@pytest.fixture
+def app_page(app_factory):
+    """One running app, the shape every screen test starts from."""
+    return app_factory()
