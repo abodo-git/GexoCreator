@@ -345,6 +345,9 @@ def main(page: ft.Page):
                            else "post_net" if ("network" in err or "timed out" in err or "connection" in err or "getaddr" in err)
                            else "post_failed")
                     line += f" · {L(why)}"
+                    if why == "post_failed" and r.get("error"):
+                        # keep the platform's own words: "larger than 50 MB" tells the user what to fix
+                        line += ": " + isolate(str(r["error"])[:120], is_rtl(st["lang"]))
                 snack(line)
             def link_dlg(e, pid=pid):
                 plat_ = PLATFORMS[pid]

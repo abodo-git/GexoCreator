@@ -86,6 +86,11 @@ Real runs, not mocks. Each entry was checked by looking at the produced file or 
 - Warnings are now also spoken in the app's own language on the export snack, in both languages: `docs/frames/export_warnings_ar.png`.
 - Tests: `test_export_checks_the_real_video_length`, `test_reminder_ics_escapes_and_folds_a_long_title`, `test_export_snack_mentions_a_platform_preference`, `test_export_warning_has_arabic_wording`.
 
+**Direct publishers: a rejected login is a message, not a traceback**
+- With the wrong credentials, all five direct publishers (Telegram, Mastodon, WordPress, YouTube, Bluesky) raise, and the app falls back to an export pack while keeping the reason.
+- Test walks all five against a stubbed 401 and asserts the pack is still written.
+- When the reason is not about the login (for example a video over Bluesky's 50 MB limit) the snack keeps the platform's own words, so the user knows what to fix.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`

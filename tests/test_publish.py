@@ -89,3 +89,23 @@ def test_reminder_ics_escapes_and_folds_a_long_title(tmp_path):
     assert "\\," in ics and "\\;" in ics, "a comma or semicolon in the title must be escaped"
     assert all(len(line.encode()) <= 75 for line in ics.split("\r\n")), "ICS lines fold at 75 octets"
     assert "\r\n " in ics
+
+
+def test_every_direct_publisher_reports_a_rejected_login(tmp_path, monkeypatch):
+    """Bad credentials must come back as a clear reason, not a traceback, for every direct platform."""
+    from gexocreator.core import config; config.HOME = str(tmp_path / "h")
+    manager.link("telegram", {"bot_token": "t", "chat_id": "1"})
+    manager.link("mastodon", {"instance_url": "https://m.example", "access_token": "t"})
+    manager.link("wordpress", {"site_url": "https://w.example", "username": "u", "app_password": "p"})
+    manager.link("youtube", {"client_id": "a", "client_secret": "b", "refresh_token": "c"})
+    manager.link("bluesky", {"handle": "h.example", "app_password": "p"})
+    p = proj(tmp_path)
+    def reject(*a, **k):
+        raise http.HttpError("HTTP 401: Unauthorized")
+    monkeypatch.setattr(http, "request", reject)
+    monkeypatch.setattr(http, "request_with_headers", reject)
+    for pid in ("telegram", "mastodon", "wordpress", "youtube", "bluesky"):
+        r = manager.publish(p, pid, str(tmp_path / "o" / pid))
+        assert r["status"] == "exported", pid
+        assert "401" in r["error"], (pid, r["error"])
+        assert os.path.exists(os.path.join(r["detail"], "video.mp4")), pid

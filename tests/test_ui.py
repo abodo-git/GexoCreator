@@ -783,3 +783,14 @@ def test_export_warning_has_arabic_wording():
     from gexocreator.core.i18n import t
     assert "9:16" in t("ar", "warn_aspect").format(platform="TikTok", aspect="1:1", ok="9:16")
     assert "60" in t("ar", "warn_length").format(platform="Snapchat", seconds=75, max=60)
+
+
+def test_export_keeps_the_platforms_own_words_when_it_is_not_about_login(page, monkeypatch):
+    make_project(page, monkeypatch)
+    go(page, 2)
+    monkeypatch.setattr(app.manager, "publish",
+                        lambda *a, **kw: {"status": "exported", "detail": "/tmp/x",
+                                          "error": "video larger than Bluesky 50 MB limit"})
+    click(page, button(page, "Export pack"))
+    msg = snack_text(page)
+    assert "50 MB" in msg, msg
