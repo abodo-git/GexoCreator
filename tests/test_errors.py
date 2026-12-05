@@ -21,3 +21,19 @@ def test_the_messages_say_what_to_do_and_retry_resumes():
         assert ("Retry" in en or "Demo" in en), en
         assert ("إعادة المحاولة" in ar or "التجريبي" in ar), ar
         assert "المفتاح" in ar or "Gemini" in ar, ar
+
+
+def test_a_rate_limit_names_the_wait_and_an_exhausted_quota_does_not():
+    from gexocreator.core.gemini import QuotaError, _error
+    short = _error(429, '{"error":{"code":429,"details":[{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"34s"}]}}')
+    assert isinstance(short, QuotaError) and short.retry_after == 34.0
+    assert classify(short) == "quota_wait"
+    assert "34 second" in friendly(short) and "Retry" in friendly(short)
+    assert "34" in friendly(short, "ar") and "إعادة المحاولة" in friendly(short, "ar")
+
+    day = _error(429, '{"error":{"code":429,"message":"Quota exceeded"}}')
+    assert day.retry_after is None and classify(day) == "quota"
+    msg = friendly(day)
+    assert "daily quota" in msg and "plan and billing" in msg, msg
+    assert "minute" not in msg, "a minute is useless when the day is gone"
+    assert "الحصة اليومية" in friendly(day, "ar")

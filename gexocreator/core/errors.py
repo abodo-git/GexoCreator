@@ -7,7 +7,8 @@ from .i18n import t
 ERR = {
     "en": {"nokey": "No Gemini API key yet. Add one in Settings, or turn on Demo mode to try the app without one.",
            "key": "The Gemini API key was rejected. Check it in Settings, then press Retry - the run carries on from the last finished scene.",
-           "quota": "Gemini's quota or rate limit is used up. Wait a minute, then press Retry - the scenes already voiced are kept.",
+           "quota_wait": "Gemini is rate limiting this key. It asks for a {seconds} second wait, then press Retry - the scenes already voiced are kept.",
+           "quota": "Gemini's daily quota looks used up. Waiting will not clear it: check the plan and billing on this key, then press Retry once it resets.",
            "busy": "Gemini is overloaded right now. Press Retry in a moment - the scenes already voiced are kept.",
            "net": "Lost the connection to Gemini. Check the network, then press Retry - the scenes already voiced are kept.",
            "ffmpeg": "ffmpeg is not installed or not on PATH. Install it to render video.",
@@ -16,7 +17,8 @@ ERR = {
            "other": "Something went wrong"},
     "ar": {"nokey": "لا يوجد مفتاح Gemini بعد. أضفه في الإعدادات أو شغّل الوضع التجريبي لتجربة التطبيق بدونه.",
            "key": "تم رفض مفتاح Gemini. راجعه في الإعدادات ثم اضغط إعادة المحاولة، وتكمل من آخر مشهد جاهز.",
-           "quota": "انتهى حد استخدام Gemini أو وصلت لحد الطلبات. انتظر دقيقة ثم اضغط إعادة المحاولة، والمشاهد التي سُجل صوتها محفوظة.",
+           "quota_wait": "Gemini يحدّ من سرعة الطلبات لهذا المفتاح. يطلب الانتظار {seconds} ثانية ثم اضغط إعادة المحاولة، والمشاهد التي سُجل صوتها محفوظة.",
+           "quota": "يبدو أن الحصة اليومية لـ Gemini انتهت. الانتظار لن يحلها: راجع خطة المفتاح والفوترة، ثم اضغط إعادة المحاولة بعد تجددها.",
            "busy": "Gemini مشغول الآن. اضغط إعادة المحاولة بعد قليل، والمشاهد التي سُجل صوتها محفوظة.",
            "net": "انقطع الاتصال بـ Gemini. راجع الشبكة ثم اضغط إعادة المحاولة، والمشاهد التي سُجل صوتها محفوظة.",
            "ffmpeg": "ffmpeg غير مثبت أو غير موجود في PATH. ثبّته لتصيير الفيديو.",
@@ -35,6 +37,8 @@ def classify(exc) -> str:
         return "ffmpeg"
     if "HTTP 401" in s or "HTTP 403" in s or "API key" in s:
         return "key"
+    if getattr(exc, "retry_after", None) is not None:
+        return "quota_wait"
     if "HTTP 429" in s or "quota" in low or "rate limit" in low:
         return "quota"
     if "HTTP 503" in s or "HTTP 500" in s or "timed out" in s:
@@ -51,4 +55,6 @@ def classify(exc) -> str:
 def friendly(exc, lang="en") -> str:
     k = classify(exc)
     msg = ERR.get(lang, ERR["en"])[k]
+    if k == "quota_wait":
+        msg = msg.format(seconds=int(round(exc.retry_after)))
     return msg if k != "other" else f"{msg}: {str(exc)[:160]}"

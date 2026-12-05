@@ -327,8 +327,6 @@ def main(page: ft.Page):
         it already voiced come back from the cache instead of being recorded again."""
         proj = problem.get("project")
         rows = [dir_text(problem.get("text", ""), is_rtl(st["lang"]), size=14)]
-        if proj is not None:
-            rows.append(ft.Text(L("retry_hint"), size=12))
         rows.append(ft.Row([ft.FilledButton(L("retry"), icon=ft.Icons.REFRESH, on_click=lambda e: retry(problem)),
                             ft.TextButton(L("open_settings"), icon=ft.Icons.SETTINGS,
                                           on_click=lambda e: (st.update(view=3), render()))], spacing=8, wrap=True))
@@ -346,7 +344,9 @@ def main(page: ft.Page):
         nscenes = ft.Dropdown(label=L("scenes"), value="5", width=140,
                               options=[ft.DropdownOption(v) for v in ("3", "5", "7", "10")])
         voice = ft.Dropdown(label=L("voice"), value="Kore", width=200, options=[ft.DropdownOption(v) for v in VOICES])
-        demo = ft.Switch(label=L("demo"), value=not config.get_secret("gemini_key"))
+        # remembers its own state: a re-render used to snap it back on and contradict the message
+        demo = ft.Switch(label=L("demo"), value=bool(st.get("demo", not config.get_secret("gemini_key"))),
+                         on_change=lambda e: st.update(demo=bool(e.control.value)))
         bar = ft.ProgressBar(value=0, visible=False)
         status = ft.Text("")
         notice = ft.Column([], spacing=8, visible=False)

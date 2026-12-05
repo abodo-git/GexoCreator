@@ -1162,8 +1162,7 @@ def test_retry_after_a_failure_resumes_the_same_project(page, monkeypatch, tmp_p
     field(page, "Your idea").value = "retry idea"
     _switch(page).value = True
     click(page, button(page, "Generate video"))
-    assert has_text(page, "quota or rate limit"), texts(page)
-    assert has_text(page, "Retry keeps the scenes already voiced"), texts(page)
+    assert has_text(page, "daily quota looks used up"), texts(page)
     click(page, button(page, "Retry"))
     assert len(seen) == 2 and seen[0] == seen[1], "retry carries on with the same project, not a new one"
 
@@ -1200,3 +1199,15 @@ def test_a_finished_project_has_no_continue_button(page, monkeypatch):
     labels = [label_of(c) for c in walk(page.controls) if hasattr(c, "on_click")]
     assert "Continue" not in labels, labels
     assert not has_text(page, "stopped before its video")
+
+
+def test_the_demo_switch_keeps_the_state_the_message_talks_about(page, monkeypatch):
+    """The no-key card tells him to turn Demo on, so the toggle must not snap back on under it."""
+    monkeypatch.setattr(app, "run_all", lambda *a, **k: None)
+    go(page, 1)
+    field(page, "Your idea").value = "no key"
+    _switch(page).value = False
+    _switch(page).on_change(SimpleNamespace(control=SimpleNamespace(value=False)))
+    click(page, button(page, "Generate video"))
+    assert has_text(page, "No Gemini API key yet"), texts(page)
+    assert _switch(page).value is False, "the toggle went back on while the card said to turn it on"

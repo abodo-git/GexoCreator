@@ -213,6 +213,13 @@ Real runs, not mocks. Each entry was checked by looking at the produced file or 
 - Frames: `docs/frames/fail_nokey_en.png`, `fail_nokey_ar.png`, `fail_badkey_en.png`, `fail_quota_en.png`, `fail_quota_ar.png`, `fail_net_en.png`, `restart_listed_en.png`, `restart_finished_en.png`.
 - Tests: `test_a_missing_key_is_an_error_not_a_silent_mock`, `test_a_voice_run_that_dies_keeps_the_scenes_it_already_voiced`, `test_the_messages_say_what_to_do_and_retry_resumes`, `test_a_missing_key_says_so_instead_of_starting_a_fake_run`, `test_retry_after_a_failure_resumes_the_same_project`, `test_a_project_that_stopped_before_its_video_offers_continue`, `test_a_finished_project_has_no_continue_button`.
 
+**Corrections after review: the toggle, and the two kinds of 429**
+- The no-key card tells him to turn Demo mode on, and the toggle used to snap back on under it: the switch was rebuilt from "no key means demo" on every render, so the evidence contradicted itself. The switch now keeps the state he set (`st["demo"]`), and the re-shot frame shows it off with the card beside it.
+- A 429 is two different things. `QuotaError` carries the `retryDelay` the API itself sends; when there is one the card says how long ("It asks for a 34 second wait"), and when there is none it says the daily quota looks used up, points at the plan and billing, and does not tell him to wait a minute. The stub used for the frame returns a 34s `retryDelay`.
+- The second line under the sentence ("Retry keeps the scenes already voiced...") is gone: the first sentence already says it.
+- Frames re-shot: `docs/frames/fail_nokey_en.png`, `fail_quota_en.png`.
+- Tests: `test_the_demo_switch_keeps_the_state_the_message_talks_about`, `test_a_rate_limit_names_the_wait_and_an_exhausted_quota_does_not`.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`

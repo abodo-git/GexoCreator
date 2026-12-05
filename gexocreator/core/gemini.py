@@ -13,6 +13,25 @@ class GeminiError(RuntimeError):
     pass
 
 
+class QuotaError(GeminiError):
+    """HTTP 429. retry_after is the wait the API itself asked for, or None when it gave none
+    (an exhausted daily quota never clears by waiting a minute)."""
+
+    def __init__(self, msg, retry_after=None):
+        super().__init__(msg)
+        self.retry_after = retry_after
+
+
+_DELAY = re.compile(r'"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"')
+
+
+def _error(code, body):
+    if code == 429:
+        m = _DELAY.search(body)
+        return QuotaError(f"HTTP 429: {body}", float(m.group(1)) if m else None)
+    return GeminiError(f"HTTP {code}: {body}")
+
+
 def _post(model: str, key: str, body: dict, timeout: int = 20) -> dict:
     req = urllib.request.Request(
         f"{BASE}{model}:generateContent", data=json.dumps(body).encode(),
@@ -21,7 +40,7 @@ def _post(model: str, key: str, body: dict, timeout: int = 20) -> dict:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read())
     except urllib.error.HTTPError as e:
-        raise GeminiError(f"HTTP {e.code}: {e.read()[:300].decode('utf-8', 'replace')}")
+        raise _error(e.code, e.read()[:600].decode("utf-8", "replace"))
     except urllib.error.URLError as e:
         raise GeminiError(f"network: {e.reason}")
 
