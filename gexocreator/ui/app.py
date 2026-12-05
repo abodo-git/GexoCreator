@@ -6,7 +6,7 @@ from ..core import config
 from ..core.i18n import t, is_rtl
 from ..core.errors import friendly
 from ..core.project import Project, Scene
-from ..core.pipeline import run_all
+from ..core.pipeline import run_all, render_variant
 from ..core.gemini import VOICES
 from ..publish.platforms import PLATFORMS
 from ..publish import manager, scheduler, export as publish_export
@@ -364,6 +364,11 @@ def main(page: ft.Page):
             snack(L("done"))
 
         info_col += [ft.Row([cap, ft.TextButton(L("save"), icon=ft.Icons.SAVE, on_click=save_caption)], spacing=8, wrap=True)]
+        if p.variants:
+            # extra renders of the same project, kept under it instead of becoming new projects.
+            # below the caption box: the field's floating label draws above its top edge.
+            info_col.append(ft.Text(L("variants_ready").format(list=", ".join(sorted(p.variants))),
+                                    size=12, color=ft.Colors.OUTLINE))
         info = ft.Column(info_col, spacing=2, horizontal_alignment=ft.CrossAxisAlignment.START)
         # rtl=False keeps the date readable when the app language is Arabic
         # the leading LRM keeps the date in reading order inside an RTL page
@@ -430,7 +435,30 @@ def main(page: ft.Page):
                     page.pop_dialog(); render(); snack(L("done"))
                 page.show_dialog(ft.AlertDialog(title=ft.Text(plat_.name), content=ft.Column(fields + [ft.Text(L("link_help"), size=12, text_align=ft.TextAlign.RIGHT if is_rtl(st["lang"]) else ft.TextAlign.LEFT, width=360)], tight=True, width=360),
                                                 actions=[ft.TextButton(L("cancel"), on_click=lambda ev: page.pop_dialog()), ft.FilledButton(L("save"), on_click=ok)]))
-            trail = [ft.IconButton(ft.Icons.SCHEDULE, tooltip=L("schedule"), on_click=sched),
+            def do_variant(e, pid=pid):
+                """Render this project at the aspect the platform wants, as a variant of the same project."""
+                target = next((a for a in PLATFORMS[pid].aspects if a != p.aspect), None)
+                if not target:
+                    return
+
+                def work():
+                    try:
+                        out = render_variant(p, target, OUT)
+                        p.variants[target] = out
+                        p.save(os.path.join(OUT, p.id + ".json"))
+                        st["current"] = p
+                        snack(L("variant_done").format(aspect=isolate(target, is_rtl(st["lang"]))))
+                    except Exception as ex:
+                        snack(friendly(ex, st["lang"]))
+                    render()
+                threading.Thread(target=work, daemon=True).start()
+
+            target = next((a for a in plat.aspects if a != p.aspect), None)
+            has_variant = any((p.variants or {}).get(a) and os.path.exists(p.variants[a]) for a in plat.aspects)
+            variant_btn = ([ft.FilledTonalButton(L("render_for").format(aspect=target, platform=plat.name),
+                                                icon=ft.Icons.ASPECT_RATIO, on_click=do_variant)]
+                           if target and not has_variant and p.aspect not in plat.aspects else [])
+            trail = variant_btn + [ft.IconButton(ft.Icons.SCHEDULE, tooltip=L("schedule"), on_click=sched),
                      ft.FilledTonalButton(L("direct") if linked else L("export"), on_click=act)]
             if plat.mode == "direct" and not linked:
                 trail.insert(0, ft.TextButton(L("link"), on_click=link_dlg))

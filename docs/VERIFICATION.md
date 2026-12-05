@@ -162,6 +162,15 @@ Real runs, not mocks. Each entry was checked by looking at the produced file or 
 - Frames: `docs/frames/caption_cut_bluesky_en.png`, `caption_cut_snapchat_en.png`, `caption_cut_bluesky_ar.png`, `caption_cut_snapchat_ar.png` (real browser, phone width, RTL and LTR).
 - Tests: `test_caption_fit_reports_what_it_cuts`, `..._keeps_the_caption_and_drops_hashtags_when_it_can`, `..._does_not_cut_a_word_in_half`, `..._measures_arabic_the_same_way`, `test_spec_checks_name_the_caption_cut_only_where_it_happens`, `test_export_pack_spec_records_the_fitted_caption`, `test_publish_row_warns_before_a_platform_cuts_the_caption`, `test_publish_row_stays_quiet_when_the_caption_fits`, `test_the_caption_cut_warning_speaks_arabic`, `test_a_single_dropped_hashtag_reads_as_one`.
 
+**Aspect variants: one project, more than one video**
+- A platform that cannot take the project's aspect (TikTok and Snapchat want 9:16, YouTube wants 16:9 or 9:16) now gets an explicit button on its row: "Render 9:16 for TikTok" / "تصيير 9:16 لـ TikTok", next to the existing warning that explains why. Nothing renders in the background: thirteen platforms times every project would burn CPU and disk for videos nobody asked for.
+- The render reuses the exact scenes and the per-scene audio, so nothing is re-voiced and the words, timing and edits stay as the user left them. `pipeline.render_variant()` writes `<id>.9x16.mp4` beside the main video; the project keeps its own aspect.
+- The project stays one entry: the variant is recorded in the project file under `variants` and listed on the publish screen as "Extra renders: 9:16" / "نسخ إضافية: 9:16". The projects list does not gain a row.
+- `export.pack_video()` picks the file per platform: a variant when the platform cannot take the native aspect, the native video otherwise. Direct posts upload the same file, and the aspect sent to the platform (Bluesky's aspectRatio, the pack's spec.json) is the real one.
+- Evidence, real renders at 1 CPU: the 16:9 seed is 1280x720, the variant is 720x1280, both 8.375s, from one project JSON with `variants: {"9:16": ...}` and `aspect: 16:9` unchanged. Frames `docs/frames/variant_frame_16x9.png` and `variant_frame_9x16.png` come from those two files.
+- Frames: `docs/frames/variant_row_en.png`, `variant_row_ar.png` (the button on the rows that need it, in both directions), `variant_done_en.png`, `variant_done_ar.png` (after the render: the extra render listed under the video, the button and its warning gone).
+- Tests: `test_render_variant_writes_its_own_file_and_leaves_the_project_alone`, `test_pack_carries_the_variant_rendered_for_the_platform`, `test_the_aspect_warning_clears_once_the_variant_exists`, `test_a_direct_post_uploads_the_variant_when_the_platform_cannot_take_the_native_one`, `test_the_row_offers_a_render_only_where_the_aspect_does_not_fit`, `test_rendering_a_variant_keeps_one_project_and_clears_the_warning`, `test_the_variant_button_speaks_arabic`.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`

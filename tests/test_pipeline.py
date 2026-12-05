@@ -1,5 +1,6 @@
 import os, subprocess, json
-from gexocreator.core.project import Project
+import pytest
+from gexocreator.core.project import Project, Scene
 from gexocreator.core.pipeline import stage_script, stage_voice, stage_video
 from gexocreator.core.gemini import MockBackend
 from gexocreator.core.i18n import t, is_rtl
@@ -267,3 +268,20 @@ def test_voice_cache_revoices_only_changed_scenes(tmp_path):
     stage_voice(p2, b, str(tmp_path / "w2"), cache_dir=cache)
     assert len(calls) == 3                      # only the edited scene was voiced again
     assert p2.scenes[0].duration > 0 and p2.scenes[1].duration > 0
+
+
+def test_render_variant_writes_its_own_file_and_leaves_the_project_alone(tmp_path, monkeypatch):
+    from gexocreator.core import pipeline
+    p = Project(id="abc", aspect="16:9", scenes=[Scene(narration="x", duration=1.0)])
+    seen = {}
+    def fake_render(proj, out, progress=None):
+        seen["aspect"] = proj.aspect
+        open(out, "wb").write(b"v")
+        return out
+    monkeypatch.setattr("gexocreator.video.render.render_video", fake_render)
+    out = pipeline.render_variant(p, "9:16", str(tmp_path))
+    assert out.endswith("abc.9x16.mp4") and os.path.exists(out)
+    assert seen["aspect"] == "9:16"
+    assert p.aspect == "16:9" and p.variants == {}, "the project itself is untouched"
+    with pytest.raises(ValueError):
+        pipeline.render_variant(p, "16:9", str(tmp_path))

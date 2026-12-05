@@ -65,6 +65,22 @@ def stage_video(p: Project, workdir: str, progress=None) -> Project:
     return p
 
 
+def render_variant(p: Project, aspect: str, workdir: str, progress=None) -> str:
+    """Render the same scenes at another aspect, to its own file.
+
+    Scene audio is per scene and does not depend on the frame size, so nothing is re-voiced:
+    the words, the timing and the edits stay exactly as the user left them."""
+    import copy
+    from ..video.render import render_video
+    if aspect == p.aspect:
+        raise ValueError("that is the aspect this video already has")
+    v = copy.deepcopy(p)
+    v.aspect = aspect
+    out = os.path.join(workdir, f"{p.id}.{aspect.replace(':', 'x')}.mp4")
+    v.video_path = render_video(v, out, progress)
+    return v.video_path
+
+
 def run_all(p: Project, workdir: str, demo=False, progress=None, n_scenes=5) -> Project:
     """progress(step_name, fraction)"""
     b = get_backend(demo)

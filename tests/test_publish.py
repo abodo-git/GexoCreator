@@ -148,3 +148,37 @@ def test_export_pack_spec_records_the_fitted_caption(tmp_path):
     spec = json.load(open(os.path.join(d, "spec.json"), encoding="utf-8"))
     assert spec["caption"]["truncated"] is True and spec["caption"]["limit"] == 280
     assert len(open(os.path.join(d, "caption.txt"), encoding="utf-8").read()) <= 280
+
+
+# ---------- aspect variants: one project, more than one video
+def test_pack_carries_the_variant_rendered_for_the_platform(tmp_path):
+    p = proj(tmp_path)                       # 16:9 project
+    var = tmp_path / "v.9x16.mp4"; var.write_bytes(b"y")
+    p.variants = {"9:16": str(var)}
+    d = export.export_pack(p, "tiktok", str(tmp_path / "o"), seconds=20)
+    assert open(os.path.join(d, "video.mp4"), "rb").read() == b"y"
+    assert json.load(open(os.path.join(d, "spec.json"), encoding="utf-8"))["aspect"] == "9:16"
+
+
+def test_the_aspect_warning_clears_once_the_variant_exists(tmp_path):
+    p = proj(tmp_path)
+    assert "aspect" in [c["kind"] for c in export.spec_checks(p, "tiktok", 20)]
+    var = tmp_path / "v.9x16.mp4"; var.write_bytes(b"y")
+    p.variants = {"9:16": str(var)}
+    assert "aspect" not in [c["kind"] for c in export.spec_checks(p, "tiktok", 20)]
+
+
+def test_a_direct_post_uploads_the_variant_when_the_platform_cannot_take_the_native_one(tmp_path, monkeypatch):
+    monkeypatch.setenv("GEXO_HOME", str(tmp_path / "h"))
+    from gexocreator.core import config; config.HOME = str(tmp_path / "h")
+    manager.link("youtube", {"client_id": "a", "client_secret": "b", "refresh_token": "c"})
+    var = tmp_path / "v.9x16.mp4"; var.write_bytes(b"y")
+    p = proj(tmp_path); p.aspect = "1:1"; p.variants = {"9:16": str(var)}     # YouTube takes 16:9 or 9:16
+    seen = {}
+    def fake(proj_, creds):
+        seen["path"], seen["aspect"] = proj_.video_path, proj_.aspect
+        return "https://youtu.be/x"
+    monkeypatch.setitem(direct.PUBLISHERS, "youtube", fake)
+    assert manager.publish(p, "youtube", str(tmp_path / "o"))["status"] == "posted"
+    assert seen == {"path": str(var), "aspect": "9:16"}
+    assert p.aspect == "1:1" and p.video_path.endswith("v.mp4"), "the project keeps its own shape"

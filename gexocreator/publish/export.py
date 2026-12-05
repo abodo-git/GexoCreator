@@ -39,12 +39,26 @@ def fit_caption(p, caption, hashtags):
     return caption_fit(p, caption, hashtags)["text"]
 
 
+def pack_video(project, platform_id):
+    """The file this platform should get, and the aspect it is really in."""
+    plat = PLATFORMS[platform_id]
+    for a in plat.aspects:
+        if a == project.aspect:
+            return project.video_path, a
+    for a in plat.aspects:
+        v = (project.variants or {}).get(a)
+        if v and os.path.exists(v):
+            return v, a
+    return project.video_path, project.aspect
+
+
 def spec_checks(project, platform_id, seconds):
     """The spec mismatches, as data, so the app can say them in the user's language."""
     plat = PLATFORMS[platform_id]
     out = []
-    if project.aspect not in plat.aspects:
-        out.append({"kind": "aspect", "aspect": project.aspect, "ok": ", ".join(plat.aspects)})
+    _, packed = pack_video(project, platform_id)
+    if packed not in plat.aspects:
+        out.append({"kind": "aspect", "aspect": packed, "ok": ", ".join(plat.aspects)})
     if seconds and seconds > plat.max_seconds:
         out.append({"kind": "length", "seconds": int(round(seconds)), "max": plat.max_seconds})
     cf = caption_fit(platform_id, project.caption_text or project.title, project.hashtags)
@@ -75,14 +89,15 @@ def export_pack(project, platform_id, out_dir, seconds=0.0):
     """Creates out_dir/<platform>/{video.mp4, caption.txt, spec.json}. Returns the folder."""
     d = os.path.join(out_dir, platform_id)
     os.makedirs(d, exist_ok=True)
-    if project.video_path and os.path.exists(project.video_path):
-        shutil.copy2(project.video_path, os.path.join(d, "video.mp4"))
+    vid, vaspect = pack_video(project, platform_id)
+    if vid and os.path.exists(vid):
+        shutil.copy2(vid, os.path.join(d, "video.mp4"))
     cf = caption_fit(platform_id, project.caption_text or project.title, project.hashtags)
     with open(os.path.join(d, "caption.txt"), "w", encoding="utf-8") as f:
         f.write(cf["text"])
     plat = PLATFORMS[platform_id]
     with open(os.path.join(d, "spec.json"), "w", encoding="utf-8") as f:
-        json.dump({"platform": plat.name, "title": project.title, "aspect": project.aspect,
+        json.dump({"platform": plat.name, "title": project.title, "aspect": vaspect,
                    "caption": {"characters": len(cf["text"]), "limit": cf["limit"], "truncated": cf["truncated"]},
                    "warnings": spec_warnings(project, platform_id, seconds), "note": plat.note}, f, ensure_ascii=False, indent=2)
     return d

@@ -1,10 +1,10 @@
 """Decides per platform: direct post if linked, else export + reminder."""
 from __future__ import annotations
-import datetime, os
+import copy, datetime, os
 from ..core import config
 from .platforms import PLATFORMS
 from .direct import PUBLISHERS
-from .export import export_pack, save_reminder, video_seconds, spec_checks
+from .export import export_pack, save_reminder, video_seconds, spec_checks, pack_video
 
 
 def creds_for(pid):
@@ -24,6 +24,11 @@ def link(pid, values: dict):
 
 def publish(project, pid, out_dir, seconds=0.0, remind_in_hours=1):
     """Returns dict(status=posted|exported, detail=...). Falls back to export on direct failure."""
+    vid, vaspect = pack_video(project, pid)
+    if vid and vid != project.video_path:
+        # a variant rendered for this platform: post that file, and tell the platform its real shape
+        project = copy.deepcopy(project)
+        project.video_path, project.aspect = vid, vaspect
     if is_linked(pid):
         try:
             return {"status": "posted", "detail": PUBLISHERS[pid](project, creds_for(pid))}

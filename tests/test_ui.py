@@ -918,3 +918,46 @@ def test_a_single_dropped_hashtag_reads_as_one(page, monkeypatch):
     make_project(page, monkeypatch, caption="x" * 246)
     go(page, 2)
     assert has_text(page, "1 hashtag dropped to fit 250 characters"), texts(page)
+
+
+# ---------- aspect variants offered on the row, kept under the project
+def clickable_labels(page):
+    return [label_of(c) for c in walk(page.controls) if hasattr(c, "on_click")]
+
+
+def fake_variant(monkeypatch):
+    def render_variant(p, aspect, workdir, progress=None):
+        out = os.path.join(workdir, f"{p.id}.{aspect.replace(':', 'x')}.mp4")
+        open(out, "wb").write(b"v")
+        return out
+    monkeypatch.setattr(app, "render_variant", render_variant)
+
+
+def test_the_row_offers_a_render_only_where_the_aspect_does_not_fit(page, monkeypatch):
+    make_project(page, monkeypatch)                      # 16:9
+    go(page, 2)
+    assert "Render 9:16 for TikTok" in clickable_labels(page)
+    assert not [x for x in clickable_labels(page) if x.startswith("Render ") and "for X" in x], \
+        "X takes 16:9, so it needs no button"
+
+
+def test_rendering_a_variant_keeps_one_project_and_clears_the_warning(page, monkeypatch, tmp_path):
+    make_project(page, monkeypatch)
+    go(page, 2)
+    fake_variant(monkeypatch)
+    click(page, button(page, "Render 9:16 for TikTok"))
+    f = next((tmp_path / "projects").glob("*.json"))
+    proj = json.loads(f.read_text())
+    assert list(proj["variants"]) == ["9:16"] and proj["variants"]["9:16"].endswith(".9x16.mp4")
+    assert proj["aspect"] == "16:9", "the project keeps its own shape"
+    assert has_text(page, "Extra renders: 9:16")
+    assert "Render 9:16 for TikTok" not in clickable_labels(page), "the warning and its button are gone"
+    assert len(list((tmp_path / "projects").glob("*.json"))) == 1, "still one project"
+
+
+def test_the_variant_button_speaks_arabic(monkeypatch, tmp_path):
+    pg = build(monkeypatch, tmp_path, width=390)
+    make_project(pg, monkeypatch)
+    switch_to_arabic(pg)
+    go(pg, 2)
+    assert "تصيير 9:16 لـ TikTok" in clickable_labels(pg), clickable_labels(pg)

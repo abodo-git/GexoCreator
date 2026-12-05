@@ -28,11 +28,17 @@ class Project:
     aspect: str = "16:9"           # 16:9 | 9:16 | 1:1
     scenes: List[Scene] = field(default_factory=list)
     video_path: str = ""
+    variants: dict = field(default_factory=dict)   # aspect -> mp4 rendered at that aspect
     caption_text: str = ""         # social caption
     hashtags: List[str] = field(default_factory=list)
     logo_path: str = ""            # optional watermark, top corner
     stage: str = "new"             # new | script | voice | video | done
     created: float = field(default_factory=time.time)
+
+    def video_for(self, aspect: str) -> str:
+        """The file to publish at this aspect: a variant when one was rendered, else the main video."""
+        v = (self.variants or {}).get(aspect)
+        return v if v and os.path.exists(v) else self.video_path
 
     def save(self, path: str) -> None:
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
