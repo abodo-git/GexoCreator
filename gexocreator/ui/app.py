@@ -168,8 +168,20 @@ def main(page: ft.Page):
     def wide_screen():
         return (getattr(page, "width", None) or 0) >= 700
 
+    NAV_H = 80      # the bottom navigation bar: a snackbar that ignores it lands on the icons
+
     def snack(msg):
-        page.show_dialog(ft.SnackBar(ft.Text(msg)))
+        """A snackbar lifted above the navigation bar, so a message never hides its icons."""
+        kw = {}
+        if hasattr(ft, "SnackBarBehavior"):
+            kw["behavior"] = ft.SnackBarBehavior.FLOATING
+        margin = getattr(ft, "Margin", None)
+        if margin is not None:
+            try:
+                kw["margin"] = margin(12, 0, 12, NAV_H)
+            except TypeError:
+                kw["margin"] = margin(left=12, right=12, top=0, bottom=NAV_H)
+        page.show_dialog(ft.SnackBar(ft.Text(msg), **kw))
 
     def open_target(path, folder=False, missing_key="no_video"):
         try:
@@ -589,24 +601,41 @@ def main(page: ft.Page):
         def persist():
             p.save(os.path.join(OUT, f"{p.id}.json"))
 
-        def push_undo(msg_key):
-            """One undo slot: the scenes exactly as they were, kept for ten seconds."""
-            st["undo"] = {"scenes": copy.deepcopy(p.scenes), "msg": msg_key}
+        def push_undo(msg):
+            """A stack of snapshots, newest last: two deletes undo in reverse order."""
+            st.setdefault("undo_stack", []).append({"scenes": copy.deepcopy(p.scenes), "msg": msg})
+            arm_undo_timer()
+
+        def arm_undo_timer():
+            """Ten seconds after the last edit the whole stack goes; a new edit restarts the clock."""
+            old = st.get("undo_timer")
+            if old is not None and hasattr(old, "cancel"):
+                try:
+                    old.cancel()
+                except Exception:
+                    pass
             timer = getattr(threading, "Timer", None)
             if timer:
-                timer(10.0, clear_undo).start()
+                tm = timer(10.0, clear_undo)
+                tm.start()
+                st["undo_timer"] = tm
 
         def clear_undo():
-            if st.get("undo"):
-                st["undo"] = None
+            if st.get("undo_stack"):
+                st["undo_stack"] = []
+                st["undo_timer"] = None
                 render()
 
         def undo(e):
-            u = st.get("undo")
-            if not u:
+            stack = st.get("undo_stack") or []
+            if not stack:
                 return
+            u = stack.pop()
             p.scenes = u["scenes"]           # palette, transition, bullets and the cached audio come back with it
-            st["undo"] = None
+            if stack:
+                arm_undo_timer()             # the step underneath keeps its own ten seconds
+            else:
+                st["undo_timer"] = None
             persist(); render(); snack(L("done"))
 
         def move_scene(i, delta):
@@ -614,7 +643,7 @@ def main(page: ft.Page):
             j = i + delta
             if not (0 <= j < len(p.scenes)):
                 return
-            push_undo("scenes_reordered")
+            push_undo(L("scenes_reordered"))
             p.scenes[i], p.scenes[j] = p.scenes[j], p.scenes[i]
             persist(); render(); snack(L("done"))
 
@@ -623,7 +652,7 @@ def main(page: ft.Page):
 
         def add_scene(e):
             collect()
-            push_undo("scene_added")
+            push_undo(L("scene_added"))
             p.scenes.append(Scene(title=f"{L('scene')} {len(p.scenes) + 1}", style=len(p.scenes) % 5))
             persist(); render(); snack(L("done"))
 
@@ -631,7 +660,10 @@ def main(page: ft.Page):
             if len(p.scenes) <= 1:
                 snack(L("last_scene")); return
             def yes(ev):
-                page.pop_dialog(); collect(); push_undo("scene_deleted"); p.scenes.pop(i)
+                page.pop_dialog(); collect()
+                name = p.scenes[i].title or f"{L('scene')} {i + 1}"
+                push_undo(L("scene_deleted_named").format(name=isolate(name, is_rtl(st["lang"]))))
+                p.scenes.pop(i)
                 persist(); render(); snack(L("done"))
             page.show_dialog(ft.AlertDialog(
                 title=ft.Text(L("delete_scene")), content=ft.Text(L("delete_scene_confirm")),
@@ -690,8 +722,9 @@ def main(page: ft.Page):
         for head, (tt, nn, bb, im), (pal, tr) in zip(heads, boxes, looks):
             cols += [head, ft.Row([pal, tr], spacing=8, wrap=True), nn, bb, im, ft.Divider()]
         save_btn = ft.TextButton(L("save"), icon=ft.Icons.SAVE, on_click=save_look)
-        u = st.get("undo")
-        undo_bar = ([ft.Container(ft.Row([ft.Text(L(u["msg"])), ft.TextButton(L("undo"), icon=ft.Icons.UNDO, on_click=undo)],
+        stack = st.get("undo_stack") or []
+        u = stack[-1] if stack else None
+        undo_bar = ([ft.Container(ft.Row([ft.Text(u["msg"]), ft.TextButton(L("undo"), icon=ft.Icons.UNDO, on_click=undo)],
                                          spacing=8, wrap=True),
                                   bgcolor=ft.Colors.SECONDARY_CONTAINER, padding=10, border_radius=8)] if u else [])
         # a spacer first: a floating label is drawn above its field's box, and at the top of a

@@ -195,6 +195,14 @@ Real runs, not mocks. Each entry was checked by looking at the produced file or 
 - Frames: `docs/frames/editor_undo_en.png` (the bar after the delete), `editor_undo_restored_en.png` (after Undo), and the refreshed `docs/frames/editor_en.png` / `editor_ar.png`, where "Scene 1" and "مشهد 1" are fully visible with the notch on the border.
 - Tests: `test_the_first_scene_label_is_not_clipped_by_the_scroll_edge`, `test_deleting_a_scene_can_be_undone`, `test_reordering_can_be_undone`, `test_english_narration_keeps_its_full_stop_in_the_arabic_editor`.
 
+**Undo names its scene, stacks, and a snackbar that no longer covers the nav**
+- The bar names what it took: "Evening scene deleted - Undo" / "تم حذف مشهد Evening scene - تراجع". The scene title is isolated when it is Latin inside the Arabic UI, and the isolates are still stripped before the project file is written.
+- Undo is a stack now, not a single slot: delete, move up/down and add-scene each push a snapshot of the scene list and Undo pops the newest. Ten seconds after the last edit the whole stack goes; a new edit restarts the clock.
+- Found while answering a question about the earlier frames: the white "Done" bar across the bottom was this app's own snackbar, not the browser's toolbar. Every snackbar is now a floating SnackBar with an 80px bottom margin, so it sits above the navigation bar instead of covering its icons.
+- Evidence, driven in a real browser at phone width (430x900): three scenes [Morning, Evening, Night] -> delete Morning -> delete Evening -> the bar reads "Evening scene deleted" -> Undo -> [Evening, Night] -> Undo -> [Morning, Evening, Night], each scene back at its own index with its palette and bullets.
+- Frames: `docs/frames/undo_named_en.png` (the bar naming the scene, the snackbar above the nav), `undo_twice_en.png` (all three scenes back after two undos).
+- Tests: `test_two_deletes_can_be_undone_in_reverse_order`, `test_the_undo_bar_names_the_scene_in_arabic`, `test_a_snackbar_sits_above_the_navigation_bar`, and the delete test now asserts the scene name instead of the generic label.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`

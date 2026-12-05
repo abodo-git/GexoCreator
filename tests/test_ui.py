@@ -1054,11 +1054,50 @@ def test_deleting_a_scene_can_be_undone(page, monkeypatch, tmp_path):
     click(page, by_tooltip(page, "Delete scene"))
     click(page, button(SimpleNamespace(controls=[page.dialogs[-1]]), "Delete"))
     assert len(Project.load(str(tmp_path / "projects" / f"{pid}.json")).scenes) == 1
-    assert has_text(page, "Scene deleted")
+    assert has_text(page, "S0 deleted"), "the bar names the scene it took away, not just 'Scene deleted'"
     click(page, button(page, "Undo"))
     after = _scene_state(Project.load(str(tmp_path / "projects" / f"{pid}.json")))
     assert after == before, "undo restores the scene with its palette, transition, bullets and audio"
-    assert not has_text(page, "Scene deleted"), "the undo bar goes away once it is used"
+    assert not has_text(page, "S0 deleted"), "the undo bar goes away once it is used"
+
+
+def test_two_deletes_can_be_undone_in_reverse_order(page, monkeypatch, tmp_path):
+    make_project(page, monkeypatch)
+    path = next((tmp_path / "projects").glob("*.json"))
+    seeded = Project.load(str(path))
+    seeded.scenes.append(Scene(title="S2", narration="N2", bullets=["c"]))
+    seeded.save(str(path))
+    go(page, 0)
+    click(page, button(page, "Fake title"))
+    click(page, button(page, "Edit scenes"))
+    before = _scene_state(Project.load(str(path)))
+    assert [s[0] for s in before] == ["S0", "S1", "S2"]
+    for _ in range(2):
+        click(page, by_tooltip(page, "Delete scene"))
+        click(page, button(SimpleNamespace(controls=[page.dialogs[-1]]), "Delete"))
+    assert [s.title for s in Project.load(str(path)).scenes] == ["S2"]
+    assert has_text(page, "S1 deleted"), "the bar names the second scene that went"
+    click(page, button(page, "Undo"))
+    assert [s.title for s in Project.load(str(path)).scenes] == ["S1", "S2"], "the newest delete comes back first"
+    click(page, button(page, "Undo"))
+    assert _scene_state(Project.load(str(path))) == before, "the older delete comes back second, into its old index"
+    assert not has_text(page, "deleted"), "the stack is empty, so the bar is gone"
+
+
+def test_the_undo_bar_names_the_scene_in_arabic():
+    from gexocreator.core.i18n import t
+    msg = t("ar", "scene_deleted_named").format(name="Beta")
+    assert "Beta" in msg and "تراجع" not in msg, "the Undo word belongs to the button, not the message"
+
+
+def test_a_snackbar_sits_above_the_navigation_bar(page):
+    go(page, 3)                       # Settings, then Save: a snackbar the nav bar would swallow
+    click(page, button(page, "Save"))
+    d = page.dialogs[-1]
+    assert isinstance(d, ft.SnackBar)
+    assert d.behavior == ft.SnackBarBehavior.FLOATING
+    bottom = getattr(d.margin, "bottom", 0) or 0
+    assert bottom >= 60, f"a snackbar on the bottom edge covers the nav icons (bottom={bottom})"
 
 
 def test_reordering_can_be_undone(page, monkeypatch, tmp_path):
