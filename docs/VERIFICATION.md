@@ -91,6 +91,11 @@ Real runs, not mocks. Each entry was checked by looking at the produced file or 
 - Test walks all five against a stubbed 401 and asserts the pack is still written.
 - When the reason is not about the login (for example a video over Bluesky's 50 MB limit) the snack keeps the platform's own words, so the user knows what to fix.
 
+**Render host, end to end with the current layout**
+- Started the host with a token, submitted a 3-scene Arabic 1:1 job from the client, polled it, downloaded the mp4 and the project JSON: 33 s, 1024x1024, 23.7 s of video, 4.5 MB, stages queued/voice/video reported to the client, project came back as ar / 1:1 / 3 scenes.
+- Wrong token: rejected with 401. Binding a public address without GEXO_HOST_TOKEN: refused.
+- Frame from the host-rendered file: `docs/frames/host_1x1_ar_frame.png` (title rule clear of the Arabic descenders, caption and bars correct).
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`
