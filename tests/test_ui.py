@@ -461,3 +461,68 @@ def test_test_key_reports_a_rejected_key_in_plain_words(page):
         assert "The Gemini API key was rejected" in snack_text(page)
     finally:
         gemini.list_models = real
+
+
+def menu_items(pg):
+    return [c for c in walk(pg.controls) if isinstance(c, ft.PopupMenuItem)]
+
+
+def click_menu(pg, label):
+    hits = [c for c in menu_items(pg) if label_of(c) == label]
+    assert hits, f"no menu item {label!r}; saw {[label_of(c) for c in menu_items(pg)]}"
+    hits[0].on_click(SimpleNamespace(control=hits[0]))
+
+
+def test_dashboard_menu_offers_open_duplicate_and_delete(page, monkeypatch):
+    make_project(page, monkeypatch)
+    go(page, 0)
+    assert [label_of(c) for c in menu_items(page)] == ["Open folder", "Duplicate", "Delete"]
+
+
+def test_duplicate_copies_the_project_under_a_new_id(page, monkeypatch, tmp_path):
+    make_project(page, monkeypatch)
+    go(page, 0)
+    click_menu(page, "Duplicate")
+    files = sorted((tmp_path / "projects").glob("*.json"))
+    assert len(files) == 2
+    copies = [Project.load(str(f)) for f in files]
+    copy = next(c for c in copies if c.title.endswith("(copy)"))
+    src = next(c for c in copies if not c.title.endswith("(copy)"))
+    assert copy.id != src.id and copy.scenes and copy.video_path == ""
+    assert "Copied" in snack_text(page)
+
+
+def test_delete_asks_before_removing_anything(page, monkeypatch, tmp_path):
+    make_project(page, monkeypatch)
+    proj = next((tmp_path / "projects").glob("*.json"))
+    (tmp_path / "projects" / (proj.stem + "_scene0.wav")).write_bytes(b"x")
+    (tmp_path / "projects" / (proj.stem + "_export")).mkdir()
+    go(page, 0)
+    click_menu(page, "Delete")
+    assert proj.exists(), "delete must not happen before the user confirms"
+    assert "Delete this project and its files?" in snack_text(page)
+    dlg = page.dialogs[-1]
+    click(page, button(SimpleNamespace(controls=[dlg]), "Delete"))
+    assert not proj.exists() and not (tmp_path / "projects" / (proj.stem + ".mp4")).exists()
+    assert not (tmp_path / "projects" / (proj.stem + "_scene0.wav")).exists()
+    assert not (tmp_path / "projects" / (proj.stem + "_export")).exists()
+    assert has_text(page, "No projects yet") and "Project deleted" in snack_text(page)
+
+
+def test_cancel_keeps_the_project(page, monkeypatch, tmp_path):
+    make_project(page, monkeypatch)
+    proj = next((tmp_path / "projects").glob("*.json"))
+    go(page, 0)
+    click_menu(page, "Delete")
+    dlg = page.dialogs[-1]
+    click(page, button(SimpleNamespace(controls=[dlg]), "Cancel"))
+    assert proj.exists() and has_text(page, "Fake title")
+
+
+def test_open_folder_from_the_dashboard(page, monkeypatch, tmp_path):
+    make_project(page, monkeypatch)
+    calls = []
+    monkeypatch.setattr(app, "subprocess", SimpleNamespace(Popen=lambda args: calls.append(args)))
+    go(page, 0)
+    click_menu(page, "Open folder")
+    assert calls and calls[0][0] == "xdg-open" and calls[0][1] == str(tmp_path / "projects")

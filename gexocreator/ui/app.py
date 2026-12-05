@@ -1,6 +1,6 @@
 """Flet app. Views: projects, new project, publish, settings. AR/EN with RTL."""
 from __future__ import annotations
-import glob, os, subprocess, sys, threading
+import copy, glob, os, shutil, subprocess, sys, threading, uuid
 import flet as ft
 from ..core import config
 from ..core.i18n import t, is_rtl
@@ -20,6 +20,56 @@ _BIDI = dict.fromkeys(map(ord, "\u200e\u200f\u061c\u202a\u202b\u202c\u202d\u202e
 def clean_when(text: str) -> str:
     """Strip bidi marks and collapse spaces so a pasted time always parses."""
     return " ".join((text or "").translate(_BIDI).split())
+
+
+def open_path(path, opener=None):
+    """Open a file or folder in the OS default app. Raises FileNotFoundError when it is gone."""
+    if not path or not os.path.exists(path):
+        raise FileNotFoundError(path)
+    if os.name == "nt":
+        os.startfile(path)                                   # Windows
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", path])                     # macOS
+    elif os.environ.get("ANDROID_ROOT") or os.environ.get("ANDROID_DATA"):
+        if opener is None:
+            raise RuntimeError("no app launcher")
+        opener("file://" + path)                             # Android/iOS host app
+    else:
+        subprocess.Popen(["xdg-open", path])                 # Linux
+
+
+def project_files(p, out=None):
+    """Everything a project owns on disk: json, video, scene audio, export packs."""
+    out = out or OUT
+    base = os.path.join(out, p.id)
+    paths = [base + ".json", base + ".mp4"] + sorted(glob.glob(os.path.join(out, f"{p.id}_scene*.wav")))
+    if os.path.isdir(base + "_export"):
+        paths.append(base + "_export")
+    return [x for x in paths if os.path.exists(x)]
+
+
+def delete_project(p, out=None):
+    """Remove a project and its files. Returns the paths that were removed."""
+    removed = []
+    for path in project_files(p, out):
+        try:
+            shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
+            removed.append(path)
+        except OSError:
+            pass
+    return removed
+
+
+def duplicate_project(p, out=None):
+    """Copy a project's scenes and settings under a new id, without the rendered files."""
+    out = out or OUT
+    d = copy.deepcopy(p)
+    d.id = uuid.uuid4().hex[:8]
+    d.title = f"{p.title or p.idea} (copy)"
+    d.video_path = ""
+    d.stage = "script" if p.scenes else "new"
+    d.save(os.path.join(out, d.id + ".json"))
+    return d
 
 
 def list_projects():
@@ -48,17 +98,48 @@ def main(page: ft.Page):
     def snack(msg):
         page.show_dialog(ft.SnackBar(ft.Text(msg)))
 
+    def open_target(path, folder=False, missing_key="no_video"):
+        try:
+            open_path(os.path.dirname(path) if folder else path, opener=getattr(page, "launch_url", None))
+        except FileNotFoundError:
+            snack(L(missing_key))
+        except Exception as ex:
+            snack(f"{L('open_failed')}: {ex}")
+
     # ---------- views
     def projects_view():
         ps = list_projects()
         if not ps:
             return ft.Column([ft.Text(L("no_projects"), size=18)], alignment=ft.MainAxisAlignment.CENTER, expand=True)
+        def ask_delete(p):
+            def yes(ev):
+                page.pop_dialog()
+                delete_project(p, OUT)
+                if st["current"] is not None and st["current"].id == p.id:
+                    st["current"] = None
+                render(); snack(L("deleted"))
+            page.show_dialog(ft.AlertDialog(
+                title=ft.Text(L("delete")), content=ft.Text(L("delete_confirm")),
+                actions=[ft.TextButton(L("cancel"), on_click=lambda ev: page.pop_dialog()),
+                         ft.FilledButton(L("delete"), on_click=yes)]))
+
         rows = []
         for p in ps:
             def open_p(e, p=p):
                 st["current"] = p; st["view"] = 2; render()
-            rows.append(ft.ListTile(title=ft.Text(p.title or p.idea), subtitle=ft.Text(f"{L('stage')}: {L('stage_' + p.stage)} · {p.lang} · {p.aspect}"),
-                                    leading=ft.Icon(ft.Icons.MOVIE), trailing=ft.Text(L("publish")), on_click=open_p))
+            def open_dir(e, p=p):
+                open_target(os.path.join(OUT, p.id + ".json"), folder=True, missing_key="open_failed")
+            def dup(e, p=p):
+                duplicate_project(p, OUT); render(); snack(L("duplicated"))
+            def rm(e, p=p):
+                ask_delete(p)
+            menu = ft.PopupMenuButton(icon=ft.Icons.MORE_VERT, tooltip=L("more"), items=[
+                ft.PopupMenuItem(content=ft.Text(L("open_folder")), icon=ft.Icons.FOLDER_OPEN, on_click=open_dir),
+                ft.PopupMenuItem(content=ft.Text(L("duplicate")), icon=ft.Icons.CONTENT_COPY, on_click=dup),
+                ft.PopupMenuItem(content=ft.Text(L("delete")), icon=ft.Icons.DELETE_OUTLINE, on_click=rm)])
+            rows.append(ft.ListTile(title=ft.Text(p.title or p.idea),
+                                    subtitle=ft.Text(f"{L('stage')}: {L('stage_' + p.stage)} · {p.lang} · {p.aspect}"),
+                                    leading=ft.Icon(ft.Icons.MOVIE), trailing=menu, on_click=open_p))
         return ft.ListView(rows, expand=True)
 
     def new_view():
@@ -114,28 +195,11 @@ def main(page: ft.Page):
             return ft.Text(L("no_projects"))
         head = ft.Text(p.title or p.idea, size=20, weight=ft.FontWeight.BOLD)
 
-        def open_path(path, folder=False):
-            """Open the rendered video, or its folder, with the OS default app."""
-            if not path or not os.path.exists(path):
-                snack(L("no_video")); return
-            target = os.path.dirname(path) if folder else path
-            try:
-                if os.name == "nt":
-                    os.startfile(target)                                  # Windows
-                elif sys.platform == "darwin":
-                    subprocess.Popen(["open", target])                    # macOS
-                elif os.environ.get("ANDROID_ROOT") or os.environ.get("ANDROID_DATA"):
-                    page.launch_url("file://" + target)                   # Android/iOS host app
-                else:
-                    subprocess.Popen(["xdg-open", target])                # Linux
-            except Exception as ex:
-                snack(f"{L('open_failed')}: {ex}")
-
         info_col = [ft.Text(L("video")),
                     ft.Row([ft.Text("\u200e" + (p.video_path or "-"), selectable=True, text_align=ft.TextAlign.LEFT),
-                            ft.TextButton(L("play"), icon=ft.Icons.PLAY_ARROW, on_click=lambda e: open_path(p.video_path)),
+                            ft.TextButton(L("play"), icon=ft.Icons.PLAY_ARROW, on_click=lambda e: open_target(p.video_path)),
                             ft.TextButton(L("open_folder"), icon=ft.Icons.FOLDER_OPEN,
-                                          on_click=lambda e: open_path(p.video_path, folder=True))], spacing=8, wrap=True)]
+                                          on_click=lambda e: open_target(p.video_path, folder=True))], spacing=8, wrap=True)]
         if p.caption_text:
             info_col += [ft.Text(L("caption"), size=12, color=ft.Colors.OUTLINE),
                          ft.Text(p.caption_text, selectable=True, size=12)]
