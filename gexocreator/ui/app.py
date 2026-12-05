@@ -395,7 +395,8 @@ def main(page: ft.Page):
         top = []
         if p.backend == "stand-in":
             top.append(ft.Container(ft.Row([ft.Icon(ft.Icons.SCIENCE, size=18),
-                                            dir_text(L("stand_in_help"), is_rtl(st["lang"]), size=13)], spacing=8),
+                                            dir_text(L("stand_in_help"), is_rtl(st["lang"]), size=13, expand=True)],
+                                           spacing=8),
                                     padding=12, border_radius=10,
                                     bgcolor=ft.Colors.with_opacity(0.14, ft.Colors.RED_400)))
         if p.stage != "video":

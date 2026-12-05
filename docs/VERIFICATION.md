@@ -220,6 +220,14 @@ Real runs, not mocks. Each entry was checked by looking at the produced file or 
 - Frames re-shot: `docs/frames/fail_nokey_en.png`, `fail_quota_en.png`.
 - Tests: `test_the_demo_switch_keeps_the_state_the_message_talks_about`, `test_a_rate_limit_names_the_wait_and_an_exhausted_quota_does_not`.
 
+**Which backend made the video, and a stand-in render that says so**
+- The project now records the backend that produced it: `backend` is `gemini` for the real API and `stand-in` for the offline mock. It is written by `stage_script` and `stage_voice` (so the editor's re-render keeps it right), and a project from before this change reads as unknown rather than pretending.
+- The project screen carries a red banner: "Stand-in render: no Gemini key was used, so the script and the voice are placeholders, not real output. Turn Demo mode off and generate again for a real one." The projects list row says "Stand-in render" too.
+- The export pack records it in `spec.json` (`backend`, `stand_in`) and puts a line in its `warnings`: "rendered with the stand-in backend (no Gemini key): the script and the voice are placeholders".
+- A labelled 9:16 run, driven in a real browser: idea "three habits that improved my sleep", aspect 9:16, 3 scenes, demo on because this sandbox has no Gemini key. Result: 720x1280, 26.3 s mp4, project `backend: stand-in`, and the pack for TikTok says `stand_in: true` with the warning line. This run is a stand-in render, not Gemini output.
+- Frames: `docs/frames/standin_publish_en.png` (the banner on the project screen), `docs/frames/standin_frame_9x16.png` (a frame of the rendered 9:16 video).
+- Tests: `test_the_project_records_which_backend_made_it`, `test_the_export_pack_says_when_the_video_is_a_stand_in`, `test_a_real_render_pack_does_not_call_itself_a_stand_in`, `test_a_stand_in_render_is_labelled_on_the_project_screen`, `test_a_real_render_carries_no_stand_in_label`.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`

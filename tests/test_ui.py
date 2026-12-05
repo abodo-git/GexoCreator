@@ -1222,7 +1222,7 @@ def test_a_stand_in_render_is_labelled_on_the_project_screen(page, monkeypatch, 
     go(page, 0)
     assert has_text(page, "Stand-in render"), "the list row says it too"
     click(page, button(page, "Fake title"))
-    assert has_text(page, "stand-in backend"), texts(page)
+    assert has_text(page, "placeholders, not real output"), texts(page)
 
 
 def test_a_real_render_carries_no_stand_in_label(page, monkeypatch, tmp_path):
@@ -1234,4 +1234,4 @@ def test_a_real_render_carries_no_stand_in_label(page, monkeypatch, tmp_path):
     go(page, 0)
     assert not has_text(page, "Stand-in render")
     click(page, button(page, "Fake title"))
-    assert not has_text(page, "stand-in backend"), texts(page)
+    assert not has_text(page, "placeholders, not real output"), texts(page)
