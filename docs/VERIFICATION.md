@@ -423,7 +423,7 @@ New: project fields `hook_first` and `hook`; a "Hook first" switch on New projec
 Pipeline: `stage_script` checks the reply (`hook_problems`: missing hook, over 14 words, greeting, narration not starting with the hook), retries once naming the reason, and if the second reply is still bad repairs it from scene 1's first sentence instead of failing. The tone picker already existed, so it was not added.
 Tests: `tests/test_hook.py` (16) and one UI test that the switch and the two music dropdowns reach the Project. Breaks: retry removed -> fails; greeting check removed -> 4 fail; pipeline ignoring hook_first -> 4 fail; rules dropped from the prompt -> 2 fail. Unit suite 238 passed. Two existing UI tests picked "the first Switch" and broke when a second switch appeared; they now find the Demo switch by label.
 NOT proven: that Gemini follows the rules. Everything above uses the stand-in backend and scripted fake replies. The stand-in's hook is a template ("Why does habits matter more than you think?"), not a quality sample. A live run with a key is the only test of the real behaviour.
-Not checked: the browser view of the new switch (the New project screen was last screenshotted before it was added).
+Browser: the New project screen with the new switch passes the viewport, width and label-overflow checks (7 passed); the harness switch helpers now pick a switch by label.
 
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`

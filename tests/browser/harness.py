@@ -90,16 +90,19 @@ class AppPage:
                 return True
         raise AssertionError(f"no button labelled {label!r}; the screen says: {self.texts()[:400]}")
 
-    def click_switch(self):
+    def _switch(self, label: str):
         sw = self.page.locator('flt-semantics[role="switch"]')
         assert sw.count(), f"no switch on this screen: {self.texts()[:300]}"
-        sw.first.click(force=True)
+        named = self.page.locator(f'flt-semantics[role="switch"][aria-label*="{label}"]')
+        assert named.count(), f"no switch labelled {label!r}; switches: {[sw.nth(i).get_attribute('aria-label') or sw.nth(i).inner_text() for i in range(sw.count())]}"
+        return named.first
+
+    def click_switch(self, label: str = "Demo"):
+        self._switch(label).click(force=True)
         self.page.wait_for_timeout(600)
 
-    def switch_state(self) -> str:
-        sw = self.page.locator('flt-semantics[role="switch"]')
-        assert sw.count(), "no switch on this screen"
-        return sw.first.get_attribute("aria-checked") or ""
+    def switch_state(self, label: str = "Demo") -> str:
+        return self._switch(label).get_attribute("aria-checked") or ""
 
     def tap(self, x: int, y: int):
         self.page.mouse.click(x, y)
