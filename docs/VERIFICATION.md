@@ -154,6 +154,14 @@ Real runs, not mocks. Each entry was checked by looking at the produced file or 
 - Frames: `docs/frames/projects_poster_en.png`, `projects_poster_ar.png` (thumbnails in both directions), `publish_when_label_ar.png` (label with the field filled).
 - Tests: `test_projects_list_shows_a_poster_frame`, `test_publish_when_field_carries_the_format_as_a_hint`.
 
+**No silent caption cut**
+- Every platform has a caption limit, and the app used to shorten the text with an ellipsis without telling anyone. `export.caption_fit()` now returns the text a platform will accept plus what it cost: characters lost, or the hashtags it had to drop.
+- The publish screen shows that on the row before the user posts, in orange under the status line, in both languages: "caption is longer than 300 characters, 54 will be cut" / "نص المنشور أطول من 300 حرفًا وسيُحذف منه 56", and the singular form "1 hashtag dropped to fit 250 characters".
+- The cut lands on a word boundary when one is within 24 characters of the limit, so a caption never ends mid-word; a single long word still falls back to a hard cut.
+- The export pack's `caption.txt` holds the fitted text and `spec.json` now records `caption: {characters, limit, truncated}`, so the pack says the same thing the screen did.
+- Frames: `docs/frames/caption_cut_bluesky_en.png`, `caption_cut_snapchat_en.png`, `caption_cut_bluesky_ar.png`, `caption_cut_snapchat_ar.png` (real browser, phone width, RTL and LTR).
+- Tests: `test_caption_fit_reports_what_it_cuts`, `..._keeps_the_caption_and_drops_hashtags_when_it_can`, `..._does_not_cut_a_word_in_half`, `..._measures_arabic_the_same_way`, `test_spec_checks_name_the_caption_cut_only_where_it_happens`, `test_export_pack_spec_records_the_fitted_caption`, `test_publish_row_warns_before_a_platform_cuts_the_caption`, `test_publish_row_stays_quiet_when_the_caption_fits`, `test_the_caption_cut_warning_speaks_arabic`, `test_a_single_dropped_hashtag_reads_as_one`.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`

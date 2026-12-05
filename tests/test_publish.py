@@ -1,4 +1,4 @@
-import datetime, os
+import datetime, json, os
 from gexocreator.core.project import Project
 from gexocreator.publish import export, http, manager, direct
 
@@ -109,3 +109,42 @@ def test_every_direct_publisher_reports_a_rejected_login(tmp_path, monkeypatch):
         assert r["status"] == "exported", pid
         assert "401" in r["error"], (pid, r["error"])
         assert os.path.exists(os.path.join(r["detail"], "video.mp4")), pid
+
+
+def test_caption_fit_reports_what_it_cuts():
+    cf = export.caption_fit("x", "c" * 300, ["#a"])
+    assert cf["truncated"] and cf["cut"] == "text"
+    assert len(cf["text"]) <= 280 and cf["text"].endswith("\u2026")
+    assert cf["lost"] == len("c" * 300 + "\n\n#a") - len(cf["text"])
+
+
+def test_caption_fit_keeps_the_caption_and_drops_hashtags_when_it_can():
+    cap = "a" * 270
+    cf = export.caption_fit("x", cap, ["#one", "#two", "#three"])
+    assert cf["cut"] == "tags" and cf["text"].startswith(cap)
+    assert cf["dropped_tags"] == ["#two", "#three"]
+    assert len(cf["text"]) <= 280
+
+
+def test_caption_fit_does_not_cut_a_word_in_half():
+    cf = export.caption_fit("x", ("word " * 100).strip(), [])
+    assert cf["text"].endswith("word\u2026"), cf["text"][-20:]
+
+
+def test_caption_fit_measures_arabic_the_same_way():
+    cf = export.caption_fit("x", "نص عربي طويل " * 40, [])
+    assert len(cf["text"]) <= 280 and cf["text"].endswith("\u2026")
+
+
+def test_spec_checks_name_the_caption_cut_only_where_it_happens(tmp_path):
+    p = proj(tmp_path)                       # 300-character caption
+    assert "caption" in [c["kind"] for c in export.spec_checks(p, "x", 30)]
+    assert not [c for c in export.spec_checks(p, "telegram", 30) if c["kind"] in ("caption", "tags")]
+
+
+def test_export_pack_spec_records_the_fitted_caption(tmp_path):
+    p = proj(tmp_path)
+    d = export.export_pack(p, "x", str(tmp_path / "o"), seconds=30)
+    spec = json.load(open(os.path.join(d, "spec.json"), encoding="utf-8"))
+    assert spec["caption"]["truncated"] is True and spec["caption"]["limit"] == 280
+    assert len(open(os.path.join(d, "caption.txt"), encoding="utf-8").read()) <= 280

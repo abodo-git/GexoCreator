@@ -4,20 +4,39 @@ import datetime, json, os, shutil, subprocess
 from .platforms import PLATFORMS
 
 
-def fit_caption(p, caption, hashtags):
-    plat = PLATFORMS[p]
-    tags = " ".join(hashtags)
-    text = f"{caption}\n\n{tags}".strip()
-    if len(text) <= plat.max_caption:
-        return text
-    room = plat.max_caption - 1
+def caption_fit(platform_id, caption, hashtags):
+    """The caption a platform will actually accept, and what had to go to get there.
+
+    The user's text is never silently shortened: the caller gets the exact text
+    plus how many characters it lost, so the screen can say it before posting."""
+    plat = PLATFORMS[platform_id]
+    caption = (caption or "").strip()
+    tags = [t for t in (hashtags or []) if t]
+    full = (caption + "\n\n" + " ".join(tags)).strip() if tags else caption
+    limit = plat.max_caption
+    if len(full) <= limit:
+        return {"text": full, "limit": limit, "truncated": False, "cut": None, "lost": 0, "dropped_tags": []}
+    room = limit - 1                       # one character is kept for the ellipsis
     if len(caption) <= room:
-        # drop hashtags from the end until it fits
-        hs = list(hashtags)
-        while hs and len(f"{caption}\n\n{' '.join(hs)}") > plat.max_caption:
+        # the caption itself fits: drop hashtags from the end until the post fits
+        hs = list(tags)
+        while hs and len((caption + "\n\n" + " ".join(hs)).strip()) > limit:
             hs.pop()
-        return f"{caption}\n\n{' '.join(hs)}".strip()
-    return caption[:room - 1].rstrip() + "…"
+        text = (caption + "\n\n" + " ".join(hs)).strip()
+        return {"text": text, "limit": limit, "truncated": True, "cut": "tags",
+                "lost": len(full) - len(text), "dropped_tags": tags[len(hs):]}
+    cut = caption[:room]
+    sp = cut.rfind(" ")
+    if sp >= room - 24 and sp > 0:          # land on a word boundary when one is near the limit
+        cut = cut[:sp]
+    cut = cut.rstrip(" ,;:،؛-")
+    text = cut + "\u2026"
+    return {"text": text, "limit": limit, "truncated": True, "cut": "text",
+            "lost": len(full) - len(text), "dropped_tags": tags}
+
+
+def fit_caption(p, caption, hashtags):
+    return caption_fit(p, caption, hashtags)["text"]
 
 
 def spec_checks(project, platform_id, seconds):
@@ -28,6 +47,11 @@ def spec_checks(project, platform_id, seconds):
         out.append({"kind": "aspect", "aspect": project.aspect, "ok": ", ".join(plat.aspects)})
     if seconds and seconds > plat.max_seconds:
         out.append({"kind": "length", "seconds": int(round(seconds)), "max": plat.max_seconds})
+    cf = caption_fit(platform_id, project.caption_text or project.title, project.hashtags)
+    if cf["cut"] == "tags":
+        out.append({"kind": "tags", "limit": plat.max_caption, "dropped": len(cf["dropped_tags"])})
+    elif cf["cut"] == "text":
+        out.append({"kind": "caption", "limit": plat.max_caption, "lost": cf["lost"]})
     return out
 
 
@@ -37,8 +61,13 @@ def spec_warnings(project, platform_id, seconds):
     for c in spec_checks(project, platform_id, seconds):
         if c["kind"] == "aspect":
             w.append(f"aspect {c['aspect']} not ideal for {plat.name}; use {c['ok']}")
-        else:
+        elif c["kind"] == "length":
             w.append(f"video is {c['seconds']}s, {plat.name} max is {c['max']}s")
+        elif c["kind"] == "tags":
+            n = c["dropped"]
+            w.append(f"{n} hashtag{'s' if n != 1 else ''} dropped to fit {plat.name} {c['limit']} characters")
+        else:
+            w.append(f"caption cut to {plat.name} limit of {c['limit']} characters, {c['lost']} lost")
     return w
 
 
@@ -48,11 +77,13 @@ def export_pack(project, platform_id, out_dir, seconds=0.0):
     os.makedirs(d, exist_ok=True)
     if project.video_path and os.path.exists(project.video_path):
         shutil.copy2(project.video_path, os.path.join(d, "video.mp4"))
+    cf = caption_fit(platform_id, project.caption_text or project.title, project.hashtags)
     with open(os.path.join(d, "caption.txt"), "w", encoding="utf-8") as f:
-        f.write(fit_caption(platform_id, project.caption_text or project.title, project.hashtags))
+        f.write(cf["text"])
     plat = PLATFORMS[platform_id]
     with open(os.path.join(d, "spec.json"), "w", encoding="utf-8") as f:
         json.dump({"platform": plat.name, "title": project.title, "aspect": project.aspect,
+                   "caption": {"characters": len(cf["text"]), "limit": cf["limit"], "truncated": cf["truncated"]},
                    "warnings": spec_warnings(project, platform_id, seconds), "note": plat.note}, f, ensure_ascii=False, indent=2)
     return d
 

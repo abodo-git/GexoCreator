@@ -9,7 +9,7 @@ from ..core.project import Project, Scene
 from ..core.pipeline import run_all
 from ..core.gemini import VOICES
 from ..publish.platforms import PLATFORMS
-from ..publish import manager, scheduler
+from ..publish import manager, scheduler, export as publish_export
 import datetime, time
 
 OUT = os.path.join(config.HOME, "projects")
@@ -370,6 +370,18 @@ def main(page: ft.Page):
         when = ft.TextField(label=L("when"), hint_text="\u200e" + L("when_hint"),
                             value="\u200e" + (datetime.datetime.now() + datetime.timedelta(hours=1)).strftime("%Y-%m-%d %H:%M"),
                             width=320, text_align=ft.TextAlign.LEFT)
+        def cut_note(pid):
+            """Say it on the row, before the user posts, when this platform will shorten the caption."""
+            cf = publish_export.caption_fit(pid, p.caption_text or p.title, p.hashtags)
+            if not cf["truncated"]:
+                return None
+            if cf["cut"] == "tags":
+                n = len(cf["dropped_tags"])
+                return ft.Text(L("warn_tag" if n == 1 else "warn_tags").format(dropped=n, limit=cf["limit"]),
+                               size=11, color=ft.Colors.ORANGE)
+            return ft.Text(L("warn_caption").format(limit=cf["limit"], lost=cf["lost"]),
+                           size=11, color=ft.Colors.ORANGE)
+
         rows = []
         for pid, plat in PLATFORMS.items():
             def sched(e, pid=pid):
@@ -388,8 +400,12 @@ def main(page: ft.Page):
                 except Exception as ex:
                     snack(f"{PLATFORMS[pid].name}: {friendly(ex, st['lang'])}"); return
                 line = f"{isolate(PLATFORMS[pid].name, is_rtl(st['lang']))}: {L(r['status'])}"
+                warn_key = {"aspect": "warn_aspect", "length": "warn_length",
+                            "caption": "warn_caption", "tags": "warn_tags"}
                 for c in (r.get("checks") or []):
-                    k = "warn_aspect" if c["kind"] == "aspect" else "warn_length"
+                    k = warn_key.get(c["kind"], "warn_length")
+                    if c["kind"] == "tags" and c["dropped"] == 1:
+                        k = "warn_tag"
                     line += " · " + L(k).format(platform=PLATFORMS[pid].name, **{x: c[x] for x in c if x != "kind"})
                 if r.get("error"):
                     # a direct post that fell back to an export: say why, in the app's own words
@@ -420,14 +436,16 @@ def main(page: ft.Page):
                 trail.insert(0, ft.TextButton(L("link"), on_click=link_dlg))
             status_line = ((L("linked") if linked else L("not_linked")) + " · "
                            + (L("direct") if plat.mode == "direct" else L("export")))
+            note = cut_note(pid)
+            sub = ft.Column([ft.Text(status_line)] + ([note] if note else []), spacing=1, tight=True)
             if wide_screen():
-                rows.append(ft.ListTile(title=ft.Text(plat.name), subtitle=ft.Text(status_line),
+                rows.append(ft.ListTile(title=ft.Text(plat.name), subtitle=sub,
                                         trailing=ft.Row(trail, tight=True), leading=ft.Icon(ft.Icons.SEND)))
             else:
                 # phone width: actions wrap under the name instead of squeezing it
                 rows.append(ft.Container(ft.Column([
                     ft.Row([ft.Icon(ft.Icons.SEND, size=18), ft.Text(plat.name, weight=ft.FontWeight.BOLD)], spacing=8),
-                    ft.Text(status_line, size=12, color=ft.Colors.OUTLINE),
+                    ft.Text(status_line, size=12, color=ft.Colors.OUTLINE)] + ([note] if note else []) + [
                     ft.Row(trail, wrap=True, spacing=4)], spacing=4, tight=True),
                     padding=ft.Padding(4, 8, 4, 8)))
         def to_edit(e):

@@ -891,3 +891,30 @@ def test_projects_list_shows_a_poster_frame(tmp_path, monkeypatch):
     assert src.startswith("data:image/jpeg;base64,") and len(src) > 200
     assert (tmp_path / "poster1.poster.jpg").exists()
     assert app.poster_src(Project(id="none", video_path="")) == ""
+
+
+# ---------- no silent caption cut: the publish row says it before the user posts
+def test_publish_row_warns_before_a_platform_cuts_the_caption(page, monkeypatch):
+    make_project(page, monkeypatch, caption="x" * 400)
+    go(page, 2)
+    assert has_text(page, "caption is longer than 280 characters"), texts(page)
+
+
+def test_publish_row_stays_quiet_when_the_caption_fits(page, monkeypatch):
+    make_project(page, monkeypatch, caption="short caption")
+    go(page, 2)
+    assert not any("longer than" in s for s in texts(page))
+
+
+def test_the_caption_cut_warning_speaks_arabic(monkeypatch, tmp_path):
+    pg = build(monkeypatch, tmp_path, width=390)
+    make_project(pg, monkeypatch, caption="x" * 400)
+    switch_to_arabic(pg)
+    go(pg, 2)
+    assert has_text(pg, "نص المنشور أطول من 280"), texts(pg)
+
+
+def test_a_single_dropped_hashtag_reads_as_one(page, monkeypatch):
+    make_project(page, monkeypatch, caption="x" * 246)
+    go(page, 2)
+    assert has_text(page, "1 hashtag dropped to fit 250 characters"), texts(page)
