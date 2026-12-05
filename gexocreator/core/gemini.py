@@ -70,8 +70,23 @@ def write_wav(path: str, pcm: bytes, rate: int = SAMPLE_RATE) -> float:
 
 SCRIPT_PROMPT = """You write short explainer video scripts. Topic: {idea}
 Language of all text: {lang_name}. Tone: {tone}. Return ONLY JSON:
-{{"title": str, "caption": str (social post caption, 1-2 sentences), "hashtags": [str, ...5],
- "scenes": [{{"title": str (max 6 words), "narration": str (1-3 sentences, spoken), "bullets": [str, ...0-3 short]}}, ...{n} scenes]}}"""
+{{"title": str, "caption": str (social post caption, 1-2 sentences), "hashtags": [str, ...5],{hook_field}
+ "scenes": [{{"title": str (max 6 words), "narration": str (1-3 sentences, spoken), "bullets": [str, ...0-3 short]}}, ...{n} scenes]}}{hook_rules}{note}"""
+
+HOOK_FIELD = '\n "hook": str (the opening line, see the hook rules),'
+HOOK_RULES = """
+
+Hook rules. The first scene's narration must START with the hook, one sentence of at most 12 words that makes
+a viewer stop scrolling: a surprising fact, a pointed question or a bold claim about the topic. No greeting,
+no "in this video", no "today we", no introducing yourself or the topic. The hook is also the "hook" field,
+word for word, and the first scene's title is its shortest form (max 6 words). The rest of the first scene
+delivers on the hook at once. The last scene ends with one short call to action."""
+
+
+def build_script_prompt(idea, lang, tone, n_scenes=5, hook=False, note=""):
+    return SCRIPT_PROMPT.format(idea=idea, lang_name="Arabic" if lang == "ar" else "English", tone=tone, n=n_scenes,
+                                hook_field=HOOK_FIELD if hook else "", hook_rules=HOOK_RULES if hook else "",
+                                note=("\n\n" + note) if note else "")
 
 
 TEXT_FALLBACKS = ["gemini-3.5-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-flash-latest"]
@@ -115,8 +130,8 @@ class GeminiBackend:
         self.text_models = ([text_model] if text_model else []) + [m for m in TEXT_FALLBACKS if m != text_model]
         self.tts_models = ([tts_model] if tts_model else []) + [m for m in TTS_FALLBACKS if m != tts_model]
 
-    def script(self, idea: str, lang: str, tone: str, n_scenes: int = 5) -> dict:
-        prompt = SCRIPT_PROMPT.format(idea=idea, lang_name="Arabic" if lang == "ar" else "English", tone=tone, n=n_scenes)
+    def script(self, idea: str, lang: str, tone: str, n_scenes: int = 5, hook: bool = False, note: str = "") -> dict:
+        prompt = build_script_prompt(idea, lang, tone, n_scenes, hook, note)
         r = _first_ok(self.text_models, lambda m: _post(m, self.key, {
             "contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {"responseMimeType": "application/json"}}))
@@ -142,7 +157,18 @@ class GeminiBackend:
 class MockBackend:
     """Offline backend: deterministic script, tone-based speech stand-in with realistic duration."""
 
-    def script(self, idea: str, lang: str, tone: str, n_scenes: int = 5) -> dict:
+    def script(self, idea: str, lang: str, tone: str, n_scenes: int = 5, hook: bool = False, note: str = "") -> dict:
+        d = self._script(idea, lang, n_scenes)
+        if hook:
+            h = (f"هل تعرف لماذا يهم {idea} أكثر مما تتخيل؟" if lang == "ar"
+                 else f"Why does {idea} matter more than you think?")
+            d["hook"] = h
+            sc = d["scenes"][0]
+            sc["narration"] = h + " " + sc["narration"]
+            sc["title"] = idea if len(idea.split()) <= 6 else " ".join(idea.split()[:6])
+        return d
+
+    def _script(self, idea: str, lang: str, n_scenes: int) -> dict:
         if lang == "ar":
             heads = ["مقدمة", "الفكرة الأساسية", "كيف يعمل", "نصائح عملية", "الخلاصة"]
             return {"title": idea, "caption": f"{idea}: كل ما تحتاج معرفته في دقيقة.",

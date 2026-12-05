@@ -223,7 +223,7 @@ def test_generate_without_key_and_without_demo_asks_for_key(page, monkeypatch):
     fake_pipeline(monkeypatch)
     go(page, 1)
     field(page, "Your idea").value = "x"
-    demo = next(c for c in walk(page.controls) if isinstance(c, ft.Switch))
+    demo = next(c for c in walk(page.controls) if isinstance(c, ft.Switch) and "Demo" in str(c.label))
     demo.value = False
     click(page, button(page, "Generate video"))
     assert has_text(page, "No Gemini API key yet"), texts(page)
@@ -1128,7 +1128,7 @@ def test_english_narration_keeps_its_full_stop_in_the_arabic_editor(monkeypatch,
 
 # ---------- failure modes: a plain message, a retry that resumes, a run that survives a restart
 def _switch(page):
-    return next(c for c in walk(page.controls) if isinstance(c, ft.Switch))
+    return next(c for c in walk(page.controls) if isinstance(c, ft.Switch) and "Demo" in str(c.label))
 
 
 def test_a_missing_key_says_so_instead_of_starting_a_fake_run(page, monkeypatch):
@@ -1247,3 +1247,21 @@ def test_test_key_lists_the_models_that_key_can_use(page, monkeypatch):
     assert has_text(page, "Text models this key can use: gemini-3.5-flash"), texts(page)
     assert has_text(page, "Voice models this key can use: gemini-3.8-flash-tts"), texts(page)
     assert not has_text(page, "embedding-001"), "a model the app cannot use must not be offered"
+
+
+def test_new_project_hands_hook_and_music_choices_to_the_pipeline(page, monkeypatch):
+    seen = {}
+    def run_all(p, workdir, demo=False, progress=None, n_scenes=5):
+        seen.update(hook=p.hook_first, music=p.music, vol=p.music_volume)
+        raise RuntimeError("stop here")
+    monkeypatch.setattr(app, "run_all", run_all)
+    go(page, 1)
+    field(page, "Your idea").value = "x"
+    hook = next(c for c in walk(page.controls) if isinstance(c, ft.Switch) and "Hook" in str(c.label))
+    assert hook.value is True, "hook-first should start on"
+    music = next(c for c in walk(page.controls) if isinstance(c, ft.Dropdown) and c.label == "Music")
+    vol = next(c for c in walk(page.controls) if isinstance(c, ft.Dropdown) and c.label == "Music volume")
+    hook.value, music.value, vol.value = False, "upbeat", "1.6"
+    click(page, button(page, "Generate video"))
+    import time; time.sleep(1.0)
+    assert seen == {"hook": False, "music": "upbeat", "vol": 1.6}, seen

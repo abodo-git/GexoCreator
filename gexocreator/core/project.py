@@ -32,6 +32,8 @@ class Project:
     caption_text: str = ""         # social caption
     hashtags: List[str] = field(default_factory=list)
     logo_path: str = ""            # optional watermark, top corner
+    hook_first: bool = False       # open with a one-line hook
+    hook: str = ""                 # the hook line, when there is one
     music: str = "calm"            # calm | upbeat | off
     music_volume: float = 1.0      # multiplies the music level: 0.6 low, 1.0 normal, 1.6 loud
     stage: str = "new"             # new | script | voice | video | done

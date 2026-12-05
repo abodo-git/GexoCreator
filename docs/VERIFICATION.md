@@ -417,6 +417,14 @@ Tests: `tests/test_music.py`, 10 cases: voice-to-bed 12-18 dB, gap level, duckin
 Breaks: bed level back to the old -31.5 -> fails (22.8 dB); duck 1.0 -> fails (8.3 dB); pulse disabled -> fails; swell back to full depth -> fails (49.6 dB variation). Crossfade removed (overlap 0.001) was NOT caught: a hard cut produced no larger sample jump than the pad's own slope. The dip test did catch the old fade-in/out shape before the fix (13 dB variation).
 Not judged by ear: nothing here says it sounds good, only that levels, ducking and spectrum are right. Dropdown selection was not driven in the browser (Flutter dropdowns); the setting reaching the mp4 is covered by the render test.
 
+## 2026-12-05 Hook-first script option (plumbing only)
+
+New: project fields `hook_first` and `hook`; a "Hook first" switch on New project (default on); `build_script_prompt` adds the hook rules and a `hook` JSON field only when asked (the normal prompt is unchanged, line for line). Rules: scene 1 narration starts with the hook, at most 12 words, no greeting or "in this video", scene 1 title is its short form, last scene ends with a call to action.
+Pipeline: `stage_script` checks the reply (`hook_problems`: missing hook, over 14 words, greeting, narration not starting with the hook), retries once naming the reason, and if the second reply is still bad repairs it from scene 1's first sentence instead of failing. The tone picker already existed, so it was not added.
+Tests: `tests/test_hook.py` (16) and one UI test that the switch and the two music dropdowns reach the Project. Breaks: retry removed -> fails; greeting check removed -> 4 fail; pipeline ignoring hook_first -> 4 fail; rules dropped from the prompt -> 2 fail. Unit suite 238 passed. Two existing UI tests picked "the first Switch" and broke when a second switch appeared; they now find the Demo switch by label.
+NOT proven: that Gemini follows the rules. Everything above uses the stand-in backend and scripted fake replies. The stand-in's hook is a template ("Why does habits matter more than you think?"), not a quality sample. A live run with a key is the only test of the real behaviour.
+Not checked: the browser view of the new switch (the New project screen was last screenshotted before it was added).
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`

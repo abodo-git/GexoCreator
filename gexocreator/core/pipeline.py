@@ -30,9 +30,41 @@ def get_backend(demo: bool = False):
     return GeminiBackend(key, s.get("text_model", ""), s.get("tts_model", ""))
 
 
+GREETINGS = ("in this video", "welcome", "hello", "hi ", "hey ", "today we", "today, we", "let's talk", "i'm ", "i am ",
+             "في هذا الفيديو", "مرحبا", "أهلا", "اهلا", "السلام عليكم", "اليوم سوف", "اليوم سنتحدث")
+HOOK_MAX_WORDS = 14
+
+
+def hook_problems(hook: str, narration: str) -> list:
+    """Why a hook would not stop a scroll. Empty when it is fine."""
+    out = []
+    h = (hook or "").strip()
+    if not h:
+        return ["there is no hook"]
+    if len(h.split()) > HOOK_MAX_WORDS:
+        out.append(f"the hook is {len(h.split())} words, the limit is {HOOK_MAX_WORDS}")
+    if h.lower().startswith(GREETINGS):
+        out.append("the hook opens with a greeting or an announcement of the video")
+    if not (narration or "").strip().startswith(h):
+        out.append("the first scene's narration does not start with the hook")
+    return out
+
+
 def stage_script(p: Project, backend, n_scenes=5) -> Project:
     p.backend = backend_tag(backend)
-    d = backend.script(p.idea, p.lang, p.tone, n_scenes)
+    hook = bool(p.hook_first)
+    d = backend.script(p.idea, p.lang, p.tone, n_scenes, hook=hook) if hook else backend.script(p.idea, p.lang, p.tone, n_scenes)
+    if hook:
+        probs = hook_problems(d.get("hook", ""), (d.get("scenes") or [{}])[0].get("narration", ""))
+        if probs:
+            # one retry that says what was wrong; then take the best available opening instead of failing
+            d2 = backend.script(p.idea, p.lang, p.tone, n_scenes, hook=True,
+                                note="The previous attempt was rejected: " + "; ".join(probs) + ". Fix exactly that.")
+            if not hook_problems(d2.get("hook", ""), (d2.get("scenes") or [{}])[0].get("narration", "")):
+                d = d2
+            else:
+                d = _repair_hook(d)
+        p.hook = (d.get("hook") or "").strip()
     p.title = d.get("title") or p.idea
     p.caption_text = d.get("caption", "")
     p.hashtags = ["#" + h.strip().lstrip("#").replace(" ", "_") for h in d.get("hashtags", []) if h and h.strip()]
@@ -40,6 +72,18 @@ def stage_script(p: Project, backend, n_scenes=5) -> Project:
                       style=i % 5, transition=TRANSITIONS[i % len(TRANSITIONS)]) for i, s in enumerate(d["scenes"])]
     p.stage = "script"
     return p
+
+
+def _repair_hook(d: dict) -> dict:
+    """The model ignored the hook rules twice. Use the first sentence of scene 1 as the hook, so the
+    video still opens on one short line and the hook field matches the narration."""
+    import re
+    sc = d["scenes"][0]
+    first = re.split(r"(?<=[.!?؟])\s+", (sc.get("narration") or "").strip())[0]
+    words = first.split()
+    first = " ".join(words[:HOOK_MAX_WORDS])
+    d = dict(d); d["hook"] = first
+    return d
 
 
 def wav_duration(path: str) -> float:

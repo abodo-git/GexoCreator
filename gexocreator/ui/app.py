@@ -359,6 +359,8 @@ def main(page: ft.Page):
         # remembers its own state: a re-render used to snap it back on and contradict the message
         demo = ft.Switch(label=L("demo"), value=bool(st.get("demo", not config.get_secret("gemini_key"))),
                          on_change=lambda e: st.update(demo=bool(e.control.value)))
+        hook_sw = ft.Switch(label=L("hook_first"), value=bool(st.get("hook_first", True)),
+                            on_change=lambda e: st.update(hook_first=bool(e.control.value)))
         bar = ft.ProgressBar(value=0, visible=False)
         status = ft.Text("")
         notice = ft.Column([], spacing=8, visible=False)
@@ -375,7 +377,7 @@ def main(page: ft.Page):
             st["demo"] = demo.value
             st.pop("render_problem", None)
             p = Project(idea=idea.value.strip(), lang=lang.value, aspect=aspect.value, tone=tone.value, voice=voice.value,
-                        music=music.value, music_volume=float(music_vol.value),
+                        music=music.value, music_volume=float(music_vol.value), hook_first=bool(hook_sw.value),
                         logo_path=config.load_settings().get("logo_path", ""))
             run_project(p, bar, status, int(nscenes.value))
         btn.on_click = go
@@ -395,7 +397,7 @@ def main(page: ft.Page):
                              if prob.get("project") is not None else go(None))]
             notice.visible = True
         return ft.Column([idea, ft.Row([lang, aspect, voice], wrap=True), ft.Row([tone, nscenes], wrap=True),
-                          ft.Row([music, music_vol], wrap=True), demo, btn,
+                          ft.Row([music, music_vol], wrap=True), hook_sw, demo, btn,
                           bar, status, notice], spacing=16, scroll=ft.ScrollMode.AUTO, expand=True)
 
     def publish_view():
