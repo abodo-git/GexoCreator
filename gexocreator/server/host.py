@@ -1,26 +1,175 @@
 """Render host: small stdlib HTTP service so mobile/web clients can offload rendering.
 POST /jobs {idea,lang,aspect,scenes,demo} -> {id}; GET /jobs/<id> -> status; GET /jobs/<id>/video -> mp4.
-Set GEXO_HOST_TOKEN to require 'Authorization: Bearer <token>'."""
-import json, os, threading, uuid, tempfile
+Set GEXO_HOST_TOKEN to require 'Authorization: Bearer <token>'.
+
+The job registry lives on disk (jobs.json, written atomically) so a restart does not lose the queue,
+renders run on a bounded pool so N taps on a phone do not put N encodes on the CPU at once, and a job
+that was mid-render when the process died comes back as 'interrupted' instead of looking alive.
+"""
+import json, os, queue, subprocess, threading, time, uuid, tempfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from ..core.project import Project
 from ..core.pipeline import run_all
 
-JOBS = {}
+TERMINAL = ("done", "error", "interrupted")
 
 
-def _run(jid, body, root):
-    j = JOBS[jid]
+def default_workers():
+    """One render already spawns ffmpeg plus its own frame pool, so it counts for more than one core."""
     try:
+        n = int(os.environ.get("GEXO_HOST_WORKERS", "0"))
+    except ValueError:
+        n = 0
+    return n if n > 0 else max(1, (os.cpu_count() or 1) // 2)
+
+
+def _finished_video(path):
+    """True only for an mp4 that ffprobe can read a positive duration out of: a half-written file
+    left by a killed process must not be handed to a client as a finished render."""
+    if not path or not os.path.exists(path) or os.path.getsize(path) < 1024:
+        return False
+    if not _which("ffprobe"):
+        return True
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json", path],
+                             capture_output=True, text=True, timeout=30).stdout
+        return float(json.loads(out)["format"]["duration"]) > 0
+    except Exception:
+        return False
+
+
+def _which(name):
+    from shutil import which
+    return which(name)
+
+
+class JobStore:
+    """Registry of jobs, persisted next to the renders. Every write is temp-file + rename, so a kill
+    during a write leaves the previous registry intact instead of a truncated file that fails to parse."""
+
+    def __init__(self, root):
+        self.root = root
+        self.path = os.path.join(root, "jobs.json")
+        self.lock = threading.RLock()
+        self.jobs = {}
+        os.makedirs(root, exist_ok=True)
+        self._load()
+
+    def _load(self):
+        try:
+            with open(self.path) as f:
+                data = json.load(f)
+            self.jobs = data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            self.jobs = {}
+
+    def _save(self):
+        tmp = f"{self.path}.{os.getpid()}.tmp"
+        with open(tmp, "w") as f:
+            json.dump(self.jobs, f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, self.path)
+
+    def create(self, jid, body):
+        with self.lock:
+            self.jobs[jid] = {"id": jid, "status": "queued", "stage": "queued", "progress": 0.0,
+                              "created": time.time(), "body": body}
+            self._save()
+            return self.view(jid)
+
+    def update(self, jid, persist=True, **kw):
+        with self.lock:
+            j = self.jobs.get(jid)
+            if j is None:
+                return
+            j.update(kw)
+            if persist:
+                self._save()
+
+    def view(self, jid):
+        with self.lock:
+            j = self.jobs.get(jid)
+            if j is None:
+                return {}
+            out = {k: v for k, v in j.items() if k not in ("video", "project", "body")}
+            out["queued"] = j.get("status") == "queued"
+            return out
+
+    def recover(self):
+        """Called once at startup. A job that was mid-render cannot resume: mark it interrupted so the
+        client can offer to submit it again, and only mark done what actually finished on disk."""
+        with self.lock:
+            changed = False
+            for jid, j in self.jobs.items():
+                if j.get("status") in TERMINAL:
+                    continue
+                vid = j.get("video") or ""
+                if not _finished_video(vid):
+                    candidates = [os.path.join(self.root, jid, x) for x in
+                                  (os.listdir(os.path.join(self.root, jid)) if os.path.isdir(os.path.join(self.root, jid)) else [])
+                                  if x.endswith(".mp4")]
+                    vid = next((c for c in candidates if _finished_video(c)), "")
+                if vid:
+                    j.update(status="done", stage="video", progress=1.0, video=vid)
+                else:
+                    j.update(status="interrupted", stage="interrupted",
+                             error="host restarted while this job was rendering; submit it again")
+                changed = True
+            if changed:
+                self._save()
+
+
+class RenderPool:
+    """A fixed set of workers pulling from a real queue, so 'queued' means waiting for a worker."""
+
+    def __init__(self, store, root, workers=None):
+        self.store, self.root = store, root
+        self.workers = workers or default_workers()
+        self.q = queue.Queue()
+        self.threads = []
+        for i in range(self.workers):
+            t = threading.Thread(target=self._loop, name=f"render-{i}", daemon=True)
+            t.start()
+            self.threads.append(t)
+
+    def submit(self, jid):
+        self.q.put(jid)
+
+    def _loop(self):
+        while True:
+            jid = self.q.get()
+            try:
+                self._run(jid)
+            except Exception as e:  # never let a worker die on one bad job
+                self.store.update(jid, status="error", stage="error", error=str(e)[:300])
+            finally:
+                self.q.task_done()
+
+    def _run(self, jid):
+        body = (self.store.jobs.get(jid) or {}).get("body") or {}
+        self.store.update(jid, status="running", stage="script", progress=0.0)
+        state = {"stage": None, "p": -1.0}
+
+        def prog(stage, frac):
+            frac = round(float(frac), 3)
+            # keep the live view current on every tick, but only pay for a disk write on stage
+            # changes and 5% steps: a long render ticks about once a second
+            persist = stage != state["stage"] or frac - state["p"] >= 0.05 or frac >= 1.0
+            state["stage"], state["p"] = stage, frac
+            self.store.update(jid, persist=persist, stage=stage, progress=frac)
+
         p = Project(idea=body["idea"], lang=body.get("lang", "en"), aspect=body.get("aspect", "16:9"))
-        def prog(s, f): j.update(stage=s, progress=round(f, 3))
-        p = run_all(p, os.path.join(root, jid), bool(body.get("demo")), prog, int(body.get("scenes", 5)))
-        j.update(status="done", video=p.video_path, project=os.path.join(root, jid, f"{p.id}.json"))
-    except Exception as e:
-        j.update(status="error", error=str(e)[:300])
+        p = run_all(p, os.path.join(self.root, jid), bool(body.get("demo")), prog, int(body.get("scenes", 5)))
+        self.store.update(jid, status="done", stage="video", progress=1.0, video=p.video_path,
+                          project=os.path.join(self.root, jid, f"{p.id}.json"))
 
 
-def make_handler(root, token=None):
+def make_handler(root, token=None, pool=None):
+    store = (pool.store if pool else None) or JobStore(root)
+    if pool is None:
+        pool = RenderPool(store, root)
+
     class H(BaseHTTPRequestHandler):
         def _send(self, code, obj=None, raw=None, ctype="application/json"):
             data = raw if raw is not None else json.dumps(obj).encode()
@@ -41,23 +190,27 @@ def make_handler(root, token=None):
             except Exception:
                 return self._send(400, {"error": "idea required"})
             jid = uuid.uuid4().hex[:12]
-            JOBS[jid] = {"status": "running", "stage": "queued", "progress": 0}
-            threading.Thread(target=_run, args=(jid, body, root), daemon=True).start()
+            store.create(jid, body)
+            pool.submit(jid)
             self._send(202, {"id": jid})
 
         def do_GET(self):
             if not self._auth(): return
             parts = self.path.strip("/").split("/")
-            if parts[0] != "jobs" or len(parts) < 2 or parts[1] not in JOBS:
+            if parts[0] != "jobs" or len(parts) < 2:
                 return self._send(404, {"error": "not found"})
-            j = JOBS[parts[1]]
-            if len(parts) == 3 and parts[2] == "video":
-                if j.get("status") != "done": return self._send(409, {"error": "not ready"})
-                with open(j["video"], "rb") as f: return self._send(200, raw=f.read(), ctype="video/mp4")
-            if len(parts) == 3 and parts[2] == "project":
-                if j.get("status") != "done": return self._send(409, {"error": "not ready"})
-                with open(j["project"], "rb") as f: return self._send(200, raw=f.read())
-            self._send(200, {k: v for k, v in j.items() if k not in ("video", "project")})
+            j = store.view(parts[1])
+            if not j:
+                return self._send(404, {"error": "not found"})
+            if len(parts) == 3 and parts[2] in ("video", "project"):
+                if j.get("status") != "done":
+                    return self._send(409, {"error": "not ready", "status": j.get("status")})
+                path = store.jobs[parts[1]].get(parts[2])
+                if not path or not os.path.exists(path):
+                    return self._send(410, {"error": "file gone"})
+                with open(path, "rb") as f:
+                    return self._send(200, raw=f.read(), ctype="video/mp4" if parts[2] == "video" else "application/json")
+            self._send(200, j)
 
         def log_message(self, *a): pass
     return H
@@ -68,7 +221,10 @@ def serve(host="127.0.0.1", port=8765, root=None):
     tok = os.environ.get("GEXO_HOST_TOKEN")
     if host not in ("127.0.0.1", "localhost") and not tok:
         raise SystemExit("Refusing to listen on a public address without GEXO_HOST_TOKEN")
-    srv = ThreadingHTTPServer((host, port), make_handler(root, os.environ.get("GEXO_HOST_TOKEN")))
+    store = JobStore(root)
+    store.recover()
+    pool = RenderPool(store, root)
+    srv = ThreadingHTTPServer((host, port), make_handler(root, tok, pool))
     srv.serve_forever()
 
 

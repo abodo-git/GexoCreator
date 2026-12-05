@@ -18,7 +18,7 @@ def test_host_roundtrip(tmp_path, monkeypatch):
     jid = json.loads(req("/jobs", {"idea": "cats", "demo": True, "scenes": 2}).read())["id"]
     for _ in range(180):
         st = json.loads(req(f"/jobs/{jid}").read())
-        if st["status"] != "running": break
+        if st["status"] in ("done", "error", "interrupted"): break
         time.sleep(1)
     assert st["status"] == "done", st
     data = req(f"/jobs/{jid}/video").read()
@@ -50,3 +50,63 @@ def test_host_errors(tmp_path):
     assert code("/jobs/nope") == 404
     assert code("/other") == 404
     srv.shutdown()
+
+
+def test_registry_survives_a_restart(tmp_path):
+    from gexocreator.server.host import JobStore
+    a = JobStore(str(tmp_path))
+    a.create("j1", {"idea": "x"})
+    a.update("j1", stage="video", progress=0.4)
+    b = JobStore(str(tmp_path))          # a fresh process reading the same root
+    assert b.view("j1")["stage"] == "video" and b.view("j1")["status"] == "queued"
+
+
+def test_recover_marks_unfinished_jobs_interrupted(tmp_path):
+    from gexocreator.server.host import JobStore
+    a = JobStore(str(tmp_path))
+    a.create("j1", {"idea": "x"}); a.update("j1", status="running", stage="video")
+    a.create("j2", {"idea": "y"}); a.update("j2", status="done", stage="video", video="")
+    b = JobStore(str(tmp_path)); b.recover()
+    assert b.view("j1")["status"] == "interrupted" and "again" in b.view("j1")["error"]
+    assert b.view("j2")["status"] == "done"       # terminal jobs are left alone
+
+
+def test_recover_keeps_a_finished_video(tmp_path):
+    from gexocreator.server.host import JobStore
+    d = tmp_path / "j1"; d.mkdir()
+    mp4 = d / "out.mp4"
+    import subprocess
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=64x64:d=0.2",
+                    "-pix_fmt", "yuv420p", str(mp4)], check=True)
+    a = JobStore(str(tmp_path))
+    a.create("j1", {"idea": "x"}); a.update("j1", status="running", stage="video")
+    a.recover()
+    assert a.view("j1")["status"] == "done"
+
+
+def test_pool_runs_no_more_than_its_workers(tmp_path, monkeypatch):
+    from gexocreator.server import host as H
+    from gexocreator.core.project import Project
+    live, peak, done = [], [], []
+    lock = __import__("threading").Lock()
+
+    def fake_run_all(p, workdir, demo, prog, n):
+        with lock:
+            live.append(1); peak.append(len(live))
+        time.sleep(0.25)
+        with lock:
+            live.pop(); done.append(p.idea)
+        p.video_path = os.path.join(workdir, "v.mp4")
+        return p
+
+    monkeypatch.setattr(H, "run_all", fake_run_all)
+    store = H.JobStore(str(tmp_path))
+    pool = H.RenderPool(store, str(tmp_path), workers=2)
+    for i in range(5):
+        store.create(f"j{i}", {"idea": f"x{i}"})
+        pool.submit(f"j{i}")
+    for _ in range(100):
+        if len(done) == 5: break
+        time.sleep(0.1)
+    assert len(done) == 5 and max(peak) == 2
+    assert all(store.view(f"j{i}")["status"] == "done" for i in range(5))

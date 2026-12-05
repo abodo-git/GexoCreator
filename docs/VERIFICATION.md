@@ -120,6 +120,13 @@ Real runs, not mocks. Each entry was checked by looking at the produced file or 
 - The job kept running: progress moved queued -> script -> voice -> video to done, and the second connection downloaded a 1280x720, 29.8 s mp4 (4.4 MB). Nothing was lost and no stage restarted.
 - Script: the same shape as `/tmp/hoststress.py` (start the host with GEXO_HOST_TOKEN, POST, close, poll by id, download).
 
+**Host: persisted queue, bounded pool, honest recovery**
+- The job registry now lives in `jobs.json` in the host root, written as temp file + rename, so a kill during a write leaves the previous registry rather than a truncated one.
+- Renders run on a pool sized from the machine (`cpu_count // 2`, overridable with GEXO_HOST_WORKERS) and `queued` means waiting for a worker.
+- On startup a job that was mid-render is marked `interrupted` with a message the client can show, a job whose mp4 really finished is marked `done`, and finished jobs are left alone.
+- Stress run: four 16:9 jobs submitted at once with one worker -> 1 running, 3 queued. SIGKILL mid-render, restart on the same root -> all four read `interrupted`. A fresh job after the restart rendered in 25 s and downloaded as a valid mp4. Registry on disk held all five jobs.
+- Tests: `test_registry_survives_a_restart`, `test_recover_marks_unfinished_jobs_interrupted`, `test_recover_keeps_a_finished_video`, `test_pool_runs_no_more_than_its_workers`.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`
