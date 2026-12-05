@@ -46,7 +46,7 @@ def test_bars_hang_a_fixed_gap_under_the_last_bullet_in_the_pixels(aspect, lang,
 
 
 @pytest.mark.parametrize("aspect", list(ASPECTS))
-@pytest.mark.parametrize("n", [2, 3])
+@pytest.mark.parametrize("n", [1, 2, 3])
 def test_the_block_is_centred_in_the_band_above_the_caption_in_the_pixels(aspect, n):
     W, H = ASPECTS[aspect]
     a, L, accent = _frame(aspect, "en", n)

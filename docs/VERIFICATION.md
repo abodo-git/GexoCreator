@@ -349,6 +349,21 @@ Unproven: the colour-based ink finder assumes the default palette; other palette
 frames: two-bullet scenes, title/rule/bullets/bars as one block, caption pill below, Arabic right-anchored. The
 16:9 frame was not looked at by eye. Bars are the stand-in tone's floor-and-spike, as recorded above.
 
+## 2026-12-05 - palettes and bullet counts by eye; captions of very long words
+
+- `docs/frames/palettes_counts_9x16.png`: all 5 palettes x 1, 2 and 3 bullets at 9:16 with voice-shaped bars,
+  looked at by eye. The title rule, bullets and bars read as one block in every cell; accent colours
+  carry through to the dots, the rule and the bars. The geometry test now also runs with 1 bullet (28 cases pass).
+- Captions. New `tests/test_caption_bounds.py` decodes frames with a chunk of very long words (English
+  20-char words, long Arabic words) in all three aspects and measures the caption pill against the bars and the
+  frame width. It FAILED on first run: "9:16 en t=0.1: the caption starts at row 801 but the bars end at row 838; they overlap by 37px"
+  and "1:1 en t=0.1: the caption starts at row 430 but the bars end at row 646; they overlap by 216px". The pill grew
+  upward one line per long word. Fix in `_captions`: the font steps down to 62% of its size before the line limit
+  (3 portrait, 2 landscape) is exceeded, and if it still does not fit only the lines around the spoken word are shown.
+  Now 6 of 6 pass. `docs/frames/caption_long_words.png` shows 9:16 EN, 9:16 AR and 1:1 EN, looked at by eye.
+  Caveat: the words in the test are extreme (20+ letters), the limit is a guard, not a typical case.
+- Unit suite: 190 passed in 59s.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`

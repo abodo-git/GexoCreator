@@ -389,10 +389,29 @@ class SceneRenderer:
                 break
         else:
             chunk = timed[:1]
-        f = font(int(min(H * 0.052, W * 0.058)), "bold")
+        size0 = int(min(H * 0.052, W * 0.058))
+        f = font(size0, "bold")
         words = [w for w, _, _ in chunk]
         max_w = W * 0.84
         lines = self._wrap(words, f, max_w)
+        # the layout reserves room for this many lines above the caption's bottom edge; a chunk of
+        # very long words that wraps further would grow the pill up into the bars
+        max_lines = 3 if H > W else 2
+        while len(lines) > max_lines and f.size > int(size0 * 0.62):
+            f = font(f.size - 2, "bold")
+            lines = self._wrap(words, f, max_w)
+        if len(lines) > max_lines:
+            # still too tall: show the lines around the word being spoken, not the whole chunk
+            first, n_seen = 0, 0
+            for li, ln in enumerate(lines):
+                if n_seen + len(ln) > cur - base_i:
+                    first = li
+                    break
+                n_seen += len(ln)
+            first = min(first, len(lines) - max_lines)
+            skipped = sum(len(ln) for ln in lines[:first])
+            lines = lines[first:first + max_lines]
+            base_i += skipped
         lh = int(f.size * 1.35)
         box_h = lh * len(lines) + 24
         lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
