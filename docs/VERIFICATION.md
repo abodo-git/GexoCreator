@@ -187,6 +187,14 @@ Real runs, not mocks. Each entry was checked by looking at the produced file or 
 - Frames: `docs/frames/editor_en.png`, `editor_ar.png` (the editor in both directions), `editor_reordered_en.png` (after the move and the palette change), `editor_rebuilt_frames.png` (two frames of the rebuilt video).
 - Tests: `test_editor_reorders_scenes_and_saves_the_order`, `test_editor_saves_a_scene_palette_and_transition`, `test_editor_rebuild_reuses_the_voice_cache`, `test_the_editor_speaks_arabic`.
 
+**Editor polish: the clipped label, a ten-second undo, and field direction**
+- The first scene's label was cut by the top edge of the scroll area: a floating label draws above its field box, so the column's first row had nothing above it. The scrolling column now starts with an 18px spacer and 8px of top padding (a `Column` in this Flet build has no `padding`, so the spacer is the fix that actually moves the ink).
+- Delete, move up/down and add-scene each snapshot the scene list before changing it and show an inline "Scene deleted - Undo" / "تم حذف المشهد - تراجع" bar for ten seconds. Undo restores the scenes at their old index with palette, transition, bullets and cached audio intact; the voice cache is keyed by the narration text, so a restored scene is not re-voiced. One snapshot stack serves delete, reorder and add.
+- Field direction: each scene field is shown with its value wrapped in FSI..PDI (U+2068/U+2069) and stripped again when the form is collected, so the project file keeps plain text and the video path is untouched. An English narration inside the Arabic editor keeps its full stop at the end instead of rendering it at the front.
+- Proven in a real browser at phone width (430x900), not by reading code: two scenes [Beta, Alpha], delete Alpha -> one scene plus the undo bar, press Undo -> both scenes back in the original order with the same text. The run asserts the restored list equals the original.
+- Frames: `docs/frames/editor_undo_en.png` (the bar after the delete), `editor_undo_restored_en.png` (after Undo), and the refreshed `docs/frames/editor_en.png` / `editor_ar.png`, where "Scene 1" and "مشهد 1" are fully visible with the notch on the border.
+- Tests: `test_the_first_scene_label_is_not_clipped_by_the_scroll_edge`, `test_deleting_a_scene_can_be_undone`, `test_reordering_can_be_undone`, `test_english_narration_keeps_its_full_stop_in_the_arabic_editor`.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`

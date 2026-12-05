@@ -567,12 +567,20 @@ def main(page: ft.Page):
         def align(text):
             return ft.TextAlign.RIGHT if text_rtl(text, ui_rtl) else ft.TextAlign.LEFT
 
+        def shown(text):
+            """A field value wrapped in first-strong isolates: without them an English line inside
+            the Arabic UI renders its full stop at the front, and he reads his own narration here."""
+            return f"\u2068{text}\u2069" if text else text
+
+        def plain(text):
+            return (text or "").replace("\u2068", "").replace("\u2069", "")
+
         def collect():
             """Copy what is on screen into the project before any structural change."""
             for sc, (tt, nn, bb, im), (pal, tr) in zip(p.scenes, boxes, looks):
-                sc.title, sc.narration = tt.value, nn.value
-                sc.image_path = im.value.strip()
-                sc.bullets = [x.strip() for x in bb.value.splitlines() if x.strip()][:3]
+                sc.title, sc.narration = plain(tt.value), plain(nn.value)
+                sc.image_path = plain(im.value).strip()
+                sc.bullets = [plain(x).strip() for x in (bb.value or "").splitlines() if plain(x).strip()][:3]
                 if pal.value is not None:
                     sc.style = int(pal.value)
                 if tr.value:
@@ -581,11 +589,32 @@ def main(page: ft.Page):
         def persist():
             p.save(os.path.join(OUT, f"{p.id}.json"))
 
+        def push_undo(msg_key):
+            """One undo slot: the scenes exactly as they were, kept for ten seconds."""
+            st["undo"] = {"scenes": copy.deepcopy(p.scenes), "msg": msg_key}
+            timer = getattr(threading, "Timer", None)
+            if timer:
+                timer(10.0, clear_undo).start()
+
+        def clear_undo():
+            if st.get("undo"):
+                st["undo"] = None
+                render()
+
+        def undo(e):
+            u = st.get("undo")
+            if not u:
+                return
+            p.scenes = u["scenes"]           # palette, transition, bullets and the cached audio come back with it
+            st["undo"] = None
+            persist(); render(); snack(L("done"))
+
         def move_scene(i, delta):
             collect()
             j = i + delta
             if not (0 <= j < len(p.scenes)):
                 return
+            push_undo("scenes_reordered")
             p.scenes[i], p.scenes[j] = p.scenes[j], p.scenes[i]
             persist(); render(); snack(L("done"))
 
@@ -594,6 +623,7 @@ def main(page: ft.Page):
 
         def add_scene(e):
             collect()
+            push_undo("scene_added")
             p.scenes.append(Scene(title=f"{L('scene')} {len(p.scenes) + 1}", style=len(p.scenes) % 5))
             persist(); render(); snack(L("done"))
 
@@ -601,7 +631,8 @@ def main(page: ft.Page):
             if len(p.scenes) <= 1:
                 snack(L("last_scene")); return
             def yes(ev):
-                page.pop_dialog(); collect(); p.scenes.pop(i); persist(); render(); snack(L("done"))
+                page.pop_dialog(); collect(); push_undo("scene_deleted"); p.scenes.pop(i)
+                persist(); render(); snack(L("done"))
             page.show_dialog(ft.AlertDialog(
                 title=ft.Text(L("delete_scene")), content=ft.Text(L("delete_scene_confirm")),
                 actions=[ft.TextButton(L("cancel"), on_click=lambda ev: page.pop_dialog()),
@@ -609,10 +640,10 @@ def main(page: ft.Page):
 
         for i, sc in enumerate(p.scenes):
             # expand, not a fixed 720: a phone screen would push the move and delete buttons off it
-            tt = ft.TextField(label=f"{L('scene')} {i + 1}", value=sc.title, text_align=align(sc.title), expand=True)
-            nn = ft.TextField(label=L("narration"), value=sc.narration, multiline=True, min_lines=2, max_lines=4,
+            tt = ft.TextField(label=f"{L('scene')} {i + 1}", value=shown(sc.title), text_align=align(sc.title), expand=True)
+            nn = ft.TextField(label=L("narration"), value=shown(sc.narration), multiline=True, min_lines=2, max_lines=4,
                               text_align=align(sc.narration), width=720)
-            bb = ft.TextField(label=L("bullets"), value="\n".join(sc.bullets), multiline=True, min_lines=1, max_lines=3,
+            bb = ft.TextField(label=L("bullets"), value=shown("\n".join(sc.bullets)), multiline=True, min_lines=1, max_lines=3,
                               text_align=align(" ".join(sc.bullets)), width=720)
             im = ft.TextField(label=L("image"), value=sc.image_path, text_align=ft.TextAlign.LEFT, width=720)
             boxes.append((tt, nn, bb, im))
@@ -659,8 +690,16 @@ def main(page: ft.Page):
         for head, (tt, nn, bb, im), (pal, tr) in zip(heads, boxes, looks):
             cols += [head, ft.Row([pal, tr], spacing=8, wrap=True), nn, bb, im, ft.Divider()]
         save_btn = ft.TextButton(L("save"), icon=ft.Icons.SAVE, on_click=save_look)
-        return ft.Column(cols + [ft.Row([btn, save_btn, add_btn], spacing=8), bar, status],
-                         spacing=10, scroll=ft.ScrollMode.AUTO, expand=True)
+        u = st.get("undo")
+        undo_bar = ([ft.Container(ft.Row([ft.Text(L(u["msg"])), ft.TextButton(L("undo"), icon=ft.Icons.UNDO, on_click=undo)],
+                                         spacing=8, wrap=True),
+                                  bgcolor=ft.Colors.SECONDARY_CONTAINER, padding=10, border_radius=8)] if u else [])
+        # a spacer first: a floating label is drawn above its field's box, and at the top of a
+        # scroll view that half is clipped, so the first scene's label used to read as cut in half
+        return ft.Container(ft.Column([ft.Container(height=18)] + undo_bar + cols +
+                                      [ft.Row([btn, save_btn, add_btn], spacing=8), bar, status],
+                                      spacing=10, scroll=ft.ScrollMode.AUTO, expand=True),
+                            padding=ft.Padding(0, 8, 0, 0), expand=True)
 
     VIEWS = [projects_view, new_view, publish_view, settings_view, edit_view]
     ICONS = [ft.Icons.DASHBOARD, ft.Icons.ADD_CIRCLE, ft.Icons.SEND, ft.Icons.SETTINGS]

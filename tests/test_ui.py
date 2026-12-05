@@ -38,6 +38,15 @@ class FakePage:
         return self.dialogs.pop() if self.dialogs else None
 
 
+class NoTimer:
+    """The editor's undo bar clears itself after ten seconds; tests drive that by hand."""
+    def __init__(self, *a, **k):
+        pass
+
+    def start(self):
+        pass
+
+
 class SyncThread:
     """Runs the worker inline so a click completes before the test asserts."""
 
@@ -128,7 +137,7 @@ def build(monkeypatch, tmp_path, width=1100):
     monkeypatch.setattr(config, "HOME", str(tmp_path))
     monkeypatch.setattr(config, "_keyring", lambda: None)
     monkeypatch.setattr(app, "OUT", str(tmp_path / "projects"))
-    monkeypatch.setattr(app, "threading", SimpleNamespace(Thread=SyncThread))
+    monkeypatch.setattr(app, "threading", SimpleNamespace(Thread=SyncThread, Timer=NoTimer))
     p = FakePage()
     p.width = width
     app.main(p)
@@ -592,7 +601,7 @@ def test_editor_adds_a_scene_and_keeps_the_edits_on_screen(page, monkeypatch, tm
     assert len(saved.scenes) == 3
     assert saved.scenes[0].title == "Edited before add"
     assert saved.scenes[2].title == "Scene 3"
-    assert field(page, "Scene 3").value == "Scene 3"      # the new scene is on screen
+    assert field(page, "Scene 3").value.strip("\u2068\u2069") == "Scene 3"   # the new scene is on screen
 
 
 def test_editor_deletes_a_scene_only_after_confirming(page, monkeypatch, tmp_path):
@@ -1023,3 +1032,56 @@ def test_the_editor_speaks_arabic(monkeypatch, tmp_path):
     labels = [getattr(c, "label", None) for c in walk(pg.controls) if isinstance(c, ft.Dropdown)]
     assert "لوحة الألوان" in labels and "الانتقال" in labels, labels
     assert by_tooltip(pg, "تحريك لأعلى")
+
+
+# ---------- editor polish: no clipped label, undo instead of a dead end, bidi-safe narration
+def test_the_first_scene_label_is_not_clipped_by_the_scroll_edge(page, monkeypatch):
+    make_project(page, monkeypatch)
+    click(page, button(page, "Edit scenes"))
+    spacers = [c for c in walk(page.controls) if isinstance(c, ft.Container) and c.height == 18 and not c.content]
+    assert spacers, "the scrolling editor needs a top spacer or the first scene label is cut in half"
+
+
+def _scene_state(p):
+    return [(s.title, s.narration, tuple(s.bullets), s.style, s.transition) for s in p.scenes]
+
+
+def test_deleting_a_scene_can_be_undone(page, monkeypatch, tmp_path):
+    make_project(page, monkeypatch)
+    pid = next((tmp_path / "projects").glob("*.json")).stem
+    click(page, button(page, "Edit scenes"))
+    before = _scene_state(Project.load(str(tmp_path / "projects" / f"{pid}.json")))
+    click(page, by_tooltip(page, "Delete scene"))
+    click(page, button(SimpleNamespace(controls=[page.dialogs[-1]]), "Delete"))
+    assert len(Project.load(str(tmp_path / "projects" / f"{pid}.json")).scenes) == 1
+    assert has_text(page, "Scene deleted")
+    click(page, button(page, "Undo"))
+    after = _scene_state(Project.load(str(tmp_path / "projects" / f"{pid}.json")))
+    assert after == before, "undo restores the scene with its palette, transition, bullets and audio"
+    assert not has_text(page, "Scene deleted"), "the undo bar goes away once it is used"
+
+
+def test_reordering_can_be_undone(page, monkeypatch, tmp_path):
+    make_project(page, monkeypatch)
+    pid = next((tmp_path / "projects").glob("*.json")).stem
+    click(page, button(page, "Edit scenes"))
+    before = [s.title for s in Project.load(str(tmp_path / "projects" / f"{pid}.json")).scenes]
+    ups = [c for c in walk(page.controls) if getattr(c, "tooltip", None) == "Move up"]
+    click(page, ups[1])
+    assert [s.title for s in Project.load(str(tmp_path / "projects" / f"{pid}.json")).scenes] != before
+    assert has_text(page, "Scenes reordered")
+    click(page, button(page, "Undo"))
+    assert [s.title for s in Project.load(str(tmp_path / "projects" / f"{pid}.json")).scenes] == before
+
+
+def test_english_narration_keeps_its_full_stop_in_the_arabic_editor(monkeypatch, tmp_path):
+    pg = build(monkeypatch, tmp_path, width=390)
+    make_project(pg, monkeypatch)
+    switch_to_arabic(pg)
+    go(pg, 2)
+    click(pg, button(pg, "تعديل المشاهد"))
+    nn = field(pg, "التعليق الصوتي")
+    assert nn.value.startswith("\u2068") and nn.value.endswith("\u2069"), "the value needs first-strong isolates"
+    click(pg, button(pg, "حفظ"))
+    saved = next((tmp_path / "projects").glob("*.json")).read_text()
+    assert "\u2068" not in saved and "\u2069" not in saved, "the isolates must never reach the project file"
