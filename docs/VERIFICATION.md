@@ -171,6 +171,14 @@ Real runs, not mocks. Each entry was checked by looking at the produced file or 
 - Frames: `docs/frames/variant_row_en.png`, `variant_row_ar.png` (the button on the rows that need it, in both directions), `variant_done_en.png`, `variant_done_ar.png` (after the render: the extra render listed under the video, the button and its warning gone).
 - Tests: `test_render_variant_writes_its_own_file_and_leaves_the_project_alone`, `test_pack_carries_the_variant_rendered_for_the_platform`, `test_the_aspect_warning_clears_once_the_variant_exists`, `test_a_direct_post_uploads_the_variant_when_the_platform_cannot_take_the_native_one`, `test_the_row_offers_a_render_only_where_the_aspect_does_not_fit`, `test_rendering_a_variant_keeps_one_project_and_clears_the_warning`, `test_the_variant_button_speaks_arabic`.
 
+**One layout rule for every bullet count**
+- The bar band used to be anchored near the caption whatever the text did, so a scene with two bullets left a hole between the last bullet and the bars: 387px, 30% of a 9:16 frame, and 131px (18%) in 16:9.
+- Now the title, rule, bullets and bars are one block. The bars hang a fixed 5% of frame height under the last bullet's ink (measured from the ink, not from its trailing line spacing), and the block is centred in the band above the caption. One rule for two bullets, three bullets, no bullets, and a two-line title.
+- The bar box is sized to the narration it carries (the median peak of the scene's own audio, sampled at 24 points) and a bar is capped at the box, so a box built for the loudest moment cannot leave air above the bars in every quieter frame.
+- When a block still does not fit (long two-line title plus three bullets in 16:9), the order of surrender is: bar height down to 5% of the frame, then the two gaps down to 3%, then the bullet font. The words keep their size longest.
+- Evidence: `docs/frames/layout_sheet_9x16.png` and `layout_sheet_16x9.png` are real rendered frames of a 2-bullet scene, a 3-bullet scene and a long two-line title, side by side, at 720x1280 and 1280x720. Also `layout_2bullets_9x16.png` and `layout_longtitle_16x9.png` full size.
+- Tests: `test_bars_hang_a_fixed_gap_under_the_last_bullet_in_every_aspect`, `test_the_scene_block_is_centred_in_the_band_above_the_caption`, `test_a_two_line_title_keeps_the_block_inside_the_band`, `test_a_two_bullet_scene_has_no_hole_in_the_middle`, `test_the_bar_box_shrinks_to_the_narration_it_carries`.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`

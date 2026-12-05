@@ -174,50 +174,74 @@ class SceneRenderer:
         W, H = self.W, self.H
         max_w = W - 2 * int(W * 0.08)
         tf, tl = self._lines(scene.title, int(min(H * 0.085, W * 0.1)), "bold", max_w, 2)
-        ty = int(H * 0.10)
         # the accent rule sits below the title's ink, not below its em box: Arabic descenders
         # (ي ج ن) hang far enough to be crossed by a rule placed on the box edge
         probe = ImageDraw.Draw(Image.new("RGB", (4, 4)))
         ink = max(probe.textbbox((0, 0), ls, font=tf)[3] for ls, _ in tl)
         title_h = (len(tl) - 1) * tf.size * 1.25 + ink
-        t_end = ty + title_h + 10
         cap_lh = int(min(H * 0.052, W * 0.058)) * 1.35
         cap_top = H * 0.86 - (3 if H > W else 2) * cap_lh - 24
-        # shrink the bullets until the audio bars still fit between them and the caption
-        # (a square frame has room for neither the portrait nor the landscape sizes)
+        top = H * 0.10
+        bot = cap_top - H * 0.04
+        gap = H * 0.05                       # the same gap under the rule and under the last bullet
+        title_total = title_h + tf.size * 0.18 + 6      # title ink, its shadow gap, the accent rule
+        mh_max = H * (0.20 if W > H else 0.16)
+        # how tall this scene's bars really get: the box is sized to the narration, so a quiet
+        # line does not leave air between the last bullet and the bars that the eye reads as a hole
+        v_max = 1.0
+        if scene.audio_path and os.path.exists(scene.audio_path):
+            try:
+                samples = read_wav(scene.audio_path)
+                dur = scene.duration or (len(samples) / sfx.SR)
+                peaks = sorted(spectrum_bars(samples, dur * k / 24.0).max() for k in range(1, 24))
+                # the box is sized to a typical frame, not the loudest one: a box built for the peak
+                # leaves air above the bars in every other frame, which the eye reads as a hole
+                v_max = max(0.25, min(1.0, peaks[len(peaks) // 2] if peaks else 1.0))
+            except Exception:
+                v_max = 1.0
         bsize = int(min(H * 0.05, W * 0.052))
+        # one rule for every scene, whatever the bullet count: title, rule, bullets and bars are a
+        # single block, the bars hang a fixed gap under the last bullet, and the block is centred in
+        # the band above the caption. Two bullets used to leave a hole where the bars stayed anchored.
         while True:
-            y = t_end + H * 0.05
-            blocks = []
+            blocks, y = [], 0.0
             for b in scene.bullets[:3]:
                 dot = int(bsize * 0.28)
                 bf, bl = self._lines(b, bsize, "regular", max_w - dot * 3, 2)
-                blocks.append((bf, bl, max(w for _, w in bl), y, dot))
+                blocks.append((bf, bl, max(w for _, w in bl), dot))
                 y += len(bl) * bf.size * 1.3 + bf.size * 0.6
-            if y + H * 0.07 <= cap_top - H * 0.02 or bsize <= 20:
+            # the last bullet's own line spacing is not part of the gap the eye sees, so the
+            # measured gap starts at its ink, not at the end of its advance
+            ink = y - 0.9 * blocks[-1][0].size if blocks else 0.0
+            mh = mh_max
+            bar_h = 6 + v_max * mh
+            block_h = title_total + (gap if blocks else 0) + ink + gap + 1.35 * bar_h
+            if block_h > bot - top:
+                # the bars are decoration: they give up height before the words give up their size
+                mh = max(H * 0.05, mh_max - (block_h - (bot - top)) / (1.35 * v_max))
+                bar_h = 6 + v_max * mh
+                block_h = title_total + (gap if blocks else 0) + ink + gap + 1.35 * bar_h
+            if block_h <= bot - top or bsize <= 20:
                 break
             bsize -= 2
-        if blocks:
-            room = (cap_top - y - H * 0.04) / 1.4
-            mh = max(H * 0.03, min(H * 0.20 if W > H else H * 0.16, room))
-            if W > H:  # a landscape frame has the width to carry a taller band; a thin one reads as dots
-                mh = max(mh, min(H * 0.11, room))
-            base = cap_top - H * 0.025 - mh * 0.35
-        else:
-            # no bullets (hook / outro): centre the title, rule and bars as one block instead of
-            # leaving the title at the top and the bars sunk to the caption, with a dead band between
-            gap = H * 0.05
-            top, bot = H * 0.10, cap_top - H * 0.04
-            fixed = title_h + tf.size * 0.18 + 6 + gap + 6
-            mh = min(H * (0.16 if W > H else 0.09), max(H * 0.03, (bot - top - fixed) / 1.35))
-            block_h = fixed + mh + 0.35 * (6 + mh)
-            ty = int(top + max(0.0, (bot - top - block_h) / 2))
-            base = ty + title_h + tf.size * 0.18 + 6 + gap + mh
+        if block_h > bot - top:
+            # a last few pixels: the two gaps give them up, so the words keep their size
+            gap = max(H * 0.03, gap - (block_h - (bot - top)) / 2)
+            block_h = title_total + (gap if blocks else 0) + ink + gap + 1.35 * bar_h
+        ty = int(top + max(0.0, (bot - top - block_h) / 2))
+        y = ty + title_total + gap
+        placed = []
+        for bf, bl, bw, dot in blocks:
+            placed.append((bf, bl, bw, y, dot))
+            y += len(bl) * bf.size * 1.3 + bf.size * 0.6
+        ink_end = y - 0.9 * placed[-1][0].size if placed else y
+        base = ink_end + gap + bar_h
         # one shared column for every bullet, so short and long ones line up
-        row_w = max((max((w for _, w in bl[1]), default=0) + bl[4] * 3 for bl in blocks), default=0)
+        row_w = max((max((w for _, w in bl[1]), default=0) + bl[4] * 3 for bl in placed), default=0)
         self._lk = key
         self._lv = {"tf": tf, "title": tl, "title_w": max(w for _, w in tl), "ty": ty, "title_h": title_h,
-                    "bullets": blocks, "row_w": row_w, "bars": (base, mh)}
+                    "bullets": placed, "row_w": row_w, "bars": (base, mh), "bar_h": bar_h,
+                    "band": (top, bot)}
         return self._lv
 
     def _bullet_x0(self, row_w):
@@ -277,7 +301,7 @@ class SceneRenderer:
             lay = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(lay)
             n = len(bars); bw = W * 0.5 / n; base, mh = L["bars"]
             for k, v in enumerate(bars):
-                x0 = W * 0.25 + k * bw; h = 6 + v * mh
+                x0 = W * 0.25 + k * bw; h = min(6 + v * mh, L["bar_h"])
                 d.rounded_rectangle((x0 + bw * 0.15, base - h, x0 + bw * 0.85, base + h * 0.35), bw * 0.3, fill=accent + (int(90 + 140 * v),))
             img = Image.alpha_composite(img, lay)
         if progress:

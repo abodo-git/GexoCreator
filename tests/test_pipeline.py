@@ -285,3 +285,88 @@ def test_render_variant_writes_its_own_file_and_leaves_the_project_alone(tmp_pat
     assert p.aspect == "16:9" and p.variants == {}, "the project itself is untouched"
     with pytest.raises(ValueError):
         pipeline.render_variant(p, "16:9", str(tmp_path))
+
+
+# ---------- one layout rule for every bullet count
+def _scene(n_bullets, title="Start Ridiculously Small"):
+    bullets = ["Pick ONE simple habit", "Keep it under 2 minutes", "Avoid habit burnout"][:n_bullets]
+    return Scene(title=title, bullets=bullets)
+
+
+def _bars_top(L):
+    return L["bars"][0] - L["bar_h"]
+
+
+def _bullets_ink_end(L):
+    """Bottom of the last bullet's ink: its own trailing line spacing is not a visual gap."""
+    bf, lines, _, y, _ = L["bullets"][-1]
+    return y + (len(lines) - 1) * bf.size * 1.3 + bf.size
+
+
+def _bars_bottom(L):
+    return L["bars"][0] + 0.35 * L["bar_h"]
+
+
+def test_bars_hang_a_fixed_gap_under_the_last_bullet_in_every_aspect():
+    """Two bullets used to leave a hole: the bars stayed anchored near the caption while the text
+    ended far above them. The gap is now the same whether the scene has two bullets or three."""
+    from gexocreator.video.render import SceneRenderer
+    for aspect, (W, H) in ASPECTS.items():
+        for n in (2, 3):
+            L = SceneRenderer(W, H, "en").layout(_scene(n))
+            gap = _bars_top(L) - _bullets_ink_end(L)
+            assert abs(gap - H * 0.05) <= 2, (aspect, n, gap)
+
+
+def test_the_scene_block_is_centred_in_the_band_above_the_caption():
+    from gexocreator.video.render import SceneRenderer
+    for aspect, (W, H) in ASPECTS.items():
+        for n in (2, 3):
+            for lang in ("en", "ar"):
+                title = "تحديد الأولويات في بداية اليوم" if lang == "ar" else "Start Ridiculously Small"
+                L = SceneRenderer(W, H, lang).layout(_scene(n, title))
+                top, bot = L["band"]
+                assert L["ty"] >= top - 1 and _bars_bottom(L) <= bot + 1, (aspect, n, lang)
+                above, below = L["ty"] - top, bot - _bars_bottom(L)
+                assert abs(above - below) <= 3, (aspect, n, lang, above, below)
+
+
+def test_a_two_line_title_keeps_the_block_inside_the_band():
+    from gexocreator.video.render import SceneRenderer
+    long_title = "A very long title that needs two lines to fit"
+    for aspect, (W, H) in ASPECTS.items():
+        for n in (2, 3):
+            L = SceneRenderer(W, H, "en").layout(_scene(n, long_title))
+            top, bot = L["band"]
+            assert len(L["title"]) <= 2, (aspect, n)
+            assert L["ty"] >= top - 1 and _bars_bottom(L) <= bot + 1, (aspect, n)
+            assert abs((L["ty"] - top) - (bot - _bars_bottom(L))) <= 3, (aspect, n)
+
+
+def test_a_two_bullet_scene_has_no_hole_in_the_middle():
+    """The measured defect: 30% of a 9:16 frame was dead space between the last bullet and the bars."""
+    from gexocreator.video.render import SceneRenderer
+    for aspect, (W, H) in ASPECTS.items():
+        L = SceneRenderer(W, H, "en").layout(_scene(2))
+        assert (_bars_top(L) - _bullets_ink_end(L)) < H * 0.08, aspect
+
+
+def test_the_bar_box_shrinks_to_the_narration_it_carries(tmp_path):
+    """A quiet line must not reserve the full bar box: the air above short bars reads as a hole."""
+    import wave
+    import numpy as np
+    from gexocreator.video.render import SceneRenderer, sfx
+    sr = sfx.SR
+    t = np.linspace(0, 1.0, sr, endpoint=False)
+    sig = (0.06 * np.sin(2 * np.pi * 300 * t) * 32767).astype("int16")
+    path = tmp_path / "quiet.wav"
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr); w.writeframes(sig.tobytes())
+    base = dict(title="Start Ridiculously Small", bullets=["Pick ONE simple habit", "Keep it under 2 minutes"])
+    loud = Scene(**base)
+    quiet = Scene(**base, audio_path=str(path), duration=1.0)
+    Ll = SceneRenderer(720, 1280, "en").layout(loud)
+    Lq = SceneRenderer(720, 1280, "en").layout(quiet)
+    assert Lq["bar_h"] < Ll["bar_h"], "a quiet narration gets a shorter bar box"
+    gap = _bars_top(Lq) - _bullets_ink_end(Lq)
+    assert abs(gap - 1280 * 0.05) <= 2, gap
