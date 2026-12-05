@@ -235,6 +235,13 @@ Real runs, not mocks. Each entry was checked by looking at the produced file or 
 - Where the six direct publishers stand: telegram, mastodon, wordpress, youtube, facebook and bluesky are all implemented and unit-tested with a stand-in transport, and every one has a test for a rejected login. Bluesky is the only one exercised over a real socket, and it is the only one that has reached its real service (an accidental live call with fake credentials during the test above came back as a proper `HTTP 401 AuthenticationRequired`, which is the request shape being accepted at the door). None of the six has completed a real post: that needs the user's own credentials, and this sandbox has none.
 - Tests: `test_bluesky_posts_a_video_over_real_http`, `test_bluesky_refuses_what_it_cannot_accept_before_logging_in`, `test_bluesky_flow`.
 
+**Model settings: the app shows what the key can actually use**
+- "Test key" now answers with more than a count. It lists the text models and the voice models this key has, in the order the app will try them, so a model can be typed into the two fields by reading it rather than guessing. Models the app cannot use (embeddings, aqa) are not offered.
+- The list comes from the key itself (`list_models`), filtered against the fallback lists in `gexocreator/core/gemini.py`, so it cannot drift from what the app will really call.
+- Verified in a real browser at phone width with the model endpoint pointed at a local stub (the app asked the stub, not Google): "Text models this key can use: gemini-3.5-flash, gemini-3.1-flash-lite", "Voice models this key can use: gemini-3.8-flash-tts", and the snackbar "Key works: 5 models available" for a five-model answer.
+- Frame: `docs/frames/settings_models_en.png`.
+- Tests: `test_test_key_lists_the_models_that_key_can_use`.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`

@@ -592,6 +592,9 @@ def main(page: ft.Page):
 
         logo = ft.TextField(label=L("logo"), value=stg.get("logo_path", ""), width=420, text_align=ft.TextAlign.LEFT)
 
+        # what this key can actually use, filled in by Test key: he picks a model by reading it, not by guessing
+        models_box = ft.Column([], spacing=4, visible=False)
+
         host = ft.TextField(label=L("host"), value=stg.get("host_url", ""), width=420, text_align=ft.TextAlign.LEFT)
         htok = ft.TextField(label=L("host_token"), password=True, can_reveal_password=True, width=420)
 
@@ -601,11 +604,20 @@ def main(page: ft.Page):
                 snack(L("key_missing")); return
 
             def work():
-                from ..core.gemini import list_models
+                from ..core.gemini import list_models, pick_available, TEXT_FALLBACKS, TTS_FALLBACKS
                 try:
-                    snack(L("key_ok").format(n=len(list_models(k))))
+                    names = list_models(k)
                 except Exception as ex:
-                    snack(friendly(ex, st["lang"]))
+                    snack(friendly(ex, st["lang"])); return
+                s0 = config.load_settings()
+                text_ok = pick_available(names, ([s0.get("text_model")] if s0.get("text_model") else []) + TEXT_FALLBACKS)
+                voice_ok = pick_available(names, ([s0.get("tts_model")] if s0.get("tts_model") else []) + TTS_FALLBACKS)
+                models_box.controls = [
+                    ft.Text(f"{L('text_model_list')}: {', '.join(text_ok) or L('none_available')}", size=12),
+                    ft.Text(f"{L('tts_model_list')}: {', '.join(voice_ok) or L('none_available')}", size=12)]
+                models_box.visible = True
+                snack(L("key_ok").format(n=len(names)))
+                page.update()
             threading.Thread(target=work, daemon=True).start()
 
         def save(e):
@@ -620,7 +632,7 @@ def main(page: ft.Page):
             st["lang"] = ui.value; render(); snack(L("done"))
         return ft.Column([ui, key, ft.Row([ft.FilledButton(L("save"), on_click=save),
                                            ft.TextButton(L("test_key"), icon=ft.Icons.KEY, on_click=test_key)], spacing=8),
-                          tmodel, ttsmodel, logo, host, htok],
+                          tmodel, ttsmodel, models_box, logo, host, htok],
                          spacing=16, scroll=ft.ScrollMode.AUTO, expand=True)
 
     def edit_view():

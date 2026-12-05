@@ -45,9 +45,12 @@ def _post(model: str, key: str, body: dict, timeout: int = 20) -> dict:
         raise GeminiError(f"network: {e.reason}")
 
 
+MODELS_URL = os.environ.get("GEXO_GEMINI_MODELS_URL") or "https://generativelanguage.googleapis.com/v1beta/models"
+
+
 def list_models(key: str, timeout: int = 15) -> list:
     """Model names this key can use. Used by the Settings 'test key' button."""
-    req = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models",
+    req = urllib.request.Request(MODELS_URL,
                                  headers={"x-goog-api-key": (key or "").strip()})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -73,6 +76,12 @@ Language of all text: {lang_name}. Tone: {tone}. Return ONLY JSON:
 
 TEXT_FALLBACKS = ["gemini-3.5-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-flash-latest"]
 TTS_FALLBACKS = ["gemini-3.8-flash-tts", "gemini-2.5-flash-preview-tts", "gemini-3.1-flash-tts-preview"]
+
+
+def pick_available(names, candidates):
+    """Which of the models we know how to use this key actually has, in the order we would try them."""
+    have = set(names or [])
+    return [m for m in candidates if m in have]
 
 
 _COOL = {}

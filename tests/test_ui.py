@@ -1235,3 +1235,15 @@ def test_a_real_render_carries_no_stand_in_label(page, monkeypatch, tmp_path):
     assert not has_text(page, "Stand-in render")
     click(page, button(page, "Fake title"))
     assert not has_text(page, "placeholders, not real output"), texts(page)
+
+
+def test_test_key_lists_the_models_that_key_can_use(page, monkeypatch):
+    from gexocreator.core import gemini
+    monkeypatch.setattr(gemini, "list_models",
+                        lambda k, timeout=15: ["gemini-3.5-flash", "gemini-3.8-flash-tts", "embedding-001"])
+    go(page, 3)
+    field(page, "Gemini API key").value = "a-key"          # Test key uses what is typed, or what is saved
+    click(page, button(page, "Test key"))
+    assert has_text(page, "Text models this key can use: gemini-3.5-flash"), texts(page)
+    assert has_text(page, "Voice models this key can use: gemini-3.8-flash-tts"), texts(page)
+    assert not has_text(page, "embedding-001"), "a model the app cannot use must not be offered"
