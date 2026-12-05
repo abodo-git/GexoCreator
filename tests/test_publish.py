@@ -72,3 +72,20 @@ def test_bluesky_flow(tmp_path, monkeypatch):
     monkeypatch.setattr(http, "request", req)
     assert manager.publish(p, "bluesky", str(tmp_path / "o"))["detail"].startswith("at://")
     assert sent == ["createSession", "uploadBlob", "createRecord"]
+
+
+def test_export_checks_the_real_video_length(tmp_path, monkeypatch):
+    """The per-platform length limit was never checked: the app always passed 0 seconds."""
+    p = proj(tmp_path)
+    monkeypatch.setattr(manager, "video_seconds", lambda path: 75.0)
+    r = manager.publish(p, "snapchat", str(tmp_path / "o"))
+    assert {"kind": "length", "seconds": 75, "max": 60} in r["checks"]
+    assert "75s" in open(os.path.join(r["detail"], "spec.json")).read()
+
+
+def test_reminder_ics_escapes_and_folds_a_long_title(tmp_path):
+    ics = export.reminder_ics(Project(id="p1", title='Five tips, "quick" ones; ' + "very long " * 12), "x",
+                              datetime.datetime(2026, 12, 5, 20, 0))
+    assert "\\," in ics and "\\;" in ics, "a comma or semicolon in the title must be escaped"
+    assert all(len(line.encode()) <= 75 for line in ics.split("\r\n")), "ICS lines fold at 75 octets"
+    assert "\r\n " in ics

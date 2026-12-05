@@ -335,6 +335,9 @@ def main(page: ft.Page):
                 except Exception as ex:
                     snack(f"{PLATFORMS[pid].name}: {friendly(ex, st['lang'])}"); return
                 line = f"{isolate(PLATFORMS[pid].name, is_rtl(st['lang']))}: {L(r['status'])}"
+                for c in (r.get("checks") or []):
+                    k = "warn_aspect" if c["kind"] == "aspect" else "warn_length"
+                    line += " · " + L(k).format(platform=PLATFORMS[pid].name, **{x: c[x] for x in c if x != "kind"})
                 if r.get("error"):
                     # a direct post that fell back to an export: say why, in the app's own words
                     err = str(r["error"]).lower()

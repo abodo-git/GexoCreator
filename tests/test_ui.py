@@ -766,3 +766,20 @@ def test_caption_save_failure_is_reported(page, monkeypatch, tmp_path):
     field(page, "Post caption").value = "new words"
     click(page, button(page, "Save"))
     assert "project folder" in snack_text(page)
+
+
+def test_export_snack_mentions_a_platform_preference(page, monkeypatch):
+    make_project(page, monkeypatch)
+    go(page, 2)
+    monkeypatch.setattr(app.manager, "publish",
+                        lambda *a, **kw: {"status": "exported", "detail": "/tmp/x", "error": "",
+                                          "checks": [{"kind": "aspect", "aspect": "1:1", "ok": "9:16"}]})
+    click(page, button(page, "Export pack"))
+    msg = snack_text(page)
+    assert "1:1" in msg and "9:16" in msg, msg
+
+
+def test_export_warning_has_arabic_wording():
+    from gexocreator.core.i18n import t
+    assert "9:16" in t("ar", "warn_aspect").format(platform="TikTok", aspect="1:1", ok="9:16")
+    assert "60" in t("ar", "warn_length").format(platform="Snapchat", seconds=75, max=60)

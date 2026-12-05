@@ -1,6 +1,6 @@
 """Export packs and reminders for platforms without direct publishing."""
 from __future__ import annotations
-import datetime, json, os, shutil
+import datetime, json, os, shutil, subprocess
 from .platforms import PLATFORMS
 
 
@@ -20,13 +20,25 @@ def fit_caption(p, caption, hashtags):
     return caption[:room - 1].rstrip() + "…"
 
 
+def spec_checks(project, platform_id, seconds):
+    """The spec mismatches, as data, so the app can say them in the user's language."""
+    plat = PLATFORMS[platform_id]
+    out = []
+    if project.aspect not in plat.aspects:
+        out.append({"kind": "aspect", "aspect": project.aspect, "ok": ", ".join(plat.aspects)})
+    if seconds and seconds > plat.max_seconds:
+        out.append({"kind": "length", "seconds": int(round(seconds)), "max": plat.max_seconds})
+    return out
+
+
 def spec_warnings(project, platform_id, seconds):
     plat = PLATFORMS[platform_id]
     w = []
-    if project.aspect not in plat.aspects:
-        w.append(f"aspect {project.aspect} not ideal for {plat.name}; use {', '.join(plat.aspects)}")
-    if seconds > plat.max_seconds:
-        w.append(f"video is {seconds:.0f}s, {plat.name} max is {plat.max_seconds}s")
+    for c in spec_checks(project, platform_id, seconds):
+        if c["kind"] == "aspect":
+            w.append(f"aspect {c['aspect']} not ideal for {plat.name}; use {c['ok']}")
+        else:
+            w.append(f"video is {c['seconds']}s, {plat.name} max is {c['max']}s")
     return w
 
 
@@ -45,13 +57,45 @@ def export_pack(project, platform_id, out_dir, seconds=0.0):
     return d
 
 
+def video_seconds(path: str) -> float:
+    """Real length of the rendered file, so the per-platform limits are checked against it."""
+    if not path or not os.path.exists(path):
+        return 0.0
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
+                             capture_output=True, text=True, timeout=30).stdout.strip()
+        return float(out)
+    except Exception:
+        return 0.0
+
+
+def _ics_escape(value: str) -> str:
+    """Escape a TEXT value the way RFC 5545 asks: backslash, semicolon, comma, newlines."""
+    s = str(value).replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,")
+    return s.replace("\r\n", "\\n").replace("\n", "\\n")
+
+
+def _ics_line(name: str, value: str) -> str:
+    """One property, folded at 75 octets with a leading space on continuation lines."""
+    s = name + ":" + _ics_escape(value)
+    lines, cur = [], ""
+    for ch in s:
+        if len((cur + ch).encode("utf-8")) > 74:      # 75 octets minus the folding space
+            lines.append(cur); cur = ch
+        else:
+            cur += ch
+    lines.append(cur)
+    return "\r\n ".join(lines)
+
+
 def reminder_ics(project, platform_id, when: datetime.datetime) -> str:
     plat = PLATFORMS[platform_id]
     z = lambda x: x.strftime("%Y%m%dT%H%M%S")
     end = when + datetime.timedelta(minutes=15)
+    summary = _ics_line("SUMMARY", "Post '" + str(project.title) + "' on " + plat.name)
     return "\r\n".join(["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//GexoCreator//EN", "BEGIN:VEVENT",
         f"UID:{project.id}-{platform_id}@gexocreator", f"DTSTAMP:{z(datetime.datetime.utcnow())}Z",
-        f"DTSTART:{z(when)}", f"DTEND:{z(end)}", f"SUMMARY:Post '{project.title}' on {plat.name}",
+        f"DTSTART:{z(when)}", f"DTEND:{z(end)}", summary,
         "DESCRIPTION:Export pack is ready. Upload the video and paste the caption.",
         "BEGIN:VALARM", "TRIGGER:-PT0M", "ACTION:DISPLAY", "DESCRIPTION:GexoCreator reminder", "END:VALARM",
         "END:VEVENT", "END:VCALENDAR", ""])

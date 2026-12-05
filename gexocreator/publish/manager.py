@@ -4,7 +4,7 @@ import datetime, os
 from ..core import config
 from .platforms import PLATFORMS
 from .direct import PUBLISHERS
-from .export import export_pack, save_reminder
+from .export import export_pack, save_reminder, video_seconds, spec_checks
 
 
 def creds_for(pid):
@@ -31,6 +31,9 @@ def publish(project, pid, out_dir, seconds=0.0, remind_in_hours=1):
             err = str(e)
     else:
         err = ""
+    if not seconds:
+        seconds = video_seconds(project.video_path)
     d = export_pack(project, pid, out_dir, seconds)
     ics = save_reminder(project, pid, datetime.datetime.now() + datetime.timedelta(hours=remind_in_hours), out_dir)
-    return {"status": "exported", "detail": d, "reminder": ics, "error": err}
+    return {"status": "exported", "detail": d, "reminder": ics, "error": err,
+            "checks": spec_checks(project, pid, seconds)}

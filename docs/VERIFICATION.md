@@ -78,6 +78,14 @@ Real runs, not mocks. Each entry was checked by looking at the produced file or 
 - Verified after both fixes by re-rendering all four live projects and reading the frames and contact sheets: `docs/frames/live_11_scene1..3.png`, `docs/frames/live_11_contact_sheet.png`, and the refreshed 9:16 and 16:9 sets.
 - Tests: `test_bars_never_land_on_the_bullets_in_any_aspect` walks all three aspects in both languages; it fails on the old layout.
 
+**Export pack audit, all 13 platforms**
+- Ran the real export path for every platform on a project with a 75 s, 1:1 video and a title containing a comma, semicolon and quotes.
+- Every pack holds video.mp4, caption.txt, spec.json and reminder.ics. Captions are fitted per platform limit (X and Snapchat get trimmed, hashtags dropped first).
+- Found: the length check never ran. The app passed 0 seconds, so a 75 s video exported for Snapchat (60 s limit) came out with no warning. The pack now reads the real length of the file with ffprobe and reports it.
+- Found: the calendar reminder did not escape the title. A comma or semicolon in a title breaks the ICS line for strict clients, and long titles were not folded. Both fixed per RFC 5545 (escape \ ; , and newlines, fold at 75 octets).
+- Warnings are now also spoken in the app's own language on the export snack, in both languages: `docs/frames/export_warnings_ar.png`.
+- Tests: `test_export_checks_the_real_video_length`, `test_reminder_ics_escapes_and_folds_a_long_title`, `test_export_snack_mentions_a_platform_preference`, `test_export_warning_has_arabic_wording`.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`
