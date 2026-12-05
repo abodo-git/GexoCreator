@@ -1,6 +1,6 @@
 """Flet app. Views: projects, new project, publish, settings. AR/EN with RTL."""
 from __future__ import annotations
-import glob, os, threading
+import glob, os, subprocess, sys, threading
 import flet as ft
 from ..core import config
 from ..core.i18n import t, is_rtl
@@ -13,6 +13,13 @@ from ..publish import manager, scheduler
 import datetime, time
 
 OUT = os.path.join(config.HOME, "projects")
+
+_BIDI = dict.fromkeys(map(ord, "\u200e\u200f\u061c\u202a\u202b\u202c\u202d\u202e"), None)
+
+
+def clean_when(text: str) -> str:
+    """Strip bidi marks and collapse spaces so a pasted time always parses."""
+    return " ".join((text or "").translate(_BIDI).split())
 
 
 def list_projects():
@@ -34,6 +41,9 @@ def main(page: ft.Page):
 
     def L(k):
         return t(st["lang"], k)
+
+    def wide_screen():
+        return (getattr(page, "width", None) or 0) >= 700
 
     def snack(msg):
         page.show_dialog(ft.SnackBar(ft.Text(msg)))
@@ -103,19 +113,46 @@ def main(page: ft.Page):
         if not p:
             return ft.Text(L("no_projects"))
         head = ft.Text(p.title or p.idea, size=20, weight=ft.FontWeight.BOLD)
-        info = ft.Column([ft.Text(L("video")), ft.Text("\u200e" + (p.video_path or "-"), selectable=True, text_align=ft.TextAlign.LEFT)], spacing=2,
-                         horizontal_alignment=ft.CrossAxisAlignment.START)
-        when = ft.TextField(label=L("when"), value=(datetime.datetime.now() + datetime.timedelta(hours=1)).strftime("%Y-%m-%d %H:%M"),
+
+        def open_path(path, folder=False):
+            """Open the rendered video, or its folder, with the OS default app."""
+            if not path or not os.path.exists(path):
+                snack(L("no_video")); return
+            target = os.path.dirname(path) if folder else path
+            try:
+                if os.name == "nt":
+                    os.startfile(target)                                  # Windows
+                elif sys.platform == "darwin":
+                    subprocess.Popen(["open", target])                    # macOS
+                elif os.environ.get("ANDROID_ROOT") or os.environ.get("ANDROID_DATA"):
+                    page.launch_url("file://" + target)                   # Android/iOS host app
+                else:
+                    subprocess.Popen(["xdg-open", target])                # Linux
+            except Exception as ex:
+                snack(f"{L('open_failed')}: {ex}")
+
+        info_col = [ft.Text(L("video")),
+                    ft.Row([ft.Text("\u200e" + (p.video_path or "-"), selectable=True, text_align=ft.TextAlign.LEFT),
+                            ft.TextButton(L("play"), icon=ft.Icons.PLAY_ARROW, on_click=lambda e: open_path(p.video_path)),
+                            ft.TextButton(L("open_folder"), icon=ft.Icons.FOLDER_OPEN,
+                                          on_click=lambda e: open_path(p.video_path, folder=True))], spacing=8, wrap=True)]
+        if p.caption_text:
+            info_col += [ft.Text(L("caption"), size=12, color=ft.Colors.OUTLINE),
+                         ft.Text(p.caption_text, selectable=True, size=12)]
+        info = ft.Column(info_col, spacing=2, horizontal_alignment=ft.CrossAxisAlignment.START)
+        # rtl=False keeps the date readable when the app language is Arabic
+        # the leading LRM keeps the date in reading order inside an RTL page
+        when = ft.TextField(label=L("when"), value="\u200e" + (datetime.datetime.now() + datetime.timedelta(hours=1)).strftime("%Y-%m-%d %H:%M"),
                             width=320, text_align=ft.TextAlign.LEFT)
         rows = []
         for pid, plat in PLATFORMS.items():
             def sched(e, pid=pid):
                 try:
-                    w = datetime.datetime.strptime(when.value.strip(), "%Y-%m-%d %H:%M")
+                    w = datetime.datetime.strptime(clean_when(when.value), "%Y-%m-%d %H:%M")
                 except ValueError:
                     snack(L("bad_time")); return
                 scheduler.add(os.path.join(OUT, p.id + ".json"), pid, w)
-                snack(f"{PLATFORMS[pid].name}: {L('scheduled')} {when.value}")
+                snack(f"{PLATFORMS[pid].name}: {L('scheduled')} {w:%Y-%m-%d %H:%M}")
             linked = manager.is_linked(pid)
             def act(e, pid=pid):
                 r = manager.publish(p, pid, os.path.join(OUT, p.id + "_export"))
@@ -133,13 +170,24 @@ def main(page: ft.Page):
                      ft.FilledTonalButton(L("direct") if linked else L("export"), on_click=act)]
             if plat.mode == "direct" and not linked:
                 trail.insert(0, ft.TextButton(L("link"), on_click=link_dlg))
-            rows.append(ft.ListTile(
-                title=ft.Text(plat.name),
-                subtitle=ft.Text((L("linked") if linked else L("not_linked")) + " · " + (L("direct") if plat.mode == "direct" else L("export"))),
-                trailing=ft.Row(trail, tight=True), leading=ft.Icon(ft.Icons.SEND)))
+            status_line = ((L("linked") if linked else L("not_linked")) + " · "
+                           + (L("direct") if plat.mode == "direct" else L("export")))
+            if wide_screen():
+                rows.append(ft.ListTile(title=ft.Text(plat.name), subtitle=ft.Text(status_line),
+                                        trailing=ft.Row(trail, tight=True), leading=ft.Icon(ft.Icons.SEND)))
+            else:
+                # phone width: actions wrap under the name instead of squeezing it
+                rows.append(ft.Container(ft.Column([
+                    ft.Row([ft.Icon(ft.Icons.SEND, size=18), ft.Text(plat.name, weight=ft.FontWeight.BOLD)], spacing=8),
+                    ft.Text(status_line, size=12, color=ft.Colors.OUTLINE),
+                    ft.Row(trail, wrap=True, spacing=4)], spacing=4, tight=True),
+                    padding=ft.Padding(4, 8, 4, 8)))
         def to_edit(e):
             st["view"] = 4; render()
-        return ft.Column([head, info, ft.Row([ft.TextButton(L("edit"), icon=ft.Icons.EDIT, on_click=to_edit), when]), ft.ListView(rows, expand=True)], expand=True)
+        # the TextField's floating label sits above its box, so it needs room below the caption
+        when_row = ft.Container(ft.Row([ft.TextButton(L("edit"), icon=ft.Icons.EDIT, on_click=to_edit), when], wrap=True),
+                                padding=ft.Padding(0, 16, 0, 0))
+        return ft.Column([head, info, when_row, ft.ListView(rows, expand=True)], spacing=6, expand=True)
 
     def settings_view():
         key = ft.TextField(label=L("api_key"), password=True, can_reveal_password=True, value="", width=420,
@@ -215,6 +263,8 @@ def main(page: ft.Page):
         title = ft.Container(ft.Text(L("app"), size=22, weight=ft.FontWeight.BOLD), padding=ft.Padding(24, 16, 24, 0))
         page.controls.append(ft.Column([title, body, nav], expand=True))
         page.update()
+
+    page.on_resize = lambda e: render()      # keep the publish layout right after a resize or rotation
     render()
 
     def ticker():

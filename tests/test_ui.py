@@ -123,16 +123,21 @@ def snack_text(page):
     return " ".join(texts(SimpleNamespace(controls=[page.dialogs[-1]])))
 
 
-@pytest.fixture
-def page(tmp_path, monkeypatch):
+def build(monkeypatch, tmp_path, width=1100):
     monkeypatch.setenv("GEXO_NO_TICKER", "1")
     monkeypatch.setattr(config, "HOME", str(tmp_path))
     monkeypatch.setattr(config, "_keyring", lambda: None)
     monkeypatch.setattr(app, "OUT", str(tmp_path / "projects"))
     monkeypatch.setattr(app, "threading", SimpleNamespace(Thread=SyncThread))
     p = FakePage()
+    p.width = width
     app.main(p)
     return p
+
+
+@pytest.fixture
+def page(tmp_path, monkeypatch):
+    return build(monkeypatch, tmp_path)
 
 
 def fake_pipeline(monkeypatch, **over):
@@ -344,3 +349,62 @@ def test_remote_render_sends_host_token_and_loads_returned_project(page, monkeyp
     assert has_text(page, "Remote title") and has_text(page, "Telegram channel")
     done = Project.load(seen["project_out"])
     assert done.video_path.endswith(".mp4") and os.path.exists(done.video_path)
+
+
+def test_publish_view_plays_video_and_opens_its_folder(page, monkeypatch, tmp_path):
+    make_project(page, monkeypatch)
+    assert has_text(page, "fake caption")            # the post caption is shown for checking
+    calls = []
+    monkeypatch.setattr(app, "subprocess", SimpleNamespace(Popen=lambda args: calls.append(args)))
+    click(page, button(page, "Play"))
+    click(page, button(page, "Open folder"))
+    assert len(calls) == 2 and all(c[0] == "xdg-open" for c in calls)
+    assert calls[0][1].endswith(".mp4") and os.path.exists(calls[0][1])
+    assert os.path.isdir(calls[1][1]) and calls[1][1] == os.path.dirname(calls[0][1])
+
+
+def test_play_without_a_video_warns_instead_of_crashing(page, monkeypatch, tmp_path):
+    make_project(page, monkeypatch)
+    calls = []
+    monkeypatch.setattr(app, "subprocess", SimpleNamespace(Popen=lambda args: calls.append(args)))
+    for f in (tmp_path / "projects").glob("*.mp4"):
+        f.unlink()
+    click(page, button(page, "Play"))
+    assert "No video yet" in snack_text(page)
+    assert calls == []
+
+
+def test_open_failure_is_reported_not_raised(page, monkeypatch):
+    make_project(page, monkeypatch)
+    def boom(args):
+        raise OSError("no handler")
+    monkeypatch.setattr(app, "subprocess", SimpleNamespace(Popen=boom))
+    click(page, button(page, "Play"))
+    assert "Could not open" in snack_text(page)
+
+
+def test_wide_screen_keeps_platform_actions_in_the_row(page, monkeypatch):
+    make_project(page, monkeypatch)
+    tile = next(c for c in walk(page.controls) if isinstance(c, ft.ListTile) and label_of(c) == "Telegram channel")
+    assert label_of(tile.trailing.controls[-1]) == "Export pack"
+
+
+def test_narrow_screen_stacks_platform_actions_under_the_name(monkeypatch, tmp_path):
+    pg = build(monkeypatch, tmp_path, width=380)
+    make_project(pg, monkeypatch)
+    assert not [c for c in walk(pg.controls) if isinstance(c, ft.ListTile)]
+    blocks = [c for c in walk(pg.controls) if isinstance(c, ft.Container)
+              and "TikTok" in texts(SimpleNamespace(controls=[c]))
+              and "Mastodon" not in texts(SimpleNamespace(controls=[c]))]
+    assert blocks, "no per-platform block on the narrow layout"
+    assert any(label_of(c) == "Export pack" for c in walk(blocks[0]))
+    assert any(getattr(c, "value", None) == "TikTok" for c in walk(blocks[0]))
+
+
+def test_schedule_ignores_bidi_marks_in_a_pasted_time(page, monkeypatch):
+    make_project(page, monkeypatch)
+    when = field(page, "Publish at (YYYY-MM-DD HH:MM)")
+    when.value = "\u200e 2030-01-02   09:30 \u200f"
+    click(page, by_tooltip(page, "Schedule"))
+    assert scheduler.load()[0]["when"] == "2030-01-02T09:30:00"
+    assert "\u200e" not in snack_text(page) and "2030-01-02 09:30" in snack_text(page)
