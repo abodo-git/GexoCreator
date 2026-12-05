@@ -24,6 +24,20 @@ def _post(model: str, key: str, body: dict, timeout: int = 20) -> dict:
         raise GeminiError(f"network: {e.reason}")
 
 
+def list_models(key: str, timeout: int = 15) -> list:
+    """Model names this key can use. Used by the Settings 'test key' button."""
+    req = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models",
+                                 headers={"x-goog-api-key": (key or "").strip()})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            d = json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        raise GeminiError(f"HTTP {e.code}: {e.read()[:300].decode('utf-8', 'replace')}")
+    except urllib.error.URLError as e:
+        raise GeminiError(f"network: {e.reason}")
+    return [m.get("name", "").split("/")[-1] for m in d.get("models", []) if m.get("name")]
+
+
 def write_wav(path: str, pcm: bytes, rate: int = SAMPLE_RATE) -> float:
     with wave.open(path, "wb") as w:
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate); w.writeframes(pcm)

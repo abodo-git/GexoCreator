@@ -10,7 +10,7 @@ STRINGS = {
         "not_linked": "Not linked", "no_projects": "No projects yet", "done": "Done", "error": "Error",
         "need_key": "Add your Gemini API key in Settings, or use demo mode.", "demo": "Demo mode (no API key)",
         "stage_new": "New", "stage_script": "Script", "stage_voice": "Voice", "stage_video": "Video ready", "exported": "Exported", "image": "Background picture path (optional)", "logo": "Logo image path (optional)", "host": "Render host URL (optional)", "host_token": "Render host token", "schedule": "Schedule", "when": "Publish at (YYYY-MM-DD HH:MM)", "scheduled": "Scheduled", "bad_time": "Invalid time", "edit": "Edit scenes", "rerender": "Re-render", "scene": "Scene", "narration": "Narration", "bullets": "Bullets (one per line)", "link": "Link account", "cancel": "Cancel", "link_help": "Credentials are stored on this device only.", "posted": "Posted",
-        "play": "Play", "open_folder": "Open folder", "caption": "Post caption", "no_video": "No video yet. Generate the video first.", "open_failed": "Could not open", "step_script": "Writing script", "step_voice": "Recording voice", "step_video": "Rendering video",
+        "play": "Play", "text_model": "Text model (blank = auto)", "tts_model": "Voice model (blank = auto)", "test_key": "Test key", "key_ok": "Key works: {n} models available", "key_missing": "Add your Gemini API key first.", "open_folder": "Open folder", "caption": "Post caption", "no_video": "No video yet. Generate the video first.", "open_failed": "Could not open", "step_script": "Writing script", "step_voice": "Recording voice", "step_video": "Rendering video",
     },
     "ar": {
         "app": "جيكسو كرييتور", "dashboard": "لوحة التحكم", "new_project": "مشروع جديد", "projects": "المشاريع",
@@ -22,7 +22,7 @@ STRINGS = {
         "not_linked": "غير مربوط", "no_projects": "لا توجد مشاريع بعد", "done": "تم", "error": "خطأ",
         "need_key": "أضف مفتاح Gemini في الإعدادات أو استخدم الوضع التجريبي.", "demo": "الوضع التجريبي (بدون مفتاح)",
         "stage_new": "جديد", "stage_script": "سيناريو", "stage_voice": "صوت", "stage_video": "الفيديو جاهز", "exported": "تم التصدير", "image": "مسار صورة الخلفية (اختياري)", "logo": "مسار صورة الشعار (اختياري)", "host": "عنوان خادم التصيير (اختياري)", "host_token": "رمز خادم التصيير", "schedule": "جدولة", "when": "وقت النشر (YYYY-MM-DD HH:MM)", "scheduled": "تمت الجدولة", "bad_time": "وقت غير صالح", "edit": "تعديل المشاهد", "rerender": "إعادة التصيير", "scene": "مشهد", "narration": "التعليق الصوتي", "bullets": "النقاط (كل نقطة في سطر)", "link": "ربط الحساب", "cancel": "إلغاء", "link_help": "تُحفظ البيانات على هذا الجهاز فقط.", "posted": "تم النشر",
-        "play": "تشغيل", "open_folder": "فتح المجلد", "caption": "نص المنشور", "no_video": "لا يوجد فيديو بعد. أنشئ الفيديو أولاً.", "open_failed": "تعذر الفتح", "step_script": "كتابة السيناريو", "step_voice": "تسجيل الصوت", "step_video": "تصيير الفيديو",
+        "play": "تشغيل", "text_model": "موديل النص (اتركه فارغا للتلقائي)", "tts_model": "موديل الصوت (اتركه فارغا للتلقائي)", "test_key": "اختبار المفتاح", "key_ok": "المفتاح يعمل: {n} موديل متاح", "key_missing": "أضف مفتاح Gemini أولا.", "open_folder": "فتح المجلد", "caption": "نص المنشور", "no_video": "لا يوجد فيديو بعد. أنشئ الفيديو أولاً.", "open_failed": "تعذر الفتح", "step_script": "كتابة السيناريو", "step_voice": "تسجيل الصوت", "step_video": "تصيير الفيديو",
     },
 }
 

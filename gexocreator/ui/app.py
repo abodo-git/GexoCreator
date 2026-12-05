@@ -190,24 +190,46 @@ def main(page: ft.Page):
         return ft.Column([head, info, when_row, ft.ListView(rows, expand=True)], spacing=6, expand=True)
 
     def settings_view():
+        stg = config.load_settings()
         key = ft.TextField(label=L("api_key"), password=True, can_reveal_password=True, value="", width=420,
                            hint_text="••••••" if config.get_secret("gemini_key") else "")
         ui = ft.Dropdown(label=L("ui_language"), value=st["lang"], width=200,
                          options=[ft.DropdownOption("en", "English"), ft.DropdownOption("ar", "العربية")])
+        tmodel = ft.TextField(label=L("text_model"), value=stg.get("text_model", ""), width=420, text_align=ft.TextAlign.LEFT)
+        ttsmodel = ft.TextField(label=L("tts_model"), value=stg.get("tts_model", ""), width=420, text_align=ft.TextAlign.LEFT)
 
-        logo = ft.TextField(label=L("logo"), value=config.load_settings().get("logo_path", ""), width=420, text_align=ft.TextAlign.LEFT)
+        logo = ft.TextField(label=L("logo"), value=stg.get("logo_path", ""), width=420, text_align=ft.TextAlign.LEFT)
 
-        host = ft.TextField(label=L("host"), value=config.load_settings().get("host_url", ""), width=420, text_align=ft.TextAlign.LEFT)
+        host = ft.TextField(label=L("host"), value=stg.get("host_url", ""), width=420, text_align=ft.TextAlign.LEFT)
         htok = ft.TextField(label=L("host_token"), password=True, can_reveal_password=True, width=420)
+
+        def test_key(e):
+            k = (key.value or config.get_secret("gemini_key") or "").strip()
+            if not k:
+                snack(L("key_missing")); return
+
+            def work():
+                from ..core.gemini import list_models
+                try:
+                    snack(L("key_ok").format(n=len(list_models(k))))
+                except Exception as ex:
+                    snack(friendly(ex, st["lang"]))
+            threading.Thread(target=work, daemon=True).start()
 
         def save(e):
             if htok.value:
                 config.set_secret("host_token", htok.value)
             if key.value:
                 config.set_secret("gemini_key", key.value)
-            s = config.load_settings(); s["ui_lang"] = ui.value; s["logo_path"] = logo.value.strip(); s["host_url"] = host.value.strip(); config.save_settings(s)
+            s = config.load_settings()
+            s.update({"ui_lang": ui.value, "logo_path": logo.value.strip(), "host_url": host.value.strip(),
+                      "text_model": tmodel.value.strip(), "tts_model": ttsmodel.value.strip()})
+            config.save_settings(s)
             st["lang"] = ui.value; render(); snack(L("done"))
-        return ft.Column([ui, key, logo, host, htok, ft.FilledButton(L("save"), on_click=save)], spacing=16)
+        return ft.Column([ui, key, ft.Row([ft.FilledButton(L("save"), on_click=save),
+                                           ft.TextButton(L("test_key"), icon=ft.Icons.KEY, on_click=test_key)], spacing=8),
+                          tmodel, ttsmodel, logo, host, htok],
+                         spacing=16, scroll=ft.ScrollMode.AUTO, expand=True)
 
     def edit_view():
         p = st["current"]

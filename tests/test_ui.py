@@ -408,3 +408,56 @@ def test_schedule_ignores_bidi_marks_in_a_pasted_time(page, monkeypatch):
     click(page, by_tooltip(page, "Schedule"))
     assert scheduler.load()[0]["when"] == "2030-01-02T09:30:00"
     assert "\u200e" not in snack_text(page) and "2030-01-02 09:30" in snack_text(page)
+
+
+def test_settings_keeps_model_choices(page, tmp_path):
+    from gexocreator.core import config as cfg
+    cfg.save_settings({"ui_lang": "en", "text_model": "gemini-3.5-flash", "tts_model": "gemini-3.8-flash-tts"})
+    go(page, 3)                                   # re-read settings into the view
+    assert field(page, "Text model (blank = auto)").value == "gemini-3.5-flash"
+    assert field(page, "Voice model (blank = auto)").value == "gemini-3.8-flash-tts"
+    field(page, "Text model (blank = auto)").value = "gemini-flash-latest"
+    field(page, "Voice model (blank = auto)").value = ""
+    click(page, button(page, "Save"))
+    saved = json.loads((tmp_path / "settings.json").read_text())
+    assert saved["text_model"] == "gemini-flash-latest" and saved["tts_model"] == ""
+
+
+def test_test_key_without_any_key_asks_for_one(page):
+    go(page, 3)
+    click(page, button(page, "Test key"))
+    assert "Add your Gemini API key first." in snack_text(page)
+
+
+def test_test_key_reports_how_many_models_work(page):
+    from gexocreator.core import gemini
+    seen = {}
+    def fake(key, timeout=15):
+        seen["key"] = key
+        return ["gemini-a", "gemini-b", "gemini-c"]
+    import types
+    real = gemini.list_models
+    gemini.list_models = fake
+    try:
+        go(page, 3)
+        field(page, "Gemini API key").value = "k-abc"
+        click(page, button(page, "Test key"))
+        assert seen["key"] == "k-abc"
+        assert "Key works: 3 models available" in snack_text(page)
+    finally:
+        gemini.list_models = real
+
+
+def test_test_key_reports_a_rejected_key_in_plain_words(page):
+    from gexocreator.core import gemini
+    real = gemini.list_models
+    def bad(key, timeout=15):
+        raise gemini.GeminiError("HTTP 403: API key not valid")
+    gemini.list_models = bad
+    try:
+        go(page, 3)
+        field(page, "Gemini API key").value = "nope"
+        click(page, button(page, "Test key"))
+        assert "The Gemini API key was rejected" in snack_text(page)
+    finally:
+        gemini.list_models = real
