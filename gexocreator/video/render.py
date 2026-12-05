@@ -188,8 +188,18 @@ class SceneRenderer:
             if y + H * 0.07 <= cap_top - H * 0.02 or bsize <= 20:
                 break
             bsize -= 2
-        mh = max(H * 0.03, min(H * 0.16, (cap_top - y - H * 0.04) / 1.4))
-        base = cap_top - H * 0.025 - mh * 0.35
+        if blocks:
+            mh = max(H * 0.03, min(H * 0.16, (cap_top - y - H * 0.04) / 1.4))
+            base = cap_top - H * 0.025 - mh * 0.35
+        else:
+            # no bullets (hook / outro): centre the title, rule and bars as one block instead of
+            # leaving the title at the top and the bars sunk to the caption, with a dead band between
+            mh = max(H * 0.03, min(H * 0.09, H * 0.09))
+            gap = H * 0.05
+            block_h = title_h + tf.size * 0.18 + 6 + gap + 6 + mh + 0.35 * (6 + mh)
+            top, bot = H * 0.10, cap_top - H * 0.04
+            ty = int(top + max(0.0, (bot - top - block_h) / 2))
+            base = ty + title_h + tf.size * 0.18 + 6 + gap + mh
         # one shared column for every bullet, so short and long ones line up
         row_w = max((max((w for _, w in bl[1]), default=0) + bl[4] * 3 for bl in blocks), default=0)
         self._lk = key

@@ -191,3 +191,22 @@ def test_bullets_share_one_column_in_both_languages():
             assert cols.size, f"no bullet dot drawn in the {lang} frame"
             xs.append(int(cols.min()) if side == "left" else int(cols.max()))
         assert max(xs) - min(xs) <= 1, f"{lang} bullets drifted across columns: {xs}"
+
+
+def test_no_bullet_scene_is_one_centred_block():
+    """Hook/outro scenes have no bullets, so the title, rule and bars must read as one block
+    instead of the title hugging the top with the bars sunk to the caption and a dead band between."""
+    from gexocreator.video.render import SceneRenderer
+    from gexocreator.core.project import Scene
+    for aspect, (W, H) in ASPECTS.items():
+        for lang in ("en", "ar"):
+            r = SceneRenderer(W, H, lang)
+            sc = Scene(title="Keep a consistent sleep schedule" if lang == "en" else "تحديد جدول نوم منتظم",
+                       narration="x y z", bullets=[])
+            L = r.layout(sc)
+            rule_bottom = L["ty"] + L["title_h"] + L["tf"].size * 0.18 + 6
+            bars_top = L["bars"][0] - 6 - L["bars"][1]
+            gap = bars_top - rule_bottom
+            assert 0 <= gap <= H * 0.12, (aspect, lang, gap)
+            # the block is centred, not glued to the top anchor
+            assert L["ty"] >= int(H * 0.10) - 1, (aspect, lang, L["ty"])

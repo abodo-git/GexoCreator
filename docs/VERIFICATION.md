@@ -96,6 +96,12 @@ Real runs, not mocks. Each entry was checked by looking at the produced file or 
 - Wrong token: rejected with 401. Binding a public address without GEXO_HOST_TOKEN: refused.
 - Frame from the host-rendered file: `docs/frames/host_1x1_ar_frame.png` (title rule clear of the Arabic descenders, caption and bars correct).
 
+**Scenes without bullets (hook / outro)**
+- Before: with no bullets the title stayed at the top anchor and the audio bars sank to the caption, leaving 361px of dead space in a 1024 square (35% of the frame).
+- Now: the title, accent rule and bars are measured as one block and centred in the band above the caption, with the bars a fixed 5% of the frame below the rule.
+- Frames: `docs/frames/nobullet_9x16_en.png`, `nobullet_9x16_ar.png`, `nobullet_16x9_en.png`, `nobullet_16x9_ar.png`, `nobullet_1x1_en.png`, `nobullet_1x1_ar.png`, plus `nobullet_video_9x16_ar.png` pulled from a rendered mp4 (not a direct frame call) to confirm the encoded video matches.
+- Test: `test_no_bullet_scene_is_one_centred_block` checks the rule-to-bars gap is 0-12% of the frame height and that the block is not glued to the top anchor, for all three aspects and both languages.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`
