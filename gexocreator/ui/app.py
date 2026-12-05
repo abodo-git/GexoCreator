@@ -165,6 +165,13 @@ def main(page: ft.Page):
     def L(k):
         return t(st["lang"], k)
 
+    def fit(w):
+        """The one place a control gets a width. A fixed number is a ceiling, never a size: it is
+        clamped to what the screen has left after the 24px body padding, so no field can be wider
+        than a phone. tests/test_widths.py fails on any literal width over 200 outside this helper."""
+        avail = (getattr(page, "width", None) or 0) - 48
+        return w if avail <= 0 else max(160, min(w, avail))
+
     def wide_screen():
         return (getattr(page, "width", None) or 0) >= 700
 
@@ -418,7 +425,7 @@ def main(page: ft.Page):
                             ft.TextButton(L("open_folder"), icon=ft.Icons.FOLDER_OPEN,
                                           on_click=lambda e: open_target(p.video_path, folder=True))], spacing=8, wrap=True)]
         cap_rtl = text_rtl(p.caption_text, is_rtl(st["lang"]))
-        cap = ft.TextField(label=L("caption"), value=p.caption_text, multiline=True, min_lines=2, max_lines=4, width=720,
+        cap = ft.TextField(label=L("caption"), value=p.caption_text, multiline=True, min_lines=2, max_lines=4, width=fit(720),
                            rtl=cap_rtl, text_align=ft.TextAlign.RIGHT if cap_rtl else ft.TextAlign.LEFT)
 
         def save_caption(e):
@@ -440,7 +447,7 @@ def main(page: ft.Page):
         # the leading LRM keeps the date in reading order inside an RTL page
         when = ft.TextField(label=L("when"), hint_text="\u200e" + L("when_hint"),
                             value="\u200e" + (datetime.datetime.now() + datetime.timedelta(hours=1)).strftime("%Y-%m-%d %H:%M"),
-                            width=320, text_align=ft.TextAlign.LEFT)
+                            width=fit(320), text_align=ft.TextAlign.LEFT)
         def cut_note(pid):
             """Say it on the row, before the user posts, when this platform will shorten the caption."""
             cf = publish_export.caption_fit(pid, p.caption_text or p.title, p.hashtags)
@@ -499,7 +506,7 @@ def main(page: ft.Page):
                     except OSError as ex:
                         snack(friendly(ex, st["lang"])); return
                     page.pop_dialog(); render(); snack(L("done"))
-                page.show_dialog(ft.AlertDialog(title=ft.Text(plat_.name), content=ft.Column(fields + [ft.Text(L("link_help"), size=12, text_align=ft.TextAlign.RIGHT if is_rtl(st["lang"]) else ft.TextAlign.LEFT, width=360)], tight=True, width=360),
+                page.show_dialog(ft.AlertDialog(title=ft.Text(plat_.name), content=ft.Column(fields + [ft.Text(L("link_help"), size=12, text_align=ft.TextAlign.RIGHT if is_rtl(st["lang"]) else ft.TextAlign.LEFT, width=fit(360))], tight=True, width=fit(360)),
                                                 actions=[ft.TextButton(L("cancel"), on_click=lambda ev: page.pop_dialog()), ft.FilledButton(L("save"), on_click=ok)]))
             def do_variant(e, pid=pid):
                 """Render this project at the aspect the platform wants, as a variant of the same project."""
@@ -583,20 +590,20 @@ def main(page: ft.Page):
 
     def settings_view():
         stg = config.load_settings()
-        key = ft.TextField(label=L("api_key"), password=True, can_reveal_password=True, value="", width=420,
+        key = ft.TextField(label=L("api_key"), password=True, can_reveal_password=True, value="", width=fit(420),
                            hint_text="••••••" if config.get_secret("gemini_key") else "")
         ui = ft.Dropdown(label=L("ui_language"), value=st["lang"], width=200,
                          options=[ft.DropdownOption("en", "English"), ft.DropdownOption("ar", "العربية")])
-        tmodel = ft.TextField(label=L("text_model"), value=stg.get("text_model", ""), width=420, text_align=ft.TextAlign.LEFT)
-        ttsmodel = ft.TextField(label=L("tts_model"), value=stg.get("tts_model", ""), width=420, text_align=ft.TextAlign.LEFT)
+        tmodel = ft.TextField(label=L("text_model"), value=stg.get("text_model", ""), width=fit(420), text_align=ft.TextAlign.LEFT)
+        ttsmodel = ft.TextField(label=L("tts_model"), value=stg.get("tts_model", ""), width=fit(420), text_align=ft.TextAlign.LEFT)
 
-        logo = ft.TextField(label=L("logo"), value=stg.get("logo_path", ""), width=420, text_align=ft.TextAlign.LEFT)
+        logo = ft.TextField(label=L("logo"), value=stg.get("logo_path", ""), width=fit(420), text_align=ft.TextAlign.LEFT)
 
         # what this key can actually use, filled in by Test key: he picks a model by reading it, not by guessing
         models_box = ft.Column([], spacing=4, visible=False)
 
-        host = ft.TextField(label=L("host"), value=stg.get("host_url", ""), width=420, text_align=ft.TextAlign.LEFT)
-        htok = ft.TextField(label=L("host_token"), password=True, can_reveal_password=True, width=420)
+        host = ft.TextField(label=L("host"), value=stg.get("host_url", ""), width=fit(420), text_align=ft.TextAlign.LEFT)
+        htok = ft.TextField(label=L("host_token"), password=True, can_reveal_password=True, width=fit(420))
 
         def test_key(e):
             k = (key.value or config.get_secret("gemini_key") or "").strip()
@@ -740,10 +747,10 @@ def main(page: ft.Page):
             # expand, not a fixed 720: a phone screen would push the move and delete buttons off it
             tt = ft.TextField(label=f"{L('scene')} {i + 1}", value=shown(sc.title), text_align=align(sc.title), expand=True)
             nn = ft.TextField(label=L("narration"), value=shown(sc.narration), multiline=True, min_lines=2, max_lines=4,
-                              text_align=align(sc.narration), width=720)
+                              text_align=align(sc.narration), width=fit(720))
             bb = ft.TextField(label=L("bullets"), value=shown("\n".join(sc.bullets)), multiline=True, min_lines=1, max_lines=3,
-                              text_align=align(" ".join(sc.bullets)), width=720)
-            im = ft.TextField(label=L("image"), value=sc.image_path, text_align=ft.TextAlign.LEFT, width=720)
+                              text_align=align(" ".join(sc.bullets)), width=fit(720))
+            im = ft.TextField(label=L("image"), value=sc.image_path, text_align=ft.TextAlign.LEFT, width=fit(720))
             boxes.append((tt, nn, bb, im))
             pal = ft.Dropdown(label=L("palette"), width=200, value=str(sc.style % 5),
                               options=[ft.DropdownOption(str(k), L(f"palette_{k}")) for k in range(5)])

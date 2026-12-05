@@ -291,6 +291,17 @@ Each known bug was put back, the suite run, then reverted with `git checkout`.
   so an overwide field looks fine to the tree. Needs a pixel check; open.
 - Unclickable Continue (resume card wrapped in a ListTile with a no-op tap): FAILS with "Continue left the resume card in place, so the tap did nothing". Reverted.
 
+## 2026-12-05 - one clamped width for every control
+
+The idea-field break passed the browser suite because Flutter clips the semantics tree to the viewport.
+The cause is fixed instead: `fit(w)` in `ui/app.py` is the only place a width over 200 is set; it clamps to
+the screen minus the 24px body padding (floor 160). `tests/test_widths.py` parses `app.py` and fails on any
+literal `width=` over 200 outside `ft.Image`. Break re-run (idea field `width=720`): FAILS with
+"app.py:345 ft.TextField(width=720) expected a width <= 200 or fit(720), got a fixed 720px on a 430px phone".
+Reverted. Unit suite 156 passed in 53s; browser suite 6 passed in 85s (run as two commands here because
+the sandbox call limit is 2 minutes; `python -m pytest tests -q` runs both).
+Unproven: that `fit` clamps correctly on a live resize; the browser tests run at one width (430).
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`
