@@ -8,9 +8,8 @@ measure the rendered page, not the widget tree.
 The viewport is 430x900, the narrowest screen the app has to survive. Every screen is measured at
 the top: nothing may stick out above the fold, past the sides, or be taller than the screen.
 
-Not yet covered: scrolling a long screen (Publish) and re-measuring. A wheel event does not reach
-the Flutter canvas through the semantics layer, so the vertical check only runs at the top of each
-screen. A control stranded past the end of a long list would still be missed.
+Long screens are scrolled by setting scrollTop on the semantics scroller (a wheel event never reaches the
+canvas) and measured again at the bottom.
 """
 from .harness import seed_project
 
@@ -167,3 +166,22 @@ def test_the_no_key_card_agrees_with_the_switch_beside_it(app_factory):
     assert a.wait_for_text("No Gemini API key yet"), f"no card: {a.texts()[:400]}"
     assert a.switch_state() == "false", \
         f"the card says turn Demo mode on but the switch reads {a.switch_state()!r}"
+
+
+def test_publish_scrolls_as_one_screen_and_its_last_control_clears_the_tab_bar(app_factory):
+    """Publish used to keep its header fixed (about 540px) and scroll only the platform list, which left
+    193px of scroll viewport on a phone. The whole screen has to scroll, and when it reaches the end
+    the last control must sit above the tab bar, not under it."""
+    a = app_factory(seed=_seed)
+    a.click_label("Editor project")
+    tab_top = min(n["y"] for n in a.nodes() if n["role"] == "tab")
+    regions = a.scrollers()
+    assert regions, "the publish screen has no scrolling region"
+    visible = max(r[1] for r in regions)
+    assert visible >= 500, (f"only {visible}px of the {VIEWPORT_H}px screen scrolls: the header is fixed and "
+                            f"takes the rest, so a phone sees a sliver of the platform list")
+    a.scroll_to_bottom()
+    controls = [n for n in a.nodes() if n["role"] in ("button", "switch", "textbox") and n["h"] > 0]
+    last = max(controls, key=lambda n: n["y"] + n["h"])
+    assert last["y"] + last["h"] <= tab_top, (f"after scrolling to the end the last control {_box(last)} ends at "
+                                              f"{last['y'] + last['h']}, under the tab bar at {tab_top}")

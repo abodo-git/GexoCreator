@@ -388,6 +388,15 @@ Seen by eye at 2x: `docs/frames/rtl_split_bracket_9x16.png` ("[2-minute" and "ru
 Tests: 8 in `tests/test_rtl_mixed.py`. Break: lone-bracket rule disabled -> fails. Restored -> passes.
 Not covered: nested brackets; a split pair whose halves touch Arabic rather than Latin.
 
+## 2026-12-05 Publish screen scroll
+
+Method: the earlier wheel-event scroll never moved the page. Setting scrollTop on the semantics scroller does, and Flutter builds the list lazily so scrollHeight grows until it settles (1313 -> 1481), which explains the earlier unexplained "last button under the tab bar" reading: it was taken mid-scroll.
+Finding: no control hidden under the tab bar. After the scroll settled the last Export pack ended at y=778, tab bar at 820 (screenshot checked).
+Real defect found by the same look: the header (banner, video, caption, Publish at, about 540px) was fixed and only the platform list scrolled, so a 900px phone gave the list a 193px scroll viewport.
+Fix: the whole Publish screen is one scrolling column (scroll viewport now 705px). Seen at the bottom of the scroll: `docs/frames/publish_scrolled_430.png`.
+Test: `test_publish_scrolls_as_one_screen_and_its_last_control_clears_the_tab_bar`. Break (old layout restored): fails with "only 193px of the 900px screen scrolls". Browser suite 7 passed.
+Not covered: scroll on Editor and Settings (they fit a phone with these seeds), and the Projects list with many projects.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`

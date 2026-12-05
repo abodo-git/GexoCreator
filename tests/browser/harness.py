@@ -114,18 +114,25 @@ class AppPage:
         self.page.wait_for_timeout(500)
         return self.page.evaluate("() => { const t = document.querySelector('textarea,input'); return t ? t.value : ''; }")
 
-    def scroll_to_bottom(self, steps: int = 14) -> None:
-        """Wheel down until the page stops moving, so the bottom of a long screen can be measured."""
+    SCROLLERS = """(go) => { const r = []; document.querySelectorAll('flt-semantics').forEach(e => {
+        const s = getComputedStyle(e);
+        if (s.overflowY === 'scroll' || s.overflowY === 'auto') {
+            if (go) e.scrollTop = e.scrollHeight; r.push([e.scrollHeight, e.clientHeight, e.scrollTop]); } });
+        return r; }"""
+
+    def scrollers(self):
+        """[scrollHeight, clientHeight, scrollTop] of every scrolling region: clientHeight is how much of
+        the screen a thumb can actually scroll."""
+        return self.page.evaluate(self.SCROLLERS, False)
+
+    def scroll_to_bottom(self, steps: int = 8) -> None:
+        """Set scrollTop on the semantics scroller (a wheel event does not reach the Flutter canvas).
+        Flutter builds a long list lazily, so scrollHeight grows as it goes: repeat until it stops."""
         last = None
         for _ in range(steps):
-            # a wheel event dispatched at a point bubbles to the engine; Playwright's own wheel does
-            # not reach the Flutter canvas under the semantics layer
-            self.page.evaluate("""() => { const el = document.elementFromPoint(215, 400) ||
-                document.querySelector('flt-glass-pane') || document.body;
-                el.dispatchEvent(new WheelEvent('wheel', {deltaY: 600, deltaMode: 0, bubbles: true, cancelable: true})); }""")
-            self.page.wait_for_timeout(300)
-            cur = max((n["y"] + n["h"] for n in self.nodes()), default=0)
-            if last is not None and cur >= last - 1:
+            cur = self.page.evaluate(self.SCROLLERS, True)
+            self.page.wait_for_timeout(900)
+            if cur == last:
                 return
             last = cur
 
