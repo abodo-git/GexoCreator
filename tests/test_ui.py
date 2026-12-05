@@ -353,7 +353,7 @@ def test_remote_render_sends_host_token_and_loads_returned_project(page, monkeyp
 
 def test_publish_view_plays_video_and_opens_its_folder(page, monkeypatch, tmp_path):
     make_project(page, monkeypatch)
-    assert has_text(page, "fake caption")            # the post caption is shown for checking
+    assert field(page, "Post caption").value == "fake caption"      # the post caption is editable
     calls = []
     monkeypatch.setattr(app, "subprocess", SimpleNamespace(Popen=lambda args: calls.append(args)))
     click(page, button(page, "Play"))
@@ -634,3 +634,22 @@ def test_dashboard_lists_scheduled_posts_and_cancels_them(page, monkeypatch):
 
 def test_no_queue_section_when_nothing_is_scheduled(page):
     assert not has_text(page, "Scheduled posts")
+
+
+def test_caption_can_be_edited_and_is_saved(page, monkeypatch, tmp_path):
+    make_project(page, monkeypatch)
+    pid = next((tmp_path / "projects").glob("*.json")).stem
+    field(page, "Post caption").value = "Edited caption #sleep"
+    click(page, button(page, "Save"))
+    assert Project.load(str(tmp_path / "projects" / f"{pid}.json")).caption_text == "Edited caption #sleep"
+    assert "Done" in snack_text(page)
+
+
+def test_edited_caption_reaches_the_export_pack(page, monkeypatch, tmp_path):
+    make_project(page, monkeypatch)
+    field(page, "Post caption").value = "Export me #sleep"
+    click(page, button(page, "Save"))
+    row = next(c for c in walk(page.controls) if isinstance(c, ft.ListTile) and label_of(c) == "TikTok")
+    click(page, button(SimpleNamespace(controls=[row]), "Export pack"))
+    pack = next((tmp_path / "projects").glob("*_export/tiktok"))
+    assert "Export me #sleep" in (pack / "caption.txt").read_text()

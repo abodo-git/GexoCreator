@@ -24,7 +24,8 @@ Real runs, not mocks. Each entry was checked by looking at the produced file or 
 **Screens, checked at desktop and phone width, English and Arabic**
 - Dashboard with the project menu and the delete confirmation: `docs/frames/dashboard_menu_en.png`, `dashboard_delete_dialog.png`, `dashboard_menu_phone_ar.png`.
 - Scheduled-post queue: `docs/frames/dashboard_queue_en.png`.
-- Publish screen (Play / Open folder / caption, responsive rows): `publish_desktop_en.png`, `publish_phone_ar.png`, `publish_phone_en.png`.
+- Publish screen (Play / Open folder, responsive rows): `publish_desktop_en.png`, `publish_phone_ar.png`, `publish_phone_en.png`.
+- Editable post caption on the publish screen: `publish_caption_en.png`, `publish_caption_ar_phone.png`.
 - New project (scene count, tone presets): `new_project_en.png`, `new_project_ar_phone.png`.
 - Settings (model fields, test key): `settings_phone_en.png`, `settings_desktop_ar.png`.
 - Editor with per-scene delete: `editor_scenes_en.png`.

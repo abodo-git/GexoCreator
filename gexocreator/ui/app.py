@@ -247,9 +247,15 @@ def main(page: ft.Page):
                             ft.TextButton(L("play"), icon=ft.Icons.PLAY_ARROW, on_click=lambda e: open_target(p.video_path)),
                             ft.TextButton(L("open_folder"), icon=ft.Icons.FOLDER_OPEN,
                                           on_click=lambda e: open_target(p.video_path, folder=True))], spacing=8, wrap=True)]
-        if p.caption_text:
-            info_col += [ft.Text(L("caption"), size=12, color=ft.Colors.OUTLINE),
-                         ft.Text(p.caption_text, selectable=True, size=12)]
+        cap = ft.TextField(label=L("caption"), value=p.caption_text, multiline=True, min_lines=2, max_lines=4, width=720,
+                           text_align=ft.TextAlign.RIGHT if p.lang == "ar" else ft.TextAlign.LEFT)
+
+        def save_caption(e):
+            p.caption_text = (cap.value or "").strip()
+            p.save(os.path.join(OUT, p.id + ".json"))
+            snack(L("done"))
+
+        info_col += [ft.Row([cap, ft.TextButton(L("save"), icon=ft.Icons.SAVE, on_click=save_caption)], spacing=8, wrap=True)]
         info = ft.Column(info_col, spacing=2, horizontal_alignment=ft.CrossAxisAlignment.START)
         # rtl=False keeps the date readable when the app language is Arabic
         # the leading LRM keeps the date in reading order inside an RTL page
