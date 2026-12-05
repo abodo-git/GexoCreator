@@ -24,7 +24,7 @@ def _which_scene(frame, styles):
     return int(np.argmin([np.abs(patch - np.array(PALETTES[s][1])).sum() for s in styles]))
 
 
-def _video(tmp_path, name, pause, transition="fade"):
+def _video(tmp_path, name, pause, transition="fade", last_pause=0.0, music="off"):
     b = MockBackend()
     scenes = []
     for i, style in enumerate((0, 2)):
@@ -33,7 +33,8 @@ def _video(tmp_path, name, pause, transition="fade"):
         sc.duration = b.tts(sc.narration, "Kore", sc.audio_path)
         scenes.append(sc)
     scenes[0].pause = pause
-    p = Project(scenes=scenes, aspect="9:16", music="off")
+    scenes[1].pause = last_pause
+    p = Project(scenes=scenes, aspect="9:16", music=music)
     out = str(tmp_path / f"{name}.mp4")
     render.render_video(p, out, workers=1)
     return p, out
@@ -92,3 +93,71 @@ def test_scene_len_clamps_and_old_projects_default_to_no_pause():
     assert scene_len(Scene(duration=3.0, pause=-5)) == scene_len(Scene(duration=3.0))
     assert scene_len(Scene(duration=3.0, pause=99)) == scene_len(Scene(duration=3.0)) + 10
     assert Scene(**{"title": "x"}).pause == 0.0
+
+
+def test_the_crossfade_follows_the_easing_curve_between_the_two_scenes(videos):
+    """Alpha of the mix, read off a background patch of decoded frames: 0 at the start of the transition,
+    1 at its end, in between on render.ease (smooth), not a jump and not a straight line."""
+    p, path = videos["plain"]
+    cut = scene_len(p.scenes[0])
+    A = _patch(_frame_at(path, cut - 0.15))
+    B = _patch(_frame_at(path, cut + TRANS + 0.15))
+    d = B - A
+    assert np.abs(d).sum() > 30, "the two scenes' backgrounds are too alike to measure a crossfade"
+    got, want = [], []
+    for k in range(1, 6):
+        x = k / 6
+        f = _patch(_frame_at(path, cut + x * TRANS))
+        got.append(float(np.dot(f - A, d) / np.dot(d, d)))
+        want.append(render.ease(x))
+    assert all(b >= a - 0.05 for a, b in zip(got, got[1:])), f"the mix goes backwards: {np.round(got, 2)}"
+    assert max(abs(g - w) for g, w in zip(got, want)) < 0.2, f"mix {np.round(got, 2)} against the ease curve {np.round(want, 2)}"
+    assert 0.3 < got[0] < 0.6 and got[-1] > 0.85, f"mix {np.round(got, 2)}: the fade does not run from scene 0 to scene 1"
+
+
+def _patch(frame):
+    return frame[1180:1260, 10:60].reshape(-1, 3).mean(axis=0)
+
+
+def test_with_music_on_the_pause_brings_the_bed_back_up(tmp_path):
+    from gexocreator.video import sfx
+    b = MockBackend()
+    scenes = []
+    for i in range(2):
+        sc = Scene(narration="Three short words", style=i)
+        sc.audio_path = str(tmp_path / f"m{i}.wav")
+        sc.duration = b.tts(sc.narration, "Kore", sc.audio_path)
+        scenes.append(sc)
+    scenes[0].pause = 2.0
+    durs = [scene_len(s) for s in scenes]
+    mixes = {}
+    for mood in ("calm", "off"):
+        out = str(tmp_path / f"mix_{mood}.wav")
+        render.build_audio(Project(scenes=scenes, music=mood), durs, out)
+        mixes[mood] = render.read_wav(out)
+    n = min(len(mixes["calm"]), len(mixes["off"]))
+    bed = mixes["calm"][:n] - mixes["off"][:n]
+    raw = sfx.music_bed(sum(durs) + 1.0, "calm")[:n]
+    bed = bed[:len(raw)]; raw = raw[:len(bed)]
+
+    def gain(a, b_):
+        a, b_ = int(a * sfx.SR), int(b_ * sfx.SR)
+        return float(np.dot(bed[a:b_], raw[a:b_]) / np.dot(raw[a:b_], raw[a:b_]))
+    s0 = scenes[0]
+    under = gain(render.LEAD + 0.3, render.LEAD + s0.duration - 0.3)
+    paused = gain(render.LEAD + s0.duration + 0.5, durs[0] - 0.5)     # inside the 2 s pause
+    assert abs(under - render.DUCK) < 0.08, f"gain under narration {under:.2f}, expected {render.DUCK}"
+    assert paused > 0.85, f"during the pause the bed is at {paused:.2f} of full level; it should come back up"
+
+
+def test_a_pause_on_the_last_scene_holds_it_and_lengthens_the_video(tmp_path_factory):
+    import os
+    os.environ["GEXO_X264_PRESET"] = "ultrafast"
+    d = tmp_path_factory.mktemp("lastpause")
+    p, path = _video(d, "last", 0.0, last_pause=2.0)
+    want = sum(scene_len(s) for s in p.scenes) + 1.0
+    got = _duration(path)
+    assert abs(got - want) < 0.25, f"video is {got:.2f}s, scene lengths add up to {want:.2f}s"
+    end = scene_len(p.scenes[0]) + scene_len(p.scenes[1])
+    assert _which_scene(_frame_at(path, end - 0.3), (0, 2)) == 1, "the last scene is not on screen during its own pause"
+    assert _which_scene(_frame_at(path, end - 1.6), (0, 2)) == 1, "the last scene is not held through the pause"

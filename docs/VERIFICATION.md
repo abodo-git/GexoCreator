@@ -445,6 +445,12 @@ Checked four nested cases (Latin pair with an inner pair, Arabic pair around an 
 Break: bracket-pair rule removed -> 2 fail, but only the Arabic-pair case and the earlier single-pair test; the three Latin-nested cases pass without the rule because the plain bidi algorithm already handles them. So those three are regression guards, not proof the rule is needed.
 Not covered: brackets split by wrapping inside a nested pair; unbalanced nesting.
 
+## 2026-12-05 Timing gaps closed (crossfade shape, pause with music, pause on last scene)
+
+- Crossfade: mix factor read from a background patch of decoded frames at 5 points: 0.44 0.76 0.89 0.95 0.98 against render.ease 0.42 0.70 0.88 0.96 1.00 (tolerance 0.2). The curve is ease-out, not smooth-step; my first bound assumed the wrong shape and failed, I fixed the test to the real curve. Break: linear blend -> fails, mix 0.16 0.37 0.53 0.66 0.87.
+- Pause with music on: bed gain measured by projection of the mixed minus unmixed track onto the raw bed. Under narration about DUCK (0.5), in the pause above 0.85. Break: duck over the full scene -> fails, 0.50 in the pause.
+- Pause on last scene: video length = sum of scene_len (pause included) + 1.0 s closing hold, within 0.25 s, last scene still on screen in the pause. Break: last-scene pause dropped from durations -> fails, video 5.67 s against 7.70 s.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`
