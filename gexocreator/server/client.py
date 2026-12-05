@@ -15,9 +15,14 @@ def _req(base, path, token=None, data=None):
 
 
 def render_remote(base, idea, out_path, token=None, lang="en", aspect="16:9", scenes=5,
-                  demo=False, progress=None, poll=1.0, max_wait=1800, project_out=None):
-    jid = json.loads(_req(base, "/jobs", token, {"idea": idea, "lang": lang, "aspect": aspect,
-                                                 "scenes": scenes, "demo": demo}).read())["id"]
+                  demo=False, progress=None, poll=1.0, max_wait=1800, project_out=None, project=None):
+    """Submit a render. With `project`, the host renders those exact scenes instead of scripting the
+    idea again, so a re-render produces the same video rather than a different one."""
+    body = {"idea": idea, "lang": lang, "aspect": aspect, "scenes": scenes, "demo": demo}
+    if project is not None:
+        from dataclasses import asdict
+        body["project"] = asdict(project) if hasattr(project, "scenes") else project
+    jid = json.loads(_req(base, "/jobs", token, body).read())["id"]
     t0 = time.time()
     misses = 0
     while time.time() - t0 < max_wait:

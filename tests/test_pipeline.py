@@ -247,3 +247,23 @@ def test_captions_never_end_on_a_function_word():
                 if last[-1] in ".،,؟!?:;۔" or len(c) < 3:
                     continue
                 assert last.strip('"\'»)”,،.؟!?:;').lower() not in FUNCTION_WORDS[lang], (lang, aspect, c)
+
+
+def test_voice_cache_revoices_only_changed_scenes(tmp_path):
+    """A re-render must re-voice the scenes whose text changed and reuse the rest, so new words never
+    play over an old recording."""
+    from gexocreator.core.pipeline import stage_voice
+    from gexocreator.core.gemini import MockBackend
+    from gexocreator.core.project import Scene
+    b = MockBackend()
+    calls = []
+    orig = b.tts
+    b.tts = lambda text, voice, out: (calls.append(text), orig(text, voice, out))[1]
+    cache = str(tmp_path / "cache")
+    p1 = Project(id="p1", voice="Kore", scenes=[Scene(narration="one two"), Scene(narration="three four")])
+    stage_voice(p1, b, str(tmp_path / "w1"), cache_dir=cache)
+    assert len(calls) == 2
+    p2 = Project(id="p2", voice="Kore", scenes=[Scene(narration="one two"), Scene(narration="three four changed")])
+    stage_voice(p2, b, str(tmp_path / "w2"), cache_dir=cache)
+    assert len(calls) == 3                      # only the edited scene was voiced again
+    assert p2.scenes[0].duration > 0 and p2.scenes[1].duration > 0

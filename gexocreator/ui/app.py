@@ -417,7 +417,7 @@ def main(page: ft.Page):
                     tmp = os.path.join(OUT, p.id + ".host.json")
                     render_remote(host_url, p.idea, mp4, config.get_secret("host_token") or None, p.lang, p.aspect,
                                   scenes=max(1, len(p.scenes)), demo=not config.get_secret("gemini_key"),
-                                  project_out=tmp)
+                                  project_out=tmp, project=p if p.scenes else None)
                     fresh = Project.load(tmp)
                     fresh.id = p.id          # same project, same entry in the list
                     fresh.video_path = mp4

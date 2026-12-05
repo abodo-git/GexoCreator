@@ -1,6 +1,6 @@
 """Pipeline: idea -> script -> voice -> video. Each stage is resumable and saves the project."""
 from __future__ import annotations
-import os
+import hashlib, os, shutil, wave
 from .project import Project, Scene
 from .gemini import GeminiBackend, MockBackend
 from . import config
@@ -27,11 +27,29 @@ def stage_script(p: Project, backend, n_scenes=5) -> Project:
     return p
 
 
-def stage_voice(p: Project, backend, workdir: str, progress=None) -> Project:
+def wav_duration(path: str) -> float:
+    with wave.open(path) as w:
+        return w.getnframes() / float(w.getframerate())
+
+
+def stage_voice(p: Project, backend, workdir: str, progress=None, cache_dir: str = "") -> Project:
+    """Narrate every scene. With a cache_dir the audio is keyed by the backend, the voice and the exact
+    narration text, so a re-render re-voices only the scenes whose text changed and reuses the rest -
+    new text must never be played over the old recording."""
     os.makedirs(workdir, exist_ok=True)
+    tag = f"{type(backend).__name__}:{getattr(backend, 'model', '')}:{p.voice}"
+    if cache_dir:
+        os.makedirs(cache_dir, exist_ok=True)
     for i, sc in enumerate(p.scenes):
         out = os.path.join(workdir, f"{p.id}_scene{i}.wav")
-        sc.duration = backend.tts(sc.narration, p.voice, out)
+        key = os.path.join(cache_dir, hashlib.sha1(f"{tag}|{sc.narration}".encode()).hexdigest() + ".wav") if cache_dir else ""
+        if key and os.path.exists(key):
+            shutil.copyfile(key, out)
+            sc.duration = wav_duration(out)
+        else:
+            sc.duration = backend.tts(sc.narration, p.voice, out)
+            if key:
+                shutil.copyfile(out, key)
         sc.audio_path = out
         if progress:
             progress((i + 1) / len(p.scenes))

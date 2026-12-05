@@ -855,12 +855,16 @@ def test_publish_rerender_on_host_keeps_one_project(page, monkeypatch, tmp_path)
     click(page, button(page, "Save"))
     go(page, 2)
 
+    sent = {}
+
     def fake(base, idea, out_path, *a, **kw):
+        sent.update(kw)
         open(out_path, "wb").write(b"x")
         Project(idea=idea, title="Host title", stage="video").save(kw["project_out"])
         return out_path
     monkeypatch.setattr(hostclient, "render_remote", fake)
     click(page, button(page, "Re-render on host"))
+    assert sent["project"] is not None and len(sent["project"].scenes) == 2   # exact scenes, not a re-script
     files = [f for f in os.listdir(app.OUT) if f.endswith(".json")]
     assert files == [pid + ".json"], files            # still one project, same id
     again = Project.load(os.path.join(app.OUT, pid + ".json"))

@@ -141,10 +141,12 @@ Real runs, not mocks. Each entry was checked by looking at the produced file or 
 - Late-kill stress run: four 16:9 jobs, two workers, killed when two were at video 22% and two were still queued. After the restart exactly two read `interrupted` with the message, and the two that never began were re-queued and finished on their own.
 - Tests: `test_interrupted_host_job_offers_to_send_again`, `test_client_reports_an_interrupted_job`, `test_client_retries_a_blipped_link`.
 
-**Re-rendering from the publish screen keeps one project**
-- Seeded a project on disk, opened it from the projects list, clicked "Re-render on host" against a real host, then loaded a fresh session to read the list.
-- Result: `docs/frames/publish_rerender_host.png` (the button on the publish screen) and `docs/frames/publish_rerender_one_entry.png` (the projects list afterwards: one entry, same id, now carrying the host's render).
-- The projects directory held exactly `seed0001.json` and `seed0001.mp4` afterwards, so the re-render wrote back into the same project instead of adding a second one.
+**Re-rendering from the publish screen keeps one project, and keeps its scenes**
+- Two modes on the host now: `{idea, scenes}` scripts the idea (the default for a new project), and a job carrying `project` renders those exact scenes with no re-scripting.
+- In exact-scenes mode the host narrates every scene itself from a cache keyed on backend, voice and the exact narration text, so a re-render re-voices only the scenes whose text changed and reuses the rest.
+- Proof: seeded a 3-scene project on disk, opened it from the projects list, clicked "Re-render on host" against a real host, then loaded a fresh session. The project kept its id, its title "Five tips for better sleep" and its scenes "Tip 1..3" - the host did not re-script it - while the video was replaced by the host's render (1280x720, 3 s). The projects directory still held exactly one json and one mp4, and the host's voice cache held three wavs.
+- Frames: `docs/frames/publish_rerender_host.png` (the button), `docs/frames/publish_rerender_one_entry.png` (the list afterwards).
+- Tests: `test_host_renders_the_scenes_it_is_given`, `test_voice_cache_revoices_only_changed_scenes`, and the publish re-render test now also asserts the exact project is sent.
 
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`

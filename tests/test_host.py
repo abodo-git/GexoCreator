@@ -177,3 +177,32 @@ def test_client_retries_a_blipped_link(tmp_path, monkeypatch):
     monkeypatch.setattr(client, "_req", fake_req)
     out = client.render_remote("http://127.0.0.1:1", "x", str(tmp_path / "o.mp4"), poll=0.01)
     assert open(out, "rb").read() == b"ftypDATA"
+
+
+def test_host_renders_the_scenes_it_is_given(tmp_path, monkeypatch):
+    """Exact-scenes mode: the host renders the project it is handed instead of scripting the idea, and
+    it narrates every scene itself so the audio always matches the text."""
+    from dataclasses import asdict
+    from gexocreator.core.project import Project, Scene
+    monkeypatch.setenv("GEXO_X264_PRESET", "ultrafast")
+    root = tmp_path / "h"
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(str(root), None))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_port}"
+    proj = Project(id="keepme", idea="x", title="My exact title", lang="en", aspect="16:9",
+                   scenes=[Scene(title="Scene A", narration="alpha beta"),
+                           Scene(title="Scene B", narration="gamma delta")])
+    body = json.dumps({"idea": "x", "demo": True, "scenes": 2, "project": asdict(proj)}).encode()
+    jid = json.loads(urllib.request.urlopen(urllib.request.Request(base + "/jobs", data=body)).read())["id"]
+    for _ in range(180):
+        st = json.loads(urllib.request.urlopen(f"{base}/jobs/{jid}").read())
+        if st["status"] in ("done", "error", "interrupted"): break
+        time.sleep(1)
+    assert st["status"] == "done", st
+    raw = urllib.request.urlopen(f"{base}/jobs/{jid}/project").read()
+    p = json.loads(raw)
+    assert [s["title"] for s in p["scenes"]] == ["Scene A", "Scene B"]
+    assert p["title"] == "My exact title" and p["id"] == "keepme"
+    assert all(s["duration"] > 0 for s in p["scenes"])
+    assert len(os.listdir(root / "voice-cache")) == 2
+    srv.shutdown()

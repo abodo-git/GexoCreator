@@ -8,8 +8,8 @@ that was mid-render when the process died comes back as 'interrupted' instead of
 """
 import json, os, queue, subprocess, threading, time, uuid, tempfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from ..core.project import Project
-from ..core.pipeline import run_all
+from ..core.project import Project, Scene
+from ..core.pipeline import get_backend, run_all, stage_video, stage_voice
 
 TERMINAL = ("done", "error", "interrupted")
 
@@ -129,6 +129,19 @@ class JobStore:
         return requeue
 
 
+def project_from_payload(d):
+    """Rebuild a project from a job payload. The audio never travels with it: the host narrates every
+    scene itself, from a cache keyed on the text, so a re-render can never play old audio under new words."""
+    from dataclasses import fields
+    d = dict(d or {})
+    scenes = [Scene(**s) for s in d.pop("scenes", [])]
+    for sc in scenes:
+        sc.audio_path = ""
+        sc.duration = 0.0
+    keep = {f.name for f in fields(Project)} - {"scenes", "video_path"}
+    return Project(scenes=scenes, **{k: v for k, v in d.items() if k in keep})
+
+
 class RenderPool:
     """A fixed set of workers pulling from a real queue, so 'queued' means waiting for a worker."""
 
@@ -157,7 +170,8 @@ class RenderPool:
 
     def _run(self, jid):
         body = (self.store.jobs.get(jid) or {}).get("body") or {}
-        self.store.update(jid, status="running", stage="script", progress=0.0)
+        exact = bool(body.get("project"))
+        self.store.update(jid, status="running", stage="voice" if exact else "script", progress=0.0)
         state = {"stage": None, "p": -1.0}
 
         def prog(stage, frac):
@@ -168,10 +182,20 @@ class RenderPool:
             state["stage"], state["p"] = stage, frac
             self.store.update(jid, persist=persist, stage=stage, progress=frac)
 
-        p = Project(idea=body["idea"], lang=body.get("lang", "en"), aspect=body.get("aspect", "16:9"))
-        p = run_all(p, os.path.join(self.root, jid), bool(body.get("demo")), prog, int(body.get("scenes", 5)))
+        workdir = os.path.join(self.root, jid)
+        if exact:
+            # render these scenes as given: no re-scripting, so the video matches what the client holds
+            p = project_from_payload(body["project"])
+            backend = get_backend(bool(body.get("demo")))
+            stage_voice(p, backend, workdir, lambda f: prog("voice", f),
+                        cache_dir=os.path.join(self.root, "voice-cache"))
+            stage_video(p, workdir, lambda f: prog("video", f))
+            p.save(os.path.join(workdir, f"{p.id}.json"))
+        else:
+            p = Project(idea=body["idea"], lang=body.get("lang", "en"), aspect=body.get("aspect", "16:9"))
+            p = run_all(p, workdir, bool(body.get("demo")), prog, int(body.get("scenes", 5)))
         self.store.update(jid, status="done", stage="video", progress=1.0, video=p.video_path,
-                          project=os.path.join(self.root, jid, f"{p.id}.json"))
+                          project=os.path.join(workdir, f"{p.id}.json"))
 
 
 def make_handler(root, token=None, pool=None):
