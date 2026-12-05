@@ -179,6 +179,14 @@ Real runs, not mocks. Each entry was checked by looking at the produced file or 
 - Evidence: `docs/frames/layout_sheet_9x16.png` and `layout_sheet_16x9.png` are real rendered frames of a 2-bullet scene, a 3-bullet scene and a long two-line title, side by side, at 720x1280 and 1280x720. Also `layout_2bullets_9x16.png` and `layout_longtitle_16x9.png` full size.
 - Tests: `test_bars_hang_a_fixed_gap_under_the_last_bullet_in_every_aspect`, `test_the_scene_block_is_centred_in_the_band_above_the_caption`, `test_a_two_line_title_keeps_the_block_inside_the_band`, `test_a_two_bullet_scene_has_no_hole_in_the_middle`, `test_the_bar_box_shrinks_to_the_narration_it_carries`.
 
+**The scene editor: reorder, palette, transition, rebuild one project**
+- Each scene row carries move up, move down and delete, plus a palette dropdown (five palettes) and a transition dropdown (fade, slide, zoom, wipe). A Save button commits the look without re-rendering.
+- Re-render rebuilds only that project and now passes `cache_dir` to `stage_voice`, so a scene whose narration did not change is never re-voiced; only edited text is sent to TTS again.
+- Bug found while verifying in a real browser: the scene title field was a fixed 720px wide, which pushed the move and delete buttons off a phone screen. The field expands now, and the buttons sit beside it at phone width.
+- Evidence, driven in a real browser (phone viewport): moved scene 2 above scene 1, switched scene 1's palette to Forest, saved, then hit Re-render. The project JSON went `[Beta, Alpha]` with styles `[3, 0]`; the rebuilt mp4's first frame is "Beta scene" in the green Forest palette. The second project on disk kept the same mp4 mtime and size, so only the edited project was rebuilt.
+- Frames: `docs/frames/editor_en.png`, `editor_ar.png` (the editor in both directions), `editor_reordered_en.png` (after the move and the palette change), `editor_rebuilt_frames.png` (two frames of the rebuilt video).
+- Tests: `test_editor_reorders_scenes_and_saves_the_order`, `test_editor_saves_a_scene_palette_and_transition`, `test_editor_rebuild_reuses_the_voice_cache`, `test_the_editor_speaks_arabic`.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`

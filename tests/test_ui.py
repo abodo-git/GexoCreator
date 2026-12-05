@@ -275,7 +275,7 @@ def test_editor_edits_persist_and_return_to_publish(page, monkeypatch, tmp_path)
 
     from gexocreator.core import pipeline
     monkeypatch.setattr(pipeline, "get_backend", lambda demo=False: object())
-    monkeypatch.setattr(pipeline, "stage_voice", lambda p, b, wd, prog=None: p)
+    monkeypatch.setattr(pipeline, "stage_voice", lambda p, b, wd, prog=None, cache_dir="": p)
 
     def fake_video(p, wd, prog=None):
         p.video_path = os.path.join(wd, p.id + ".mp4")
@@ -961,3 +961,65 @@ def test_the_variant_button_speaks_arabic(monkeypatch, tmp_path):
     switch_to_arabic(pg)
     go(pg, 2)
     assert "تصيير 9:16 لـ TikTok" in clickable_labels(pg), clickable_labels(pg)
+
+
+# ---------- the editor: reorder, palette, transition, and a rebuild that reuses the voice cache
+def open_editor(pg):
+    click(pg, button(pg, "Edit scenes"))
+
+
+def test_editor_reorders_scenes_and_saves_the_order(page, monkeypatch, tmp_path):
+    make_project(page, monkeypatch)
+    pid = next((tmp_path / "projects").glob("*.json")).stem
+    open_editor(page)
+    field(page, "Scene 1").value = "First"
+    field(page, "Scene 2").value = "Second"
+    ups = [c for c in walk(page.controls) if getattr(c, "tooltip", None) == "Move up"]
+    click(page, ups[1])                      # the second scene moves above the first
+    saved = Project.load(str(tmp_path / "projects" / f"{pid}.json"))
+    assert [s.title for s in saved.scenes] == ["Second", "First"]
+
+
+def test_editor_saves_a_scene_palette_and_transition(page, monkeypatch, tmp_path):
+    make_project(page, monkeypatch)
+    pid = next((tmp_path / "projects").glob("*.json")).stem
+    open_editor(page)
+    pals = [c for c in walk(page.controls) if isinstance(c, ft.Dropdown) and c.label == "Palette"]
+    trans = [c for c in walk(page.controls) if isinstance(c, ft.Dropdown) and c.label == "Transition"]
+    assert len(pals) == 2 and len(trans) == 2
+    pals[0].value = "3"
+    trans[0].value = "zoom"
+    click(page, button(page, "Save"))
+    saved = Project.load(str(tmp_path / "projects" / f"{pid}.json"))
+    assert saved.scenes[0].style == 3 and saved.scenes[0].transition == "zoom"
+    assert saved.scenes[1].style != 3 or saved.scenes[1].transition != "zoom"
+
+
+def test_editor_rebuild_reuses_the_voice_cache(page, monkeypatch, tmp_path):
+    make_project(page, monkeypatch)
+    open_editor(page)
+    from gexocreator.core import pipeline
+    seen = {}
+    monkeypatch.setattr(pipeline, "get_backend", lambda demo=False: object())
+    def voice(p, b, wd, prog=None, cache_dir=""):
+        seen["cache"] = cache_dir
+        return p
+    monkeypatch.setattr(pipeline, "stage_voice", voice)
+    def fake_video(p, wd, prog=None):
+        p.video_path = os.path.join(wd, p.id + ".mp4")
+        open(p.video_path, "wb").write(b"x")
+        return p
+    monkeypatch.setattr(pipeline, "stage_video", fake_video)
+    click(page, button(page, "Re-render"))
+    assert seen["cache"] == os.path.join(app.OUT, "voice-cache")
+
+
+def test_the_editor_speaks_arabic(monkeypatch, tmp_path):
+    pg = build(monkeypatch, tmp_path, width=390)
+    make_project(pg, monkeypatch)
+    switch_to_arabic(pg)
+    go(pg, 2)
+    click(pg, button(pg, "تعديل المشاهد"))
+    labels = [getattr(c, "label", None) for c in walk(pg.controls) if isinstance(c, ft.Dropdown)]
+    assert "لوحة الألوان" in labels and "الانتقال" in labels, labels
+    assert by_tooltip(pg, "تحريك لأعلى")

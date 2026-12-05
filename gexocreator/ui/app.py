@@ -561,7 +561,7 @@ def main(page: ft.Page):
         p = st["current"]
         if not p:
             return ft.Text(L("no_projects"))
-        boxes, heads = [], []
+        boxes, heads, looks = [], [], []
         ui_rtl = is_rtl(st["lang"])
 
         def align(text):
@@ -569,13 +569,28 @@ def main(page: ft.Page):
 
         def collect():
             """Copy what is on screen into the project before any structural change."""
-            for sc, (tt, nn, bb, im) in zip(p.scenes, boxes):
+            for sc, (tt, nn, bb, im), (pal, tr) in zip(p.scenes, boxes, looks):
                 sc.title, sc.narration = tt.value, nn.value
                 sc.image_path = im.value.strip()
                 sc.bullets = [x.strip() for x in bb.value.splitlines() if x.strip()][:3]
+                if pal.value is not None:
+                    sc.style = int(pal.value)
+                if tr.value:
+                    sc.transition = tr.value
 
         def persist():
             p.save(os.path.join(OUT, f"{p.id}.json"))
+
+        def move_scene(i, delta):
+            collect()
+            j = i + delta
+            if not (0 <= j < len(p.scenes)):
+                return
+            p.scenes[i], p.scenes[j] = p.scenes[j], p.scenes[i]
+            persist(); render(); snack(L("done"))
+
+        def save_look(e):
+            collect(); persist(); render(); snack(L("done"))
 
         def add_scene(e):
             collect()
@@ -593,16 +608,28 @@ def main(page: ft.Page):
                          ft.FilledButton(L("delete"), on_click=yes)]))
 
         for i, sc in enumerate(p.scenes):
-            tt = ft.TextField(label=f"{L('scene')} {i + 1}", value=sc.title, text_align=align(sc.title), width=720)
+            # expand, not a fixed 720: a phone screen would push the move and delete buttons off it
+            tt = ft.TextField(label=f"{L('scene')} {i + 1}", value=sc.title, text_align=align(sc.title), expand=True)
             nn = ft.TextField(label=L("narration"), value=sc.narration, multiline=True, min_lines=2, max_lines=4,
                               text_align=align(sc.narration), width=720)
             bb = ft.TextField(label=L("bullets"), value="\n".join(sc.bullets), multiline=True, min_lines=1, max_lines=3,
                               text_align=align(" ".join(sc.bullets)), width=720)
             im = ft.TextField(label=L("image"), value=sc.image_path, text_align=ft.TextAlign.LEFT, width=720)
             boxes.append((tt, nn, bb, im))
-            heads.append(ft.Row([tt, ft.IconButton(ft.Icons.DELETE_OUTLINE, tooltip=L("delete_scene"),
-                                                   disabled=len(p.scenes) <= 1,
-                                                   on_click=lambda e, i=i: del_scene(i))], spacing=4))
+            pal = ft.Dropdown(label=L("palette"), width=200, value=str(sc.style % 5),
+                              options=[ft.DropdownOption(str(k), L(f"palette_{k}")) for k in range(5)])
+            tr = ft.Dropdown(label=L("transition"), width=180, value=sc.transition,
+                             options=[ft.DropdownOption(x, L("trans_" + x)) for x in ("fade", "slide", "zoom", "wipe")])
+            looks.append((pal, tr))
+            heads.append(ft.Row([tt,
+                                 ft.IconButton(ft.Icons.ARROW_UPWARD, tooltip=L("move_up"), disabled=i == 0,
+                                               on_click=lambda e, i=i: move_scene(i, -1)),
+                                 ft.IconButton(ft.Icons.ARROW_DOWNWARD, tooltip=L("move_down"),
+                                               disabled=i == len(p.scenes) - 1,
+                                               on_click=lambda e, i=i: move_scene(i, 1)),
+                                 ft.IconButton(ft.Icons.DELETE_OUTLINE, tooltip=L("delete_scene"),
+                                               disabled=len(p.scenes) <= 1,
+                                               on_click=lambda e, i=i: del_scene(i))], spacing=4))
         bar = ft.ProgressBar(value=0, visible=False)
         status = ft.Text("")
         btn = ft.FilledButton(L("rerender"), icon=ft.Icons.REFRESH)
@@ -617,7 +644,9 @@ def main(page: ft.Page):
                 try:
                     def pv(f): status.value = f"{L('step_voice')} {int(f * 100)}%"; bar.value = f / 2; page.update()
                     def pr(f): status.value = f"{L('step_video')} {int(f * 100)}%"; bar.value = 0.5 + f / 2; page.update()
-                    stage_voice(p, get_backend(not config.get_secret("gemini_key")), OUT, pv)
+                    # the voice cache: a scene whose narration did not change is never re-voiced
+                    stage_voice(p, get_backend(not config.get_secret("gemini_key")), OUT, pv,
+                                cache_dir=os.path.join(OUT, "voice-cache"))
                     stage_video(p, OUT, pr)
                     p.save(os.path.join(OUT, f"{p.id}.json"))
                     st["view"] = 2
@@ -627,9 +656,10 @@ def main(page: ft.Page):
             threading.Thread(target=work, daemon=True).start()
         btn.on_click = go
         cols = []
-        for head, (tt, nn, bb, im) in zip(heads, boxes):
-            cols += [head, nn, bb, im, ft.Divider()]
-        return ft.Column(cols + [ft.Row([btn, add_btn], spacing=8), bar, status],
+        for head, (tt, nn, bb, im), (pal, tr) in zip(heads, boxes, looks):
+            cols += [head, ft.Row([pal, tr], spacing=8, wrap=True), nn, bb, im, ft.Divider()]
+        save_btn = ft.TextButton(L("save"), icon=ft.Icons.SAVE, on_click=save_look)
+        return ft.Column(cols + [ft.Row([btn, save_btn, add_btn], spacing=8), bar, status],
                          spacing=10, scroll=ft.ScrollMode.AUTO, expand=True)
 
     VIEWS = [projects_view, new_view, publish_view, settings_view, edit_view]
