@@ -71,3 +71,11 @@ def test_a_bracket_around_a_latin_phrase_at_line_end_is_not_split_or_mirrored():
     assert "(Docs)" in v and v.startswith("iPhone 15 Pro"), f"bracketed Latin phrase was split or mirrored: {v!r}"
     w = shape("قاعدة [Google Docs] هنا", True)
     assert "[Google Docs]" in w, f"{w!r}"
+
+
+def test_a_bracket_pair_split_by_wrapping_keeps_each_half_with_its_latin_word():
+    first = shape("قاعدة [2-minute", True)
+    second = shape("rule]", True)
+    assert second == "rule]", f"closing half of a split pair left its word: {second!r}"
+    assert first.startswith("[2-minute") or "[2-minute" in first, f"opening half left its word: {first!r}"
+    assert shape("قاعدة (Notion", True).count("(") == 1 and "(Notion" in shape("قاعدة (Notion", True)

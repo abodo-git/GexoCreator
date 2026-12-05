@@ -380,6 +380,14 @@ Seen by eye: `docs/frames/rtl_mixed2_9x16.png` (2-minute rule, iPhone 15 Pro (Do
 Tests: 7 in `tests/test_rtl_mixed.py`; unit suite 197 passed. Breaks: mark removed from the number token -> fails; mark removed from the bracket rule -> fails; bracket mirroring swapped -> fails.
 Not covered: a bracket pair split across two wrapped lines; nested brackets.
 
+## 2026-12-05 RTL: bracket pair split by line wrapping
+
+Defect: when wrapping split "[2-minute rule]" over two lines, each lone bracket was treated as a right-to-left neutral, so the closing bracket jumped to the far end and the opening one floated away from its word.
+Fix: a lone bracket (its partner is not on the line) next to a Latin word gets a left-to-right mark, so it stays with that word.
+Seen by eye at 2x: `docs/frames/rtl_split_bracket_9x16.png` ("[2-minute" and "rule]" each hug their word; "(Notion يوميا)" and "(Docs)" unchanged).
+Tests: 8 in `tests/test_rtl_mixed.py`. Break: lone-bracket rule disabled -> fails. Restored -> passes.
+Not covered: nested brackets; a split pair whose halves touch Arabic rather than Latin.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`

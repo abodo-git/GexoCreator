@@ -114,5 +114,11 @@ def shape(s, rtl=False):
     # A bracket pair around a Latin phrase must stay one left-to-right unit: python-bidi leaves the closing
     # bracket at the line end as a lone right-to-left neutral and mirrors it to the wrong side.
     s = re.sub(r"([(\[{])([^()\[\]{}\u0600-\u06ff]*[A-Za-z][^()\[\]{}\u0600-\u06ff]*)([)\]}])", "\u200e\\1\\2\\3\u200e", s)
+    # A pair split by line wrapping leaves a lone bracket next to a Latin word. Keep it with that word.
+    for o, c in ("()", "[]", "{}"):
+        if o in s and c not in s:
+            s = re.sub(r"(?<!\u200e)(" + re.escape(o) + r")(?=\u200e?[A-Za-z0-9])", "\u200e\\1", s)
+        if c in s and o not in s:
+            s = re.sub(r"(?<=[A-Za-z0-9])(" + re.escape(c) + r")", "\\1\u200e", s)
     out = get_display(arabic_reshaper.reshape(s), base_dir="R" if rtl else None)
     return out.replace("\u200e", "")
