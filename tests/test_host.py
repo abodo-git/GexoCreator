@@ -66,7 +66,7 @@ def test_recover_marks_unfinished_jobs_interrupted(tmp_path):
     a = JobStore(str(tmp_path))
     a.create("j1", {"idea": "x"}); a.update("j1", status="running", stage="video")
     a.create("j2", {"idea": "y"}); a.update("j2", status="done", stage="video", video="")
-    b = JobStore(str(tmp_path)); b.recover()
+    b = JobStore(str(tmp_path)); assert b.recover() == []
     assert b.view("j1")["status"] == "interrupted" and "again" in b.view("j1")["error"]
     assert b.view("j2")["status"] == "done"       # terminal jobs are left alone
 
@@ -110,3 +110,17 @@ def test_pool_runs_no_more_than_its_workers(tmp_path, monkeypatch):
         time.sleep(0.1)
     assert len(done) == 5 and max(peak) == 2
     assert all(store.view(f"j{i}")["status"] == "done" for i in range(5))
+
+
+def test_recover_requeues_jobs_that_never_started(tmp_path):
+    """A job still waiting for a worker lost nothing when the host died, so it goes back in line in
+    submission order instead of asking the client to submit it again."""
+    from gexocreator.server.host import JobStore
+    a = JobStore(str(tmp_path))
+    a.create("j1", {"idea": "one"}); a.create("j2", {"idea": "two"}); a.create("j3", {"idea": "three"})
+    a.update("j3", status="running", stage="video")
+    b = JobStore(str(tmp_path)); requeue = b.recover()
+    assert requeue == ["j1", "j2"]                       # submission order, and only the ones that never began
+    assert b.view("j1")["status"] == "queued" and b.view("j2")["status"] == "queued"
+    assert b.view("j3")["status"] == "interrupted"
+    assert b.jobs["j1"]["body"]["idea"] == "one"          # the payload is on disk, so no client needed

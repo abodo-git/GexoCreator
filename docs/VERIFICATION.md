@@ -127,6 +127,12 @@ Real runs, not mocks. Each entry was checked by looking at the produced file or 
 - Stress run: four 16:9 jobs submitted at once with one worker -> 1 running, 3 queued. SIGKILL mid-render, restart on the same root -> all four read `interrupted`. A fresh job after the restart rendered in 25 s and downloaded as a valid mp4. Registry on disk held all five jobs.
 - Tests: `test_registry_survives_a_restart`, `test_recover_marks_unfinished_jobs_interrupted`, `test_recover_keeps_a_finished_video`, `test_pool_runs_no_more_than_its_workers`.
 
+**Host: a job that never started goes back in line**
+- `recover()` now returns the ids of jobs whose status is still `queued`, in submission order, and `serve()` submits them to the pool once the workers exist. The payload (`idea`, language, aspect, scene count, demo) is already in `jobs.json`, so nothing is needed from the client.
+- A job that had started rendering is still marked `interrupted` with the same message; only jobs that never began are re-run.
+- Stress run: four 16:9 jobs, two workers, SIGKILL and restart on the same root. All four finished after the restart and a requeued job downloaded as a valid mp4.
+- Test: `test_recover_requeues_jobs_that_never_started` checks the order, that only queued jobs come back, that a started job stays interrupted, and that the payload is on disk.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`

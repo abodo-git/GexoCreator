@@ -97,12 +97,20 @@ class JobStore:
             return out
 
     def recover(self):
-        """Called once at startup. A job that was mid-render cannot resume: mark it interrupted so the
-        client can offer to submit it again, and only mark done what actually finished on disk."""
+        """Called once at startup. Returns the ids of jobs that never started, in submission order, so
+        the caller can put them back in line once the pool is up: a job that was still waiting lost
+        nothing, so the client should not have to submit it again. A job that was mid-render cannot
+        resume and is marked interrupted, and only what really finished on disk is marked done."""
+        requeue = []
         with self.lock:
             changed = False
-            for jid, j in self.jobs.items():
+            for jid, j in sorted(self.jobs.items(), key=lambda kv: kv[1].get("created", 0)):
                 if j.get("status") in TERMINAL:
+                    continue
+                if j.get("status") == "queued":
+                    j.update(stage="queued", progress=0.0)
+                    requeue.append(jid)
+                    changed = True
                     continue
                 vid = j.get("video") or ""
                 if not _finished_video(vid):
@@ -118,6 +126,7 @@ class JobStore:
                 changed = True
             if changed:
                 self._save()
+        return requeue
 
 
 class RenderPool:
@@ -222,8 +231,10 @@ def serve(host="127.0.0.1", port=8765, root=None):
     if host not in ("127.0.0.1", "localhost") and not tok:
         raise SystemExit("Refusing to listen on a public address without GEXO_HOST_TOKEN")
     store = JobStore(root)
-    store.recover()
+    requeue = store.recover()
     pool = RenderPool(store, root)
+    for jid in requeue:      # submission order, after the workers exist
+        pool.submit(jid)
     srv = ThreadingHTTPServer((host, port), make_handler(root, tok, pool))
     srv.serve_forever()
 
