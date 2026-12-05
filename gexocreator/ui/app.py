@@ -155,6 +155,9 @@ def list_projects():
     return list_projects_with_errors()[0]
 
 
+PAUSES = ["0", "0.5", "1", "2", "3"]
+
+
 def main(page: ft.Page):
     st = {"lang": config.load_settings().get("ui_lang", "en"), "view": 0, "current": None, "busy": False}
     page.title = "GexoCreator"
@@ -672,7 +675,7 @@ def main(page: ft.Page):
 
         def collect():
             """Copy what is on screen into the project before any structural change."""
-            for sc, (tt, nn, bb, im), (pal, tr) in zip(p.scenes, boxes, looks):
+            for sc, (tt, nn, bb, im), (pal, tr, pz) in zip(p.scenes, boxes, looks):
                 sc.title, sc.narration = plain(tt.value), plain(nn.value)
                 sc.image_path = plain(im.value).strip()
                 sc.bullets = [plain(x).strip() for x in (bb.value or "").splitlines() if plain(x).strip()][:3]
@@ -680,6 +683,8 @@ def main(page: ft.Page):
                     sc.style = int(pal.value)
                 if tr.value:
                     sc.transition = tr.value
+                if pz.value is not None:
+                    sc.pause = float(pz.value)
 
         def persist():
             p.save(os.path.join(OUT, f"{p.id}.json"))
@@ -766,7 +771,9 @@ def main(page: ft.Page):
                               options=[ft.DropdownOption(str(k), L(f"palette_{k}")) for k in range(5)])
             tr = ft.Dropdown(label=L("transition"), width=180, value=sc.transition,
                              options=[ft.DropdownOption(x, L("trans_" + x)) for x in ("fade", "slide", "zoom", "wipe")])
-            looks.append((pal, tr))
+            pz = ft.Dropdown(label=L("pause_after"), width=180, value=PAUSES[min(range(len(PAUSES)), key=lambda k: abs(float(PAUSES[k]) - sc.pause))],
+                             options=[ft.DropdownOption(v, f"{v} {L('secs')}") for v in PAUSES])
+            looks.append((pal, tr, pz))
             heads.append(ft.Row([tt,
                                  ft.IconButton(ft.Icons.ARROW_UPWARD, tooltip=L("move_up"), disabled=i == 0,
                                                on_click=lambda e, i=i: move_scene(i, -1)),
@@ -802,8 +809,8 @@ def main(page: ft.Page):
             threading.Thread(target=work, daemon=True).start()
         btn.on_click = go
         cols = []
-        for head, (tt, nn, bb, im), (pal, tr) in zip(heads, boxes, looks):
-            cols += [head, ft.Row([pal, tr], spacing=8, wrap=True), nn, bb, im, ft.Divider()]
+        for head, (tt, nn, bb, im), (pal, tr, pz) in zip(heads, boxes, looks):
+            cols += [head, ft.Row([pal, tr, pz], spacing=8, wrap=True), nn, bb, im, ft.Divider()]
         save_btn = ft.TextButton(L("save"), icon=ft.Icons.SAVE, on_click=save_look)
         stack = st.get("undo_stack") or []
         u = stack[-1] if stack else None

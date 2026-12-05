@@ -14,6 +14,7 @@ class Scene:
     transition: str = "fade"       # fade | slide | zoom | wipe
     audio_path: str = ""           # narration wav
     duration: float = 0.0          # seconds, from the wav
+    pause: float = 0.0             # extra silent seconds after the narration, before the next scene
     image_path: str = ""           # optional background picture (cover-fit, darkened)
 
 

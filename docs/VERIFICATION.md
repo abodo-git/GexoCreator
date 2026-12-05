@@ -425,6 +425,13 @@ Tests: `tests/test_hook.py` (16) and one UI test that the switch and the two mus
 NOT proven: that Gemini follows the rules. Everything above uses the stand-in backend and scripted fake replies. The stand-in's hook is a template ("Why does habits matter more than you think?"), not a quality sample. A live run with a key is the only test of the real behaviour.
 Browser: the New project screen with the new switch passes the viewport, width and label-overflow checks (7 passed); the harness switch helpers now pick a switch by label.
 
+## 2026-12-05 Scene timing: pause after scene, cut measured on a real mp4
+
+Already there before this chunk: per-scene transition dropdown in the editor (fade, slide, zoom, wipe). New: `Scene.pause` (0 to 10 s of silent hold after the narration), a "Pause after scene" dropdown (0, 0.5, 1, 2, 3 s) in the editor, and one `scene_len()` used for the frames, the audio and the total (three places had their own copy of the formula).
+Tests: `tests/test_timing.py` renders two 9:16 videos (scene palettes differ, pause 0 and 2 s) and decodes frames with ffmpeg: the palette on screen 0.25 s before the cut and 0.25 s after the transition is the right scene; with the pause, the moment where the plain video had already cut is still scene 0; the decoded duration matches the scene lengths within 0.25 s and differs by the 2 s; the pause window is silent (RMS under 0.01). Breaks: frames ignoring the pause -> fails (scene 1 on screen where scene 0 should be); audio and total ignoring it -> 2 fail (5.67 s against 7.70 s; RMS 0.0617). Plus a UI test that the pause is saved per scene. Unit 230 passed (without test_music and test_timing, which pass separately: 10 and 4); the whole unit suite now exceeds the 110 s call limit, so it runs in two commands.
+Seen: `docs/frames/editor_pause_430.png` (the extra dropdown fits the 430 px editor beside Transition).
+Not covered: crossfade shape between scenes (blend is unchanged and not measured beyond which scene is on screen), pause with music on, pause on the last scene.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`

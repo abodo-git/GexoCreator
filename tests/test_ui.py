@@ -1265,3 +1265,15 @@ def test_new_project_hands_hook_and_music_choices_to_the_pipeline(page, monkeypa
     click(page, button(page, "Generate video"))
     import time; time.sleep(1.0)
     assert seen == {"hook": False, "music": "upbeat", "vol": 1.6}, seen
+
+
+def test_editor_saves_a_scene_pause_and_old_values_snap_to_an_option(page, monkeypatch, tmp_path):
+    make_project(page, monkeypatch)
+    pid = next((tmp_path / "projects").glob("*.json")).stem
+    open_editor(page)
+    pz = [c for c in walk(page.controls) if isinstance(c, ft.Dropdown) and c.label == "Pause after scene"]
+    assert len(pz) == 2 and all(c.value == "0" for c in pz), [c.value for c in pz]
+    pz[1].value = "2"
+    click(page, button(page, "Save"))
+    saved = Project.load(str(tmp_path / "projects" / f"{pid}.json"))
+    assert (saved.scenes[0].pause, saved.scenes[1].pause) == (0.0, 2.0)

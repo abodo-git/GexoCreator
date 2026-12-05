@@ -26,6 +26,11 @@ PALETTES = [((18, 24, 48), (52, 34, 110), (255, 196, 61)),
             ((24, 24, 28), (70, 70, 90), (90, 220, 170))]
 
 
+def scene_len(sc):
+    """Seconds a scene occupies: narration (at least 1.5), lead-in, tail, and the user's pause."""
+    return max(1.5, sc.duration) + LEAD + TAIL + max(0.0, min(10.0, float(getattr(sc, "pause", 0.0) or 0.0)))
+
+
 def ease(x):
     x = max(0.0, min(1.0, x))
     return 1 - (1 - x) ** 3
@@ -576,7 +581,7 @@ def _init_worker(project_dict, fps, total_s):
     scenes = [Scene(**x) for x in d.pop("scenes")]
     proj = Project(scenes=scenes, **d)
     W, H = ASPECTS.get(proj.aspect, ASPECTS["16:9"])
-    durs = [max(1.5, sc.duration) + LEAD + TAIL for sc in proj.scenes]
+    durs = [scene_len(sc) for sc in proj.scenes]
     starts, acc = [], 0.0
     for dd in durs:
         starts.append(acc); acc += dd
@@ -605,7 +610,7 @@ def render_video(project, out_path, progress=None, fps=FPS, workers=None):
         raise RuntimeError("ffmpeg not found on PATH")
     from dataclasses import asdict
     W, H = ASPECTS.get(project.aspect, ASPECTS["16:9"])
-    durs = [max(1.5, sc.duration) + LEAD + TAIL for sc in project.scenes]
+    durs = [scene_len(sc) for sc in project.scenes]
     wav = out_path + ".audio.wav"
     build_audio(project, durs, wav)
     total_s = sum(durs) + 1.0
