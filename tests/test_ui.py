@@ -271,7 +271,7 @@ def test_export_platform_writes_pack_and_reports_status(page, monkeypatch, tmp_p
     click(page, button(SimpleNamespace(controls=[row]), "Export pack"))
     assert "TikTok: Exported" in snack_text(page)
     packs = list((tmp_path / "projects").glob("*_export/tiktok"))
-    assert packs and sorted(os.listdir(packs[0])) == ["caption.txt", "reminder.ics", "spec.json", "video.mp4"]
+    assert packs and sorted(os.listdir(packs[0])) == ["caption.txt", "cover.png", "reminder.ics", "spec.json", "video.mp4"]
 
 
 def test_editor_edits_persist_and_return_to_publish(page, monkeypatch, tmp_path):
