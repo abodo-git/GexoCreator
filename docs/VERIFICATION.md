@@ -372,6 +372,14 @@ Seen by eye: `docs/frames/rtl_mixed_9x16.png` (Notion, Python, Habits, $5.99, pa
 Tests: `tests/test_rtl_mixed.py`, 4 cases. Deliberate breaks: Latin face disabled -> 2 fail; base direction removed -> 1 fails. Restored -> 4 pass.
 Not verified by eye: the "iPhone 15 Pro (Google Docs)" caption chunk was not on screen. Bracket mirroring was not checked.
 
+## 2026-12-05 RTL mixed text, second pass (number-hyphen-word, brackets)
+
+Defects found on review: "2-minute rule" drew as "minute rule-2" (hyphen between a number and a letter takes the RTL direction); a bracket pair around a Latin phrase at line end lost its closing bracket to the far left, mirrored.
+Fix: a left-to-right mark in front of Latin tokens that start with a digit, and around bracket pairs that hold only Latin text. The mark is stripped after reordering.
+Seen by eye: `docs/frames/rtl_mixed2_9x16.png` (2-minute rule, iPhone 15 Pro (Docs), [Google Docs] all in correct order).
+Tests: 7 in `tests/test_rtl_mixed.py`; unit suite 197 passed. Breaks: mark removed from the number token -> fails; mark removed from the bracket rule -> fails; bracket mirroring swapped -> fails.
+Not covered: a bracket pair split across two wrapped lines; nested brackets.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`

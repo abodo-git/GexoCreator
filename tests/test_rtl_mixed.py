@@ -49,3 +49,25 @@ def test_an_arabic_project_reads_from_the_right_even_when_a_line_opens_in_latin(
     visual = shape("Habits: عادات", True)
     assert "\ufe80" <= visual[0] <= "\ufeff", f"line starts with {visual[0]!r}; the Arabic word should be first (leftmost) in visual order"
     assert shape("Habits: عادات", False).startswith("Habits"), "an Arabic-free base direction must stay as before"
+
+
+def test_a_latin_token_with_a_leading_number_and_hyphen_stays_one_unit():
+    for tok in ("2-minute", "5-star", "24-7x"):
+        v = shape(f"قاعدة {tok} rule", True)
+        assert tok in v, f"{tok!r} was split or reordered: {v!r}"
+    assert "\u200e" not in shape("قاعدة 2-minute rule", True), "the direction mark must not reach the drawing code"
+
+
+def test_brackets_are_mirrored_by_reordering_not_just_balanced():
+    """An unbalanced bracket and a bracket around a Latin run show whether mirroring happened."""
+    v = shape("و[ب", True)
+    assert v[1] == "]" and "[" not in v, f"unbalanced '[' in RTL text should display as ']' in visual order, got {v!r}"
+    w = shape("قاعدة (Google Docs) هنا", True)
+    assert "(Google Docs)" in w, f"bracket around a Latin run is wrong: {w!r}"
+
+
+def test_a_bracket_around_a_latin_phrase_at_line_end_is_not_split_or_mirrored():
+    v = shape("جهاز iPhone 15 Pro (Docs)", True)
+    assert "(Docs)" in v and v.startswith("iPhone 15 Pro"), f"bracketed Latin phrase was split or mirrored: {v!r}"
+    w = shape("قاعدة [Google Docs] هنا", True)
+    assert "[Google Docs]" in w, f"{w!r}"

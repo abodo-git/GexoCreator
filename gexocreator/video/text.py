@@ -106,4 +106,13 @@ def shape(s, rtl=False):
         return s
     import arabic_reshaper
     from bidi.algorithm import get_display
-    return get_display(arabic_reshaper.reshape(s), base_dir="R" if rtl else None)
+    import re
+    # A Latin token that starts with a digit ("2-minute") would split at its hyphen: the hyphen is
+    # neutral between a number and a letter, so it takes the right-to-left direction. A left-to-right mark
+    # in front makes the whole token one left-to-right run. The mark is removed again after reordering.
+    s = re.sub(r"(?<![A-Za-z0-9\u200e])(?=[0-9][A-Za-z0-9\-]*[A-Za-z])[0-9][A-Za-z0-9\-]*", lambda m: "\u200e" + m.group(0), s)
+    # A bracket pair around a Latin phrase must stay one left-to-right unit: python-bidi leaves the closing
+    # bracket at the line end as a lone right-to-left neutral and mirrors it to the wrong side.
+    s = re.sub(r"([(\[{])([^()\[\]{}\u0600-\u06ff]*[A-Za-z][^()\[\]{}\u0600-\u06ff]*)([)\]}])", "\u200e\\1\\2\\3\u200e", s)
+    out = get_display(arabic_reshaper.reshape(s), base_dir="R" if rtl else None)
+    return out.replace("\u200e", "")
