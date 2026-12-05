@@ -14,6 +14,31 @@ import datetime, time
 
 OUT = os.path.join(config.HOME, "projects")
 
+_POSTERS = {}
+
+
+def poster_src(p) -> str:
+    """A frame from the project's video, cached beside it, so the projects list is scannable at a glance.
+    Returns a data URI because the list is built the same way on desktop and in the browser."""
+    video = getattr(p, "video_path", "") or ""
+    if not video or not os.path.exists(video) or not shutil.which("ffmpeg"):
+        return ""
+    out = os.path.join(OUT, f"{p.id}.poster.jpg")
+    try:
+        if not os.path.exists(out) or os.path.getmtime(out) < os.path.getmtime(video):
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", "1", "-i", video, "-frames:v", "1",
+                            "-vf", "scale=360:-2", out], check=True, timeout=25)
+        key = (out, os.path.getmtime(out))
+        if key not in _POSTERS:
+            import base64
+            _POSTERS.clear()
+            with open(out, "rb") as f:
+                _POSTERS[key] = "data:image/jpeg;base64," + base64.b64encode(f.read()).decode()
+        return _POSTERS[key]
+    except Exception:
+        return ""
+
+
 _BIDI = dict.fromkeys(map(ord, "\u200e\u200f\u061c\u202a\u202b\u202c\u202d\u202e"), None)
 
 _ARABIC_RANGES = ((0x0600, 0x06FF), (0x0750, 0x077F), (0x08A0, 0x08FF), (0xFB50, 0xFDFF), (0xFE70, 0xFEFF))
@@ -219,10 +244,14 @@ def main(page: ft.Page):
                 ft.PopupMenuItem(content=ft.Text(L("duplicate")), icon=ft.Icons.CONTENT_COPY, on_click=dup),
                 ft.PopupMenuItem(content=ft.Text(L("delete")), icon=ft.Icons.DELETE_OUTLINE, on_click=rm)])
             ui_rtl = is_rtl(st["lang"])
+            shot = poster_src(p)
             rows.append(ft.ListTile(title=dir_text(p.title or p.idea, ui_rtl),
                                     subtitle=ft.Text(f"{L('stage')}: {L('stage_' + p.stage)} · "
                                                      f"{isolate(p.lang + ' · ' + p.aspect, ui_rtl)}"),
-                                    leading=ft.Icon(ft.Icons.MOVIE), trailing=menu, on_click=open_p))
+                                    leading=(ft.Image(src=shot, width=76, height=44, fit=ft.BoxFit.COVER,
+                                                      border_radius=6, error_content=ft.Icon(ft.Icons.MOVIE))
+                                             if shot else ft.Icon(ft.Icons.MOVIE)),
+                                    trailing=menu, on_click=open_p))
         for f in bad:
             def drop(e, f=f):
                 try:
@@ -338,7 +367,8 @@ def main(page: ft.Page):
         info = ft.Column(info_col, spacing=2, horizontal_alignment=ft.CrossAxisAlignment.START)
         # rtl=False keeps the date readable when the app language is Arabic
         # the leading LRM keeps the date in reading order inside an RTL page
-        when = ft.TextField(label=L("when"), value="\u200e" + (datetime.datetime.now() + datetime.timedelta(hours=1)).strftime("%Y-%m-%d %H:%M"),
+        when = ft.TextField(label=L("when"), hint_text="\u200e" + L("when_hint"),
+                            value="\u200e" + (datetime.datetime.now() + datetime.timedelta(hours=1)).strftime("%Y-%m-%d %H:%M"),
                             width=320, text_align=ft.TextAlign.LEFT)
         rows = []
         for pid, plat in PLATFORMS.items():

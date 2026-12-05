@@ -245,7 +245,7 @@ def test_link_dialog_stores_credentials_and_flips_to_linked(page, monkeypatch):
 
 def test_schedule_rejects_bad_time_and_accepts_good_one(page, monkeypatch):
     make_project(page, monkeypatch)
-    when = field(page, "Publish at (YYYY-MM-DD HH:MM)")
+    when = field(page, "Publish at")
     when.value = "not a date"
     click(page, by_tooltip(page, "Schedule"))
     assert "Invalid time" in snack_text(page)
@@ -403,7 +403,7 @@ def test_narrow_screen_stacks_platform_actions_under_the_name(monkeypatch, tmp_p
 
 def test_schedule_ignores_bidi_marks_in_a_pasted_time(page, monkeypatch):
     make_project(page, monkeypatch)
-    when = field(page, "Publish at (YYYY-MM-DD HH:MM)")
+    when = field(page, "Publish at")
     when.value = "\u200e 2030-01-02   09:30 \u200f"
     click(page, by_tooltip(page, "Schedule"))
     assert scheduler.load()[0]["when"] == "2030-01-02T09:30:00"
@@ -620,7 +620,7 @@ def test_editor_will_not_delete_the_last_scene(page, monkeypatch, tmp_path):
 
 def test_dashboard_lists_scheduled_posts_and_cancels_them(page, monkeypatch):
     make_project(page, monkeypatch)
-    field(page, "Publish at (YYYY-MM-DD HH:MM)").value = "2030-01-02 09:30"
+    field(page, "Publish at").value = "2030-01-02 09:30"
     click(page, by_tooltip(page, "Schedule"))              # first row is the Telegram channel
     go(page, 0)
     assert has_text(page, "Scheduled posts")
@@ -718,7 +718,7 @@ def test_numbers_and_dates_read_left_to_right_in_both_uis():
 def test_queue_row_keeps_its_date_and_project_order_in_the_arabic_ui(monkeypatch, tmp_path):
     pg = build(monkeypatch, tmp_path, width=390)
     make_project(pg, monkeypatch, title="5 tips for better sleep")
-    field(pg, "Publish at (YYYY-MM-DD HH:MM)").value = "2030-01-02 09:30"
+    field(pg, "Publish at").value = "2030-01-02 09:30"
     click(pg, by_tooltip(pg, "Schedule"))
     switch_to_arabic(pg)
     go(pg, 0)
@@ -869,3 +869,25 @@ def test_publish_rerender_on_host_keeps_one_project(page, monkeypatch, tmp_path)
     assert files == [pid + ".json"], files            # still one project, same id
     again = Project.load(os.path.join(app.OUT, pid + ".json"))
     assert again.id == pid and again.title == "Host title" and again.video_path.endswith(".mp4")
+
+
+def test_publish_when_field_carries_the_format_as_a_hint(page, monkeypatch):
+    """The format belongs in the hint, not the label: a label that reads "Publish at (YYYY-MM-DD HH:MM)"
+    above a filled field looks like a form nobody finished."""
+    make_project(page, monkeypatch)
+    when = field(page, "Publish at")
+    assert "YYYY-MM-DD HH:MM" in (when.hint_text or "")
+    assert "YYYY" not in when.label
+
+
+def test_projects_list_shows_a_poster_frame(tmp_path, monkeypatch):
+    """The list should show a frame from the video instead of a generic icon, cached next to the project."""
+    import subprocess
+    v = tmp_path / "v.mp4"
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=0x336699:s=160x90:d=2",
+                    "-pix_fmt", "yuv420p", str(v)], check=True)
+    monkeypatch.setattr(app, "OUT", str(tmp_path))
+    src = app.poster_src(Project(id="poster1", video_path=str(v)))
+    assert src.startswith("data:image/jpeg;base64,") and len(src) > 200
+    assert (tmp_path / "poster1.poster.jpg").exists()
+    assert app.poster_src(Project(id="none", video_path="")) == ""

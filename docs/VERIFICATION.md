@@ -148,6 +148,12 @@ Real runs, not mocks. Each entry was checked by looking at the produced file or 
 - Frames: `docs/frames/publish_rerender_host.png` (the button), `docs/frames/publish_rerender_one_entry.png` (the list afterwards).
 - Tests: `test_host_renders_the_scenes_it_is_given`, `test_voice_cache_revoices_only_changed_scenes`, and the publish re-render test now also asserts the exact project is sent.
 
+**Projects list posters and a clean publish-time field**
+- The projects list shows a frame grabbed at one second into the video, cached beside the project as `<id>.poster.jpg` and served as a data URI so the same row builds on desktop and in the browser. A project with no video keeps the film icon.
+- The publish-time field label no longer carries the format template: the label is "Publish at" / "وقت النشر" and the format moved to the hint, which shows while the field is empty.
+- Frames: `docs/frames/projects_poster_en.png`, `projects_poster_ar.png` (thumbnails in both directions), `publish_when_label_ar.png` (label with the field filled).
+- Tests: `test_projects_list_shows_a_poster_frame`, `test_publish_when_field_carries_the_format_as_a_hint`.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`
