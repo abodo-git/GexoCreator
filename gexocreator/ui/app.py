@@ -756,7 +756,12 @@ def main(page: ft.Page):
         "No projects yet" is only true when there are none. With projects on disk the honest line is that one
         has to be opened first - the old text told a user with three projects that he had none.
         """
-        return ft.Text(L("pick_project") if list_projects() else L("no_projects"))
+        # The same shape the Projects empty state uses: one line, centred in the reading column, in the
+        # middle of the page. Pinned to the top of an otherwise empty page it read as a subtitle under the
+        # title, which is why the two empty states looked like different apps.
+        return reading_column(ft.Column([ft.Text(L("pick_project") if list_projects() else L("no_projects"),
+                                                 size=18)],
+                                        alignment=ft.MainAxisAlignment.CENTER, expand=True))
 
     def publish_view():
         p = st["current"]

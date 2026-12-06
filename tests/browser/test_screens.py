@@ -11,6 +11,8 @@ the top: nothing may stick out above the fold, past the sides, or be taller than
 Long screens are scrolled by setting scrollTop on the semantics scroller (a wheel event never reaches the
 canvas) and measured again at the bottom.
 """
+import pytest
+
 from .harness import TITLE_WITH_TRAILING_COMMA, seed_project
 
 VIEWPORT_W, VIEWPORT_H = 430, 900
@@ -261,3 +263,48 @@ def test_the_arabic_publish_tab_asks_for_a_project_too(app_factory):
     assert "لا توجد مشاريع بعد" not in texts, (
         f"the Arabic Publish tab says there are no projects while one is listed on المشاريع: "
         f"{texts[:400]}; frame {shot}")
+
+
+
+@pytest.mark.parametrize("w,h,lang", [(360, 800, "en"), (1440, 900, "en"), (360, 800, "ar"), (1440, 900, "ar")])
+def test_the_ask_for_a_project_line_is_centred_like_the_projects_empty_state(app_factory, w, h, lang):
+    """One empty state per app, not two. The Projects tab centres its line in the page; the Publish tab
+    pinned its line under the title, which reads as a subtitle and makes the same app look unfinished in
+    one of its two empty states.
+
+    Measured, not assumed: the line's own box is inside the viewport at both widths, inside the reading
+    column at 1440 (760 wide, so 340..1100), and centred between the title and the navigation bar.
+    """
+    line, nav, tab = {"en": ("Open a project first", "Projects", "Publish"),
+                      "ar": ("افتح مشروعا أولا", "المشاريع", "النشر")}[lang]
+    a = app_factory(seed=lambda home: seed_project(home, title=TITLE_WITH_TRAILING_COMMA, with_video=True),
+                    lang=lang, size={"width": w, "height": h})
+    a.page.wait_for_timeout(1200)
+    a.click_label(tab)
+    a.page.wait_for_timeout(1200)
+    shot = a.shot(f"/downloads/publish_no_project_{lang}{w}.png",
+                  proves=f"the ask-for-a-project line centred at {w} in {lang}")
+    ns = a.nodes()
+    # the line itself, not a container that happens to carry its name: smallest box with that label
+    mine = sorted((n for n in ns if n["label"] == line and n["w"] > 0 and n["h"] > 0),
+                  key=lambda n: n["w"] * n["h"])
+    assert mine, f"no {line!r} node at {w} {lang}: {a.texts()[:300]}; frame {shot}"
+    box = mine[0]
+    assert box["h"] <= 40 and box["w"] <= 700, (
+        f"the {line!r} box is a container, not the line: {_box(box)}; frame {shot}")
+    assert box["x"] >= 0 and box["x"] + box["w"] <= w, (
+        f"{line!r} runs past the {w}px viewport at {lang}: {_box(box)}; frame {shot}")
+    if w == 1440:
+        assert box["x"] >= 340 and box["x"] + box["w"] <= 1100, (
+            f"{line!r} is outside the 760 reading column at 1440: {_box(box)}; frame {shot}")
+    navs = [n["y"] for n in ns if n["label"] == nav and n["w"] > 0]
+    titles = [n["y"] + n["h"] for n in ns if n["label"] in ("GexoCreator", "جيكسو كرييتور") and n["w"] > 0]
+    assert navs and titles, f"no navigation bar or title to measure against at {w} {lang}: {a.texts()[:300]}"
+    assert box["y"] > min(titles) + 100, (
+        f"{line!r} is pinned under the title instead of sitting in the page at {w} {lang}: {_box(box)}, "
+        f"title bottom {min(titles)}; frame {shot}")
+    middle = (min(titles) + min(navs)) / 2
+    centre = box["y"] + box["h"] / 2
+    assert abs(centre - middle) <= 24, (
+        f"{line!r} is not centred between the title and the nav at {w} {lang}: centre {centre:.0f} "
+        f"against a middle of {middle:.0f}; {_box(box)}; frame {shot}")

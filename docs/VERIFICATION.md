@@ -1503,3 +1503,20 @@ test_ui + test_publish + test_widths + test_errors 113 passed; browser publish s
 - `tests/browser/test_screens.py` is 181 s as a whole file, longer than one 120 s command window. A
   truncated run of it is a partial pass and is reported as one; a complete pass needs the file detached
   (`setsid`) and polled, which is how the 11-test pass above was obtained (11 passed in 180.94 s).
+
+- **The decision, so the next empty state follows it:** an empty state is one line, centred in the reading
+  column, in the middle of the page - never a line pinned under the title. The Projects tab already did
+  this; the Publish and Edit tabs pinned theirs, and an empty page that centres its line in one view and
+  pins it in another reads as unfinished even when nobody can say why. `no_project_open()` now returns the
+  same construct `projects_view` uses instead of a bare `ft.Text`, so the two states match by construction
+  and not by coincidence.
+- Measured at 360 and 1440, English and Arabic (four parametrised cases): the line's own box is inside the
+  viewport, inside the 760 column at 1440 (340..1100), its centre within 24px of the middle between the
+  title's bottom and the navigation bar's top, and its top at least 100px below the title. That last one is
+  the assertion that fails when the line is pinned; without it the check passes on the old build, because
+  the old build's smallest node carrying the line's name is the page container itself (312x604 at y=82), and
+  a container's centre is the page's centre. Run against the old build, the tightened test fails on both
+  360 cases. Frames: `publish_no_project_{en,ar}{360,1440}.png`.
+- Seen by eye, not only asserted: at 1440 the line sits at y~404 in the page middle, inside the column at
+  its left edge, exactly where the Projects empty state puts its own; at 360 in Arabic it is right-aligned
+  at the column's right edge in the page middle. Neither is clipped.
