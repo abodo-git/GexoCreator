@@ -8,7 +8,7 @@ project has had was invisible there.
 A machine without Playwright or Chrome skips them instead of failing, so `pytest` still runs.
 """
 from __future__ import annotations
-import json, os, socket, subprocess, sys, time
+import json, os, socket, subprocess, sys, tempfile, time
 import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -152,9 +152,19 @@ class AppPage:
         self.page.wait_for_timeout(700)
 
     def shot(self, path: str):
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        self.page.screenshot(path=path)
-        return path
+        """A picture of the screen. The tests name their frames under /downloads, which exists on the box
+        they were written on and nowhere else: on the runner that path raised PermissionError inside a
+        test that was otherwise green, and every file that keeps a frame went red for it. GEXO_TEST_SHOTS
+        moves the whole set, and a directory that cannot be made falls back to a temp one so a missing
+        folder can never be the reason a measurement fails."""
+        root = os.environ.get("GEXO_TEST_SHOTS") or os.path.dirname(path)
+        try:
+            os.makedirs(root, exist_ok=True)
+        except OSError:
+            root = tempfile.mkdtemp(prefix="gexo-shots-")
+        out = os.path.join(root, os.path.basename(path))
+        self.page.screenshot(path=out)
+        return out
 
 
 def seed_project(home: str, **over) -> str:

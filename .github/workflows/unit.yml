@@ -210,6 +210,9 @@ jobs:
     env:
       GEXO_X264_PRESET: ultrafast
       GEXO_NO_TICKER: "1"
+      # the browser tests keep a frame of every screen they measure, and they name it under /downloads,
+      # which exists on one box and nowhere else. Its first run went red on six files for that alone.
+      GEXO_TEST_SHOTS: ${{ runner.temp }}/shots
     steps:
       - uses: actions/checkout@v4
 
