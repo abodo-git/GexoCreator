@@ -52,6 +52,13 @@ def hook_problems(hook: str, narration: str) -> list:
 
 def stage_script(p: Project, backend, n_scenes=5) -> Project:
     p.backend = backend_tag(backend)
+    # The voice model is decided once, when the project is first voiced, and recorded on the project so a
+    # later run pins the same one. A line the pinned model cannot read stops the run instead of being
+    # spoken by a different model.
+    if not p.voice_model and hasattr(backend, "tts_tag"):
+        p.voice_model = backend.tts_tag
+    if p.voice_model and hasattr(backend, "pin_voice"):
+        backend.pin_voice(p.voice_model)
     hook = bool(p.hook_first)
     d = backend.script(p.idea, p.lang, p.tone, n_scenes, hook=hook) if hook else backend.script(p.idea, p.lang, p.tone, n_scenes)
     if hook:
@@ -100,6 +107,13 @@ def stage_voice(p: Project, backend, workdir: str, progress=None, cache_dir: str
     # argument paid for every scene again, and run_all was the only place that defaulted it
     cache_dir = cache_dir or os.path.join(workdir, CACHE)
     p.backend = backend_tag(backend)
+    # The voice model is decided once, when the project is first voiced, and recorded on the project so a
+    # later run pins the same one. A line the pinned model cannot read stops the run instead of being
+    # spoken by a different model.
+    if not p.voice_model and hasattr(backend, "tts_tag"):
+        p.voice_model = backend.tts_tag
+    if p.voice_model and hasattr(backend, "pin_voice"):
+        backend.pin_voice(p.voice_model)
     # the cache entry is the exact narration text plus what would read it aloud: a scene whose words did
     # not change is never paid for twice, and a changed line re-voices only itself
     tag = f"{type(backend).__name__}:{getattr(backend, 'tts_tag', getattr(backend, 'model', ''))}:{p.voice}"
@@ -113,6 +127,7 @@ def stage_voice(p: Project, backend, workdir: str, progress=None, cache_dir: str
             sc.duration = wav_duration(out)
         else:
             sc.duration = backend.tts(sc.narration, p.voice, out)
+            sc.voice_model = getattr(backend, "last_usage", {}).get("model") or p.voice_model
             if key:
                 shutil.copyfile(out, key)
         sc.audio_path = out

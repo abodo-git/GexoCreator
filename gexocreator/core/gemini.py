@@ -203,11 +203,23 @@ class GeminiBackend:
         self.tts_models = ([tts_model] if tts_model else []) + [m for m in TTS_FALLBACKS if m != tts_model]
         self._live = None      # the two lists reconciled against what this key really has, resolved once
         self.last_usage = {}   # the usageMetadata of the last call, plus the model that answered it
+        self._pinned_voice = ""  # one video, one voice: set once, never substituted per line
+
+    def pin_voice(self, model: str) -> None:
+        """Fix the voice model for this run.
+
+        Measured 2026-12-06: the free tier allows ten requests a day on gemini-3.8-flash-tts, so the
+        eleventh line fell back to gemini-3.1-flash-tts-preview and one video ended up with two
+        narrators and nothing on screen saying so. A pinned model that is unavailable now stops the
+        line with the reason and the wait, and the choice of what to do next is the user's."""
+        self._pinned_voice = (model or "").strip()
 
     @property
     def tts_tag(self) -> str:
         """What the voice cache should treat as this voice's identity: the model that will answer first.
         Without it, switching the TTS model in Settings replayed the old model's audio from the cache."""
+        if self._pinned_voice:
+            return self._pinned_voice
         try:
             return self._models()[1][0]
         except (GeminiError, OSError, IndexError):
@@ -266,7 +278,9 @@ class GeminiBackend:
             said["usage"] = r
             return r
 
-        r = _first_ok(tts_models, call)
+        # A pinned voice gets one model and one call: _first_ok would move down the list on a 429, which is
+        # how two narrators ended up in one video, and retrying a spent daily quota just waits for nothing.
+        r = call(self._pinned_voice) if self._pinned_voice else _first_ok(tts_models, call)
         self._remember("tts", said.get("model", ""), said.get("usage") or {})
         try:
             parts = r["candidates"][0]["content"]["parts"]

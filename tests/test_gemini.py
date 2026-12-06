@@ -1,5 +1,7 @@
 """Key check used by the Settings 'test key' button."""
 import json
+
+import pytest
 from gexocreator.core import gemini
 
 
@@ -59,3 +61,26 @@ def test_the_script_has_the_number_of_scenes_the_form_asked_for(monkeypatch):
     b._live = (["gemini-3.8-flash"], ["gemini-3.8-flash-tts"])   # skip the model listing
     assert len(b.script("idea", "ar", "warm", n_scenes=2)["scenes"]) == 2
     assert len(b.script("idea", "ar", "warm", n_scenes=5)["scenes"]) == 3   # a short answer is left alone
+
+
+def test_a_pinned_voice_never_falls_back_to_another_model(monkeypatch):
+    """Measured on the free tier: ten requests a day on 3.8, then every later line came back in 3.1's
+    voice. One video must not have two narrators, so a pinned model that answers 429 raises."""
+    tried = []
+
+    def fake_post(model, key, body, timeout=20):
+        tried.append(model)
+        if model == "gemini-3.8-flash-tts":
+            raise gemini.QuotaError("HTTP 429: quota generate_content_free_tier_requests, limit 10", 1550.0)
+        return {"candidates": [{"content": {"parts": [{"inlineData": {"data": "", "mimeType": "audio/L16;rate=24000"}}]}}],
+                "usageMetadata": {"candidatesTokenCount": 1}}
+
+    monkeypatch.setattr(gemini, "_post", fake_post)
+    b = gemini.GeminiBackend("k", tts_model="gemini-3.8-flash-tts")
+    b._live = (["gemini-3.8-flash"], ["gemini-3.8-flash-tts", "gemini-3.1-flash-tts-preview"])
+    b.pin_voice("gemini-3.8-flash-tts")
+    with pytest.raises(gemini.QuotaError) as e:
+        b.tts("نص", "Kore", "/tmp/pinned.wav")
+    assert e.value.retry_after == 1550.0          # the wait the API asked for reaches the caller
+    assert tried == ["gemini-3.8-flash-tts"]      # it did not try the cheaper-looking fallback
+    assert b.tts_tag == "gemini-3.8-flash-tts"

@@ -16,6 +16,7 @@ class Scene:
     duration: float = 0.0          # seconds, from the wav
     pause: float = 0.0             # extra silent seconds after the narration, before the next scene
     image_path: str = ""           # optional background picture (cover-fit, darkened)
+    voice_model: str = ""          # which model actually voiced this line: "" until it is voiced
 
 
 @dataclass
@@ -26,6 +27,7 @@ class Project:
     title: str = ""
     tone: str = "informative"
     voice: str = "Kore"
+    voice_model: str = ""          # the TTS model pinned when the project starts; never substituted per line
     aspect: str = "16:9"           # 16:9 | 9:16 | 1:1 | 4:5 | 2:3
     scenes: List[Scene] = field(default_factory=list)
     video_path: str = ""
