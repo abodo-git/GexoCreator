@@ -345,7 +345,8 @@ def test_a_quota_failure_mid_run_then_retry_resumes_without_re_voicing(stub, tmp
     assert _voiced(first, s1) >= 1, "scene 2 never reached the API"
 
     stub.fail_text = ""
-    p2 = Project.load(str(tmp_path / f"{p.id}.json"))       # the app's resume path: the file on disk
+    # the app's resume path: the file on disk, which is named from the project's title now
+    p2 = Project.load(str(next(tmp_path.glob("*.json"))))
     assert p2.stage == "script" and p2.scenes[0].audio_path and not p2.scenes[1].audio_path
     run_all(p2, str(tmp_path), demo=False, n_scenes=2)
     second = _tts_texts(stub)[len(first):]
@@ -394,14 +395,21 @@ def test_changing_one_line_re_voices_only_that_scene(stub, app_backend):
     assert again[0] == p.scenes[0].narration, "the re-voiced text is not the edited line"
 
 
-def test_switching_the_tts_model_does_not_replay_the_old_model_from_the_cache(stub, app_backend):
+def test_a_pinned_voice_survives_a_default_change_and_a_switch_re_voices_everything(stub, app_backend):
+    """The voice is pinned per project, so a different default model in Settings must not re-voice it:
+    one video has one narrator. A deliberate switch - the project's own model - re-voices every line,
+    because the cache is keyed on the model that spoke."""
     import tempfile
     from gexocreator.core.pipeline import stage_script, stage_voice
     wd = tempfile.mkdtemp()
     p = stage_script(Project(idea="السرعة", lang="ar"), GeminiBackend("test-key"), 2)
     p.hook_first = False
     stage_voice(p, GeminiBackend("test-key"), wd)
+    assert p.voice_model, "the first run did not pin a voice model"
     before = len(_tts_texts(stub))
     stage_voice(p, GeminiBackend("test-key", tts_model="gemini-2.5-flash-preview-tts"), wd)
+    assert len(_tts_texts(stub)) == before, "a different default model must not re-voice a pinned project"
+    p.voice_model = "gemini-2.5-flash-preview-tts"
+    stage_voice(p, GeminiBackend("test-key", tts_model="gemini-2.5-flash-preview-tts"), wd)
     again = _tts_texts(stub)[before:]
-    assert len(again) == len(p.scenes), f"{len(again)} of {len(p.scenes)} scenes re-voiced after the model changed"
+    assert len(again) == len(p.scenes), f"{len(again)} of {len(p.scenes)} scenes re-voiced after the project's model changed"
