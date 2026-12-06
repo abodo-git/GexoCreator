@@ -250,6 +250,7 @@ def main(page: ft.Page):
                          horizontal_alignment=ft.CrossAxisAlignment.CENTER)
 
     NAV_H = 80      # the bottom navigation bar: a snackbar that ignores it lands on the icons
+    BTN_GAP = 12    # the gap between buttons that belong to one row: one number, so it cannot drift
     SNACK_MAX_W = 560   # a message, not an alert bar: past this a one-line confirmation reads as a stripe
 
     def snack(msg):
@@ -901,7 +902,7 @@ def main(page: ft.Page):
                 # disconnected at 1440 rather than the gap between a name and its actions
                 rows.append(ft.ListTile(title=ft.Text(plat.name), subtitle=sub,
                                         content_padding=ft.Padding(0, 0, 0, 0),
-                                        trailing=ft.Row(trail, tight=True)))
+                                        trailing=ft.Row(trail, spacing=BTN_GAP, tight=True)))
             else:
                 # phone width: actions wrap under the name instead of squeezing it
                 # no icon: the same play triangle on eleven different platforms distinguishes
@@ -976,7 +977,9 @@ def main(page: ft.Page):
         stg = config.load_settings()
         key = ft.TextField(label=L("api_key"), password=True, can_reveal_password=True, value="", width=fit(420),
                            hint_text="••••••" if config.get_secret("gemini_key") else "")
-        ui = ft.Dropdown(label=L("ui_language"), value=st["lang"], width=200,
+        # one control width per column: the dropdown was 200 while every field under it was 420, and as
+        # the first control in the form it set a width nothing else followed
+        ui = ft.Dropdown(label=L("ui_language"), value=st["lang"], width=fit(420),
                          options=[ft.DropdownOption("en", "English"), ft.DropdownOption("ar", "العربية")])
         tmodel = ft.TextField(label=L("text_model"), value=stg.get("text_model", ""), width=fit(420), text_align=ft.TextAlign.LEFT)
         ttsmodel = ft.TextField(label=L("tts_model"), value=stg.get("tts_model", ""), width=fit(420), text_align=ft.TextAlign.LEFT)
@@ -1022,7 +1025,8 @@ def main(page: ft.Page):
             config.save_settings(s)
             st["lang"] = ui.value; render(); snack(L("done"))
         return reading_column(ft.Column([ui, key, ft.Row([ft.FilledButton(L("save"), on_click=save),
-                                           ft.TextButton(L("test_key"), icon=ft.Icons.KEY, on_click=test_key)], spacing=8),
+                                           ft.TextButton(L("test_key"), icon=ft.Icons.KEY, on_click=test_key)],
+                                          spacing=BTN_GAP),
                           tmodel, ttsmodel, models_box, logo, host, htok],
                          spacing=16, scroll=ft.ScrollMode.AUTO, expand=True))
 
