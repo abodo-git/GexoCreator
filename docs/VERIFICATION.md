@@ -1342,3 +1342,24 @@ test_ui + test_publish + test_widths + test_errors 113 passed; browser publish s
   reading it, in the same command, and the vault directory checked empty afterwards.
 - Not proven: whether `low` would cut the bill if it returned, and whether the hang is the parameter or
   the model's queue at that moment. Nothing in the app was changed for this.
+
+## 2026-12-06 - the fallback notice, and the two things the frame test found
+
+- The notice is built from `errors.fallback_notice(model, reason, next_model, lang)`: two lines, the
+  reason in the user's language and the two model ids alone on the second line.
+- It was first written into the run's status line. The frame test could not find it: the very next
+  progress tick rewrote that line, so the notice was on screen for milliseconds. It now has its own
+  Text under the progress bar, and stays there for the rest of the run.
+- It was first one Text with a newline between the lines. On screen that is one bidi paragraph, and the
+  ids were laid out as part of the Arabic sentence above them: the semantics node for the notice carried
+  Arabic and latin in one string, which is exactly the shape that reorders. It is now two Texts, each
+  its own paragraph, and the test asserts on the rendered leaf node that the ids line carries no Arabic
+  letter.
+- `tests/browser/test_fallback_notice.py` boots the real app against a stub Gemini on 127.0.0.1 that
+  answers 503 for the first model and a script for the second, then reads the semantics nodes and keeps
+  the frame. Both widths pass: 360 and 1440, ids inside the viewport at both, `gemini-3.8-flash →
+  gemini-3.6-flash` reading left to right in the picture (`/downloads/fallback_notice_360.png`,
+  `/downloads/fallback_notice_1440.png`).
+- Not proven: the notice has not been seen on his own machine, and the 1440 layout puts the form in the
+  right-hand column with the notice right-aligned inside it, which is correct for RTL but was not
+  compared against a design.

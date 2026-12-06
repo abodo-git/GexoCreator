@@ -196,7 +196,7 @@ def app_factory(tmp_path):
     sync_playwright = _playwright()
     live = []
 
-    def boot(seed=None, lang: str = "en", size=None) -> AppPage:
+    def boot(seed=None, lang: str = "en", size=None, env_extra=None) -> AppPage:
         home = tmp_path / f"home{len(live)}"
         (home / "projects").mkdir(parents=True)
         (home / "settings.json").write_text(
@@ -207,6 +207,8 @@ def app_factory(tmp_path):
         env = dict(os.environ, GEXO_HOME=str(home), GEXO_NO_TICKER="1", PYTHONPATH=ROOT,
                    GEXO_X264_PRESET="ultrafast")
         env.pop("GEXO_GEMINI_KEY", None)
+        # env_extra is applied after that pop, so a test can point the app at a stub Gemini on 127.0.0.1
+        env.update(env_extra or {})
         proc = subprocess.Popen([sys.executable, "-m", "gexocreator.ui", "--web", "--port", str(port)],
                                 cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
         pw = sync_playwright().start()

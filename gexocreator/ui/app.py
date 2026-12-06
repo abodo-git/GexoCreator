@@ -339,7 +339,7 @@ def main(page: ft.Page):
                                     trailing=ft.IconButton(ft.Icons.DELETE_OUTLINE, tooltip=L("delete"), on_click=drop)))
         return ft.Column([queue, ft.ListView(rows, expand=True)], spacing=6, expand=True)
 
-    def run_project(p, bar=None, status=None, n_scenes=None):
+    def run_project(p, bar=None, status=None, n_scenes=None, fb=None):
         """Run a project from the stage it reached. Finished scenes are on disk and in the voice
         cache, so a retry after a failure or a restart continues instead of starting over."""
         names = {"script": "step_script", "voice": "step_voice", "video": "step_video"}
@@ -358,8 +358,20 @@ def main(page: ft.Page):
             about afterwards is the silence that made "why did my script come from 3.6" unanswerable."""
             text = fallback_notice(model, reason, nxt, st.get("lang", "en"))
             st["fallback_notice"] = text
-            if status is not None:
-                status.value = text
+            # Its own line, not the status line: the very next progress tick rewrites that one, so a
+            # notice written there was on screen for milliseconds and the frame test could not find it.
+            if fb is not None:
+                lines = text.split("\n")
+                try:
+                    fb.controls[0].value = lines[0]
+                    fb.controls[1].value = lines[1] if len(lines) > 1 else ""
+                except (IndexError, AttributeError):
+                    pass
+                fb.visible = True
+                try:
+                    fb.update()
+                except Exception:
+                    pass
             page.update()
 
         def work():
@@ -412,7 +424,7 @@ def main(page: ft.Page):
             render()
         threading.Thread(target=work, daemon=True).start()
 
-    def switch_voice(problem, bar=None, status=None, n_scenes=None):
+    def switch_voice(problem, bar=None, status=None, n_scenes=None, fb=None):
         """A deliberate switch of the whole project to the other voice model, then a fresh run.
 
         The project's pinned model changes, so the voice cache - keyed on the model that spoke - cannot
@@ -424,7 +436,7 @@ def main(page: ft.Page):
         p.voice_model = offer["model"]
         naming.save_project(p, OUT)
         st["current"] = p
-        run_project(p, bar, status, n_scenes)
+        run_project(p, bar, status, n_scenes, fb)
 
     def problem_card(problem, retry, switch=None):
         """The failure in plain words, with a way out. Retry resumes that same project: the scenes
@@ -479,6 +491,12 @@ def main(page: ft.Page):
                             on_change=lambda e: st.update(hook_first=bool(e.control.value)))
         bar = ft.ProgressBar(value=0, visible=False)
         status = ft.Text("")
+        # Two Texts, not one with a newline: a single Text is one bidi paragraph, and the ids would be
+        # laid out as part of the Arabic sentence above them. Split, each line is its own paragraph and
+        # the ids stay left-to-right.
+        fb_why = ft.Text("", size=12, color=ft.Colors.AMBER_200)
+        fb_ids = ft.Text("", size=12, color=ft.Colors.AMBER_200, text_align=ft.TextAlign.LEFT)
+        fb_line = ft.Column([fb_why, fb_ids], spacing=2, visible=False)
         notice = ft.Column([], spacing=8, visible=False)
         btn = ft.FilledButton(L("generate"), icon=ft.Icons.AUTO_AWESOME)
 
@@ -527,7 +545,7 @@ def main(page: ft.Page):
             p = Project(idea=idea.value.strip(), lang=lang.value, aspect=aspect.value, tone=tone.value, voice=voice.value,
                         music=music.value, music_volume=float(music_vol.value), hook_first=bool(hook_sw.value),
                         logo_path=config.load_settings().get("logo_path", ""))
-            run_project(p, bar, status, int(nscenes.value))
+            run_project(p, bar, status, int(nscenes.value), fb_line)
         btn.on_click = go
         if st.get("resume_project"):
             rp = st["resume_project"]
@@ -541,13 +559,13 @@ def main(page: ft.Page):
         if st.get("render_problem"):
             notice.controls = list(notice.controls) + [
                 problem_card(st["render_problem"],
-                             lambda prob: run_project(prob["project"], bar, status, int(nscenes.value))
+                             lambda prob: run_project(prob["project"], bar, status, int(nscenes.value), fb_line)
                              if prob.get("project") is not None else go(None),
-                             switch=lambda prob: switch_voice(prob, bar, status, int(nscenes.value)))]
+                             switch=lambda prob: switch_voice(prob, bar, status, int(nscenes.value), fb_line))]
             notice.visible = True
         form = ft.Column([idea, idea_note, ft.Row([lang, aspect], wrap=True), ft.Row([voice, nscenes], wrap=True),
                           tone, ft.Row([music, music_vol], wrap=True), hook_sw, demo, btn,
-                          bar, status, notice], spacing=10, scroll=ft.ScrollMode.AUTO, expand=True)
+                          bar, status, fb_line, notice], spacing=10, scroll=ft.ScrollMode.AUTO, expand=True)
         return form
 
     def publish_view():
