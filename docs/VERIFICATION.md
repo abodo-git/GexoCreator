@@ -1190,7 +1190,29 @@ test_ui + test_publish + test_widths + test_errors 113 passed; browser publish s
   it: 81 audio tokens for 3.24 s = 25.0/s. The same audio is 2.80 s after our own `trim_silence`, which
   is 28.9 tokens per trimmed second. There is no fixed overhead per line; the apparent 29.6/s earlier was
   trimmed seconds used as the denominator.
+- **Silence is billed.** The tokens are charged on the audio the API returns, before our trim, so
+  tightening `trim_silence` saves timeline and no money. The natural assumption is the opposite, and
+  someone will optimise the trim and expect the bill to move.
 - Probe: `tools/tts_probe.py` (key deleted by its wrapper's trap, checked gone).
+
+## 2026-12-06 - one video, one voice: the model is pinned per project
+
+- The free tier allows 10 requests a day on `gemini-3.8-flash-tts`; line eleven used to fall back to
+  `gemini-3.1-flash-tts-preview`, so one video could be narrated by two models with nothing on screen
+  saying so.
+- `Project.voice_model` is decided once, when the project is first voiced, and saved with it.
+  `GeminiBackend.pin_voice` makes a pinned voice one call, not a walk down the fallback list; a 429
+  raises `QuotaError` carrying the API's own retry wait. `Scene.voice_model` records the model that
+  actually voiced each line.
+- Proven offline: a stubbed 429 on the pinned model raises with `retry_after` and never tries the other
+  model (`tests/test_gemini.py::test_a_pinned_voice_never_falls_back_to_another_model`). No live call was
+  made for this, so the real quota path is proven against a stub, not against the API.
+- The stop reaches the user as a sentence, through the existing error mapping: "Gemini is rate limiting
+  this key. It asks for a 1550 second wait, then press Retry - the scenes already voiced are kept."
+- The voice cache is keyed by the model tag, so switching a project's model re-voices every line instead
+  of mixing: the rule cannot be broken by the cache.
+- Not built: the screen that offers the choice between waiting out the quota and switching the whole
+  project to the other model. Retry is the only path the app offers today.
 
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
