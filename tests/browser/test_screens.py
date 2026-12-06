@@ -148,7 +148,13 @@ def test_the_resume_card_continue_actually_continues(app_factory):
     a.click_label("Continue")
     assert a.wait_for_text_gone(hint), \
         f"Continue left the resume card in place, so the tap did nothing: {a.texts()[:400]}"
-    assert a.wait_until(lambda: Project.load(paths["stopped"]).stage != "script", 30), \
+    # the project file is named from its title and renamed when the app saves, so read it fresh
+    def current_stage():
+        import glob, os
+        f = glob.glob(os.path.join(a.home, "projects", "*.json"))[0]
+        return Project.load(f).stage
+
+    assert a.wait_until(lambda: current_stage() != "script", 30), \
         f"the card went but the project never left the script stage: {a.texts()[:300]}"
 
 
