@@ -1537,3 +1537,18 @@ test_ui + test_publish + test_widths + test_errors 113 passed; browser publish s
   old build too. The assertion that fails on the old build is the one that the long name is shortened, and
   both widths fail it there. And the shortening is a display decision, not a data one: the file on disk is
   untouched, and deleting the row deletes the whole file.
+
+## 2026-12-07 - the could-not-open dialog, and the path that accessibility cannot see
+
+- When nothing on the machine can open a project's file, the app shows a dialog with the file's path and a
+  Close button, because the alternative is silence: a tap that does nothing and a file the user cannot reach.
+  That dialog had never been rendered. It is now: `/downloads/open_failed_ar360.png` and
+  `/downloads/open_failed_en1440.png`, taken by tapping More -> Open folder on a seeded project, where
+  `xdg-open` fails the way it does on a machine with no viewer.
+- At 360 the path wraps inside the dialog on three lines and stays inside it; at 1440 it is one line. The
+  dialog's own Close button dismisses it, which the test checks.
+- **Found while writing that check, not fixed:** the path is a selectable `Text` and it does not appear in
+  the semantics tree at all. The dialog's title, help line and button are all there and the path is not, so
+  the one thing the dialog exists to hand over is invisible to accessibility tooling, and a test cannot read
+  it. The path is therefore checked by eye in the frames above, and the machine check covers only the dialog
+  and its dismissal. Whether to trade selectability for a readable node is a decision, not a bug fix.
