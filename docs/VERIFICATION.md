@@ -1163,6 +1163,22 @@ test_ui + test_publish + test_widths + test_errors 113 passed; browser publish s
   `360px New project, empty idea: 'Type your idea first, e.g. 3 tips for saving' ends its last line on
   one word`, then reverted.
 
+## 2026-12-06 - what a call costs: the meter, and the numbers it read
+
+- The pipeline discarded `usageMetadata`, so a live run had no record of what it spent. `GeminiBackend`
+  now keeps `last_usage`: the model that answered, plus every field of that response's usageMetadata.
+- Proved with one script call and one short TTS line (`tools/live_usage_check.py`; the wrapper's trap
+  deleted the key file and it was checked gone afterwards):
+  - script, `gemini-3.8-flash`: prompt 107, candidates 388, thoughts 871, total 1366 tokens.
+  - voice, `gemini-3.1-flash-tts-preview`: 24 characters of Arabic -> prompt 9, audio 80, total 89
+    tokens, 2.70 s of audio.
+- Neither response carries a price. Cost is those counts times the published rate for the named models;
+  the meter measures the counts, not the money.
+- The seed name `gemini-3.8-flash-tts` is listed by `models.list` but did not answer generateContent, so
+  the voice came from `gemini-3.1-flash-tts-preview`. The 4-line real-voice run did not print its model.
+- Scene count: asked for 2, the script came back with 2. The prompt asks for n; `fit_scene_count` holds
+  it, because a real call returned 3 scenes for a 2-scene form.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests, in three parts (about 100 s, 94 s and 52 s on one core; the whole suite takes about 250 s):

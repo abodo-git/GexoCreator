@@ -181,6 +181,19 @@ def _first_ok(models, call, rounds=3, sleep=time.sleep):
     raise last or GeminiError("no model available")
 
 
+def fit_scene_count(d: dict, n_scenes: int) -> dict:
+    """Cut the script to the number of scenes the form asked for.
+
+    Measured on a real run (2026-12-06): asked for 2 scenes, the model answered with 3, so the count
+    field on the form was a control that did nothing. The prompt still asks for n; this is the part
+    that holds. Fewer scenes than asked are left alone, because inventing one is worse than a short
+    script and the renderer already handles any count."""
+    scenes = d.get("scenes")
+    if isinstance(scenes, list) and n_scenes > 0 and len(scenes) > n_scenes:
+        d["scenes"] = scenes[:n_scenes]
+    return d
+
+
 class GeminiBackend:
     def __init__(self, key: str, text_model="", tts_model=""):
         if not key:
@@ -189,6 +202,7 @@ class GeminiBackend:
         self.text_models = ([text_model] if text_model else []) + [m for m in TEXT_FALLBACKS if m != text_model]
         self.tts_models = ([tts_model] if tts_model else []) + [m for m in TTS_FALLBACKS if m != tts_model]
         self._live = None      # the two lists reconciled against what this key really has, resolved once
+        self.last_usage = {}   # the usageMetadata of the last call, plus the model that answered it
 
     @property
     def tts_tag(self) -> str:
@@ -214,24 +228,46 @@ class GeminiBackend:
                           pick_available(names, self.tts_models) or self.tts_models)
         return self._live
 
+    def _remember(self, kind: str, model: str, r: dict) -> None:
+        """What the call cost, from the response itself: the API returns token counts and no price."""
+        self.last_usage = {"kind": kind, "model": model, **(r.get("usageMetadata") or {})}
+
     def script(self, idea: str, lang: str, tone: str, n_scenes: int = 5, hook: bool = False, note: str = "") -> dict:
         prompt = build_script_prompt(idea, lang, tone, n_scenes, hook, note)
         text_models, _ = self._models()
-        r = _first_ok(text_models, lambda m: _post(m, self.key, {
-            "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"responseMimeType": "application/json"}}))
+        said = {}
+
+        def call(m):
+            r = _post(m, self.key, {
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {"responseMimeType": "application/json"}})
+            said["model"] = m
+            said["usage"] = r
+            return r
+
+        r = _first_ok(text_models, call)
+        self._remember("script", said.get("model", ""), said.get("usage") or {})
         try:
             txt = r["candidates"][0]["content"]["parts"][0]["text"]
-            return json.loads(txt)
+            return fit_scene_count(json.loads(txt), n_scenes)
         except (KeyError, IndexError, ValueError) as e:
             raise GeminiError(f"bad script response: {e}")
 
     def tts(self, text: str, voice: str, out_wav: str) -> float:
         _, tts_models = self._models()
-        r = _first_ok(tts_models, lambda m: _post(m, self.key, {
-            "contents": [{"parts": [{"text": text}]}],
-            "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": {
-                "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}}}}))
+        said = {}
+
+        def call(m):
+            r = _post(m, self.key, {
+                "contents": [{"parts": [{"text": text}]}],
+                "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": {
+                    "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}}}})
+            said["model"] = m
+            said["usage"] = r
+            return r
+
+        r = _first_ok(tts_models, call)
+        self._remember("tts", said.get("model", ""), said.get("usage") or {})
         try:
             parts = r["candidates"][0]["content"]["parts"]
             blob = next(p["inlineData"] for p in parts if "inlineData" in p)

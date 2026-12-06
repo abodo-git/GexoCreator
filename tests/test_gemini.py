@@ -43,3 +43,19 @@ def test_list_models_rejects_a_bad_key(monkeypatch):
         assert "HTTP 403" in str(e)
     else:
         raise AssertionError("expected GeminiError")
+
+
+def test_the_script_has_the_number_of_scenes_the_form_asked_for(monkeypatch):
+    """Measured on a real call: asked for 2, the model answered 3, and the form's count field did nothing."""
+    reply = {"candidates": [{"content": {"parts": [{"text": json.dumps({
+        "title": "t", "caption": "c", "hashtags": [], "hook": "h",
+        "scenes": [{"title": f"s{i}", "narration": "n", "bullets": []} for i in range(3)]})}]}}]}
+
+    def fake_post(model, key, body, timeout=20):
+        return reply
+
+    monkeypatch.setattr(gemini, "_post", fake_post)
+    b = gemini.GeminiBackend("k")
+    b._live = (["gemini-3.8-flash"], ["gemini-3.8-flash-tts"])   # skip the model listing
+    assert len(b.script("idea", "ar", "warm", n_scenes=2)["scenes"]) == 2
+    assert len(b.script("idea", "ar", "warm", n_scenes=5)["scenes"]) == 3   # a short answer is left alone
