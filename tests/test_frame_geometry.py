@@ -97,3 +97,32 @@ def test_the_bars_have_a_profile_for_voice_like_audio():
         spread = float(b.max() - np.sort(b)[len(b) // 2])
         assert distinct >= 6 and spread >= 0.3, (f"at {t}s the bars take {distinct} distinct heights (want >= 6) "
                                                   f"and the loudest is {spread:.2f} above the median bar (want >= 0.3)")
+
+
+def _dot_offset(lang, aspect, text):
+    """Distance, in ems, between the bullet dot's centre and the first line's ink centre."""
+    W, H = ASPECTS[aspect]
+    r = SceneRenderer(W, H, lang)
+    sc = Scene(title="عنوان" if lang == "ar" else "Title", bullets=[text])
+    img = np.asarray(r.frame(sc, 4.0, 10.0, 0, bars=[0.5] * 28)).astype(int)
+    bf, lines, bw, yy, dot = r.layout(sc)["bullets"][0]
+    x0 = r._bullet_x0(r.layout(sc)["row_w"])
+    tx = x0 - dot * 3 - lines[0][1] if r.rtl else x0 + dot * 3
+    y0, y1 = max(0, int(yy) - 20), min(H, int(yy) + int(bf.size * 1.4))
+    band = img[y0:y1]
+    gold = (band[:, :, 0] > 150) & (band[:, :, 1] > 110) & (band[:, :, 2] < 110)
+    ys, _ = np.where(gold)
+    sub = band[:, max(0, int(tx)):min(W, int(tx + lines[0][1]))]
+    white = (sub[:, :, 0] > 200) & (sub[:, :, 1] > 200) & (sub[:, :, 2] > 200)
+    wys, _ = np.where(white)
+    return ((ys.min() + ys.max()) / 2 - (wys.min() + wys.max()) / 2) / bf.size
+
+
+@pytest.mark.parametrize("aspect", list(ASPECTS))
+def test_the_bullet_dot_is_centred_on_the_first_line_in_both_languages(aspect):
+    """Arabic ink sits far lower in its em box than Latin, so a fixed offset from the box top floated the
+    dot above the Arabic line by 0.6 em - a pixel-level fault no geometric assertion was checking."""
+    for lang, text in (("ar", "قاعدة (Notion [Pro] advanced app) يوميًا هنا الآن"),
+                       ("en", "A rule about Notion [Pro] and how to use it daily")):
+        off = _dot_offset(lang, aspect, text)
+        assert abs(off) <= 0.2, f"{lang} {aspect}: the dot sits {off:+.2f} em from the middle of its line"

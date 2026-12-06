@@ -511,6 +511,16 @@ Break: the split-pair rule disabled makes 2 fail - the older single-pair test an
 
 Not covered: a wrap that splits a Latin word itself (the wrapper breaks on spaces, so it cannot), and unbalanced nesting.
 
+## 2026-12-06 The bullet dot sat 0.6 em above its Arabic line
+
+Seen by eye in the split-bracket frame, then measured. The dot was drawn at `yy + 0.35 * size` from the em box top, which is a Latin-tuned constant: Arabic ink sits much lower in its box.
+
+Measured in pixels, dot centre against the first line's ink centre: Arabic 9:16 -0.62 em, English 9:16 -0.32 em. Now the dot is centred on the first line's ink (`text_bbox`): Arabic 9:16 +0.09 em, English 9:16 0.00 em, Arabic 1:1 +0.13 em.
+
+Test: `test_the_bullet_dot_is_centred_on_the_first_line_in_both_languages` over all three aspects, threshold 0.2 em, measured from pixels rather than from the layout numbers. Break (the old fixed offset restored) fails: Arabic 9:16 -0.53 em, 16:9 -0.51 em. Before and after frames: `docs/frames/bullet_dot_before_after.png`.
+
+The layout's bullet tuple is unchanged - the dot's y lives in a parallel `dot_y` list - because my first attempt added a sixth element and broke five pipeline tests that unpack it.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`

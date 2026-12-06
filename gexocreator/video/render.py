@@ -251,9 +251,13 @@ class SceneRenderer:
             block_h = title_total + (gap if blocks else 0) + ink + gap + 1.35 * bar_h
         ty = int(top + max(0.0, (room - block_h) / 2))
         y = ty + title_total + gap
-        placed = []
+        placed, dot_ys = [], []
         for bf, bl, bw, dot in blocks:
+            # the dot is centred on the first line's ink, not on its em box: Arabic ink sits far lower in
+            # the box than Latin, so one fixed offset floated the dot above every Arabic line
+            ink = text_bbox(probe, bl[0][0], bf)
             placed.append((bf, bl, bw, y, dot))
+            dot_ys.append(y + ink[1] + (ink[3] - ink[1] - dot) / 2)
             y += len(bl) * bf.size * 1.3 + bf.size * 0.6
         ink_end = y - 0.9 * placed[-1][0].size if placed else y
         base = ink_end + gap + bar_h
@@ -261,7 +265,7 @@ class SceneRenderer:
         row_w = max((max((w for _, w in bl[1]), default=0) + bl[4] * 3 for bl in placed), default=0)
         fits = block_h <= room + 1 and bsize >= 24 and gap >= H * 0.05 - 1
         lay = {"tf": tf, "title": tl, "title_w": max(w for _, w in tl), "ty": ty, "title_h": title_h,
-                    "title_off": title_off, "bullets": placed, "row_w": row_w, "bars": (base, mh), "bar_h": bar_h,
+                    "title_off": title_off, "bullets": placed, "dot_y": dot_ys, "row_w": row_w, "bars": (base, mh), "bar_h": bar_h,
                     "band": (top, bot)}
         return lay, fits
 
@@ -306,12 +310,13 @@ class SceneRenderer:
             if ba <= 0:
                 continue
             bf, lines, bw, yy, dot = blk
+            dot_y = L["dot_y"][i]
             off = (1 - ba) * 60 * (1 if self.rtl else -1)
             x0 = self._bullet_x0(L["row_w"])
             if self.rtl:
-                d.ellipse((x0 + off - dot * 2, yy + bf.size * 0.35, x0 + off - dot, yy + bf.size * 0.35 + dot), fill=accent + (int(255 * ba),))
+                d.ellipse((x0 + off - dot * 2, dot_y, x0 + off - dot, dot_y + dot), fill=accent + (int(255 * ba),))
             else:
-                d.ellipse((x0 + off, yy + bf.size * 0.35, x0 + off + dot, yy + bf.size * 0.35 + dot), fill=accent + (int(255 * ba),))
+                d.ellipse((x0 + off, dot_y, x0 + off + dot, dot_y + dot), fill=accent + (int(255 * ba),))
             for li, (ls, lw) in enumerate(lines):
                 ty = yy + li * bf.size * 1.3
                 tx = (x0 + off - dot * 3 - lw) if self.rtl else (x0 + off + dot * 3)
