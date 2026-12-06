@@ -364,7 +364,9 @@ def test_publish_view_plays_video_and_opens_its_folder(page, monkeypatch, tmp_pa
     make_project(page, monkeypatch)
     assert field(page, "Post caption").value == "fake caption"      # the post caption is editable
     calls = []
-    monkeypatch.setattr(app, "subprocess", SimpleNamespace(Popen=lambda args: calls.append(args)))
+    monkeypatch.setattr(app, "subprocess", SimpleNamespace(
+        TimeoutExpired=Exception, Popen=lambda args: calls.append(args),
+        run=lambda args, **kw: (calls.append(args) if args[0] == "xdg-open" else None, SimpleNamespace(returncode=0))[1]))
     click(page, button(page, "Play"))
     click(page, button(page, "Open folder"))
     assert len(calls) == 2 and all(c[0] == "xdg-open" for c in calls)
@@ -375,7 +377,9 @@ def test_publish_view_plays_video_and_opens_its_folder(page, monkeypatch, tmp_pa
 def test_play_without_a_video_warns_instead_of_crashing(page, monkeypatch, tmp_path):
     make_project(page, monkeypatch)
     calls = []
-    monkeypatch.setattr(app, "subprocess", SimpleNamespace(Popen=lambda args: calls.append(args)))
+    monkeypatch.setattr(app, "subprocess", SimpleNamespace(
+        TimeoutExpired=Exception, Popen=lambda args: calls.append(args),
+        run=lambda args, **kw: (calls.append(args) if args[0] == "xdg-open" else None, SimpleNamespace(returncode=0))[1]))
     for f in (tmp_path / "projects").glob("*.mp4"):
         f.unlink()
     click(page, button(page, "Play"))
@@ -531,7 +535,9 @@ def test_cancel_keeps_the_project(page, monkeypatch, tmp_path):
 def test_open_folder_from_the_dashboard(page, monkeypatch, tmp_path):
     make_project(page, monkeypatch)
     calls = []
-    monkeypatch.setattr(app, "subprocess", SimpleNamespace(Popen=lambda args: calls.append(args)))
+    monkeypatch.setattr(app, "subprocess", SimpleNamespace(
+        TimeoutExpired=Exception, Popen=lambda args: calls.append(args),
+        run=lambda args, **kw: (calls.append(args) if args[0] == "xdg-open" else None, SimpleNamespace(returncode=0))[1]))
     go(page, 0)
     click_menu(page, "Open folder")
     assert calls and calls[0][0] == "xdg-open" and calls[0][1] == str(tmp_path / "projects")

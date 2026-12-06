@@ -1120,6 +1120,26 @@ The stand-in notice is untouched, deliberately: it is what makes demo mode hones
 Tests: test_ui + test_publish + test_widths 110 passed; browser publish screens 2 passed, with the
 cover-image test now looking for the play label it is given.
 
+## 2026-12-06 - the badge, the visible failure, and the player we are not building yet
+
+A wired picture with no mark on it is an affordance nobody finds, so the poster now carries a play
+badge in its bottom-right corner. The badge is inside the same tap target, so pressing it plays too.
+
+The opener now checks xdg-open's exit code instead of spawning a process and forgetting it. When
+nothing can open the file, the app says so in a dialog: what happened, and the path as selectable
+text so it can be copied and opened by hand. That is true on a desktop and in a browser, which is
+the half of the problem that cannot be wrong. Before this, the only record of the failure was a line
+on the server's stderr and the person at the screen saw the same picture as before.
+
+Known limitation, on the record: in the web build the opener runs on the machine serving the app, so
+playing the video in the browser cannot work. A route that serves the file to the page is work for
+the day packaging comes up, which is deferred, and it is not being built now. The dialog above is
+what the user gets until then.
+
+Tests: three test_ui fakes for the opener had to learn that it now calls subprocess.run and checks
+the exit code; they filter to xdg-open so a cover render's ffmpeg call does not look like one.
+test_ui + test_publish + test_widths + test_errors 113 passed; browser publish screens 2 passed.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests, in three parts (about 100 s, 94 s and 52 s on one core; the whole suite takes about 250 s):

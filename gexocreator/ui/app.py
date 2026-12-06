@@ -127,7 +127,15 @@ def open_path(path, opener=None):
             raise RuntimeError("no app launcher")
         opener("file://" + path)                             # Android/iOS host app
     else:
-        subprocess.Popen(["xdg-open", path])                 # Linux
+        # xdg-open exits non-zero when nothing can open the file; a spawned-and-forgotten
+        # process turns that into silence, and silence is the defect this app keeps finding
+        try:
+            r = subprocess.run(["xdg-open", path], capture_output=True, timeout=15)
+        except subprocess.TimeoutExpired:
+            return                                           # it is up and running; not our business
+        if r.returncode != 0:
+            lines = (r.stderr or b"").decode("utf-8", "ignore").strip().splitlines()
+            raise RuntimeError(lines[-1] if lines else f"xdg-open exited {r.returncode}")
 
 
 def project_files(p, out=None):
@@ -218,12 +226,18 @@ def main(page: ft.Page):
         page.show_dialog(ft.SnackBar(ft.Text(msg), **kw))
 
     def open_target(path, folder=False, missing_key="no_video"):
+        target = os.path.dirname(path) if folder else path
         try:
-            open_path(os.path.dirname(path) if folder else path, opener=getattr(page, "launch_url", None))
+            open_path(target, opener=getattr(page, "launch_url", None))
         except FileNotFoundError:
             snack(L(missing_key))
         except Exception as ex:
-            snack(f"{L('open_failed')}: {ex}")
+            # say it in the app, with the path, so the file is still reachable when the opener fails
+            page.show_dialog(ft.AlertDialog(
+                title=ft.Text(L("open_failed")),
+                content=ft.Column([ft.Text(L("open_failed_help"), size=13),
+                                   ft.Text(str(target), selectable=True, size=12)], spacing=8, tight=True),
+                actions=[ft.FilledButton(L("close"), on_click=lambda e: page.pop_dialog())]))
 
     # ---------- views
     def scheduled_section():
@@ -493,9 +507,14 @@ def main(page: ft.Page):
         cover = cover_src(p)
         # a poster frame is the play control everywhere else in the world: the picture plays the
         # video, and the text button stays for keyboard focus and screen readers
+        # a wired picture with no mark on it is an affordance nobody finds: the badge says press me
         cover_row = ([ft.GestureDetector(
-                        content=ft.Image(src=cover, width=fit(180), fit=ft.BoxFit.CONTAIN, border_radius=8,
-                                         semantics_label=L("play_video")),
+                        content=ft.Stack([
+                            ft.Image(src=cover, width=fit(180), fit=ft.BoxFit.CONTAIN, border_radius=8,
+                                     semantics_label=L("play_video")),
+                            ft.Container(ft.Icon(ft.Icons.PLAY_CIRCLE_FILL, size=40, color=ft.Colors.WHITE),
+                                         padding=6)],
+                            alignment=ft.Alignment.BOTTOM_RIGHT),
                         on_tap=lambda e: open_target(p.video_path))] if cover else [])
         # a file path is a debugging detail and the file name is a content hash, so neither reaches
         # the screen: the project owns the video and the heading above already names it
