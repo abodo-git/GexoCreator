@@ -163,23 +163,96 @@ class SceneRenderer:
             a = t * 2.2
             d.ellipse((cx + r * math.cos(a) - 9, cy + r * math.sin(a) - 9, cx + r * math.cos(a) + 9, cy + r * math.sin(a) + 9), fill=accent + (110,))
 
+    def _balanced(self, words, f, max_w, max_lines):
+        """Break the words into lines of nearly equal width, in as few lines as fit.
+
+        Greedy filling leaves the last line with whatever did not fit: "Fewer tools, ship" / "early" splits
+        a verb from its adverb and leaves one word alone. For each line count this keeps the split with the
+        narrowest widest line, rejecting a split whose last line is under half the widest (a widow) unless
+        nothing else fits, then takes the fewest lines that fit max_w. Word-pair widths are computed once.
+        Returns (lines, widest) or (None, widest) when even the evenest split is too wide."""
+        n = len(words)
+        if n > 14:
+            return None, 0.0                # too many splits to enumerate; the caller falls back to greedy
+        Wd = [[0.0] * (n + 1) for _ in range(n)]
+        for i in range(n):
+            for j in range(i + 1, n + 1):
+                Wd[i][j] = f.getlength(shape(" ".join(words[i:j]), self.rtl))
+        best = {}
+        for mask in range(1 << (n - 1)):
+            cuts = [0] + [j + 1 for j in range(n - 1) if mask >> j & 1] + [n]
+            k = len(cuts) - 1
+            if k > max_lines:
+                continue
+            widths = [Wd[cuts[i]][cuts[i + 1]] for i in range(k)]
+            widest = max(widths)
+            widow = k > 1 and widths[-1] < 0.5 * widest
+            score = (1 if widow else 0, round(widest))
+            if k not in best or score < best[k][0]:
+                best[k] = (score, cuts, widest)
+        for k in range(1, min(max_lines, n) + 1):
+            if k in best and best[k][2] <= max_w:
+                cuts = best[k][1]
+                return [" ".join(words[cuts[i]:cuts[i + 1]]) for i in range(k)], best[k][2]
+        narrowest = min((v[2] for v in best.values()), default=0.0)
+        return None, narrowest
+
     def _lines(self, text, size, weight, max_w, max_lines):
-        """Wrap text; shrink the font until it fits max_lines. Returns (font, [(display_line, width)])."""
+        """Wrap text; shrink the font until it fits max_lines. Returns (font, [(display_line, width)]).
+
+        The font gives up only as much size as the width demands, and it will trade a few percent of size
+        for a line: "Fewer tools," is half a percent too wide for two lines at 9:16, and losing that is a
+        better trade than stacking three lines with one word on the first."""
         words = text.split() or [""]
-        while True:
-            f = font(size, weight, text)
-            lines, cur = [], []
-            for w in words:
-                trial = " ".join(cur + [w])
-                if cur and f.getlength(shape(trial, self.rtl)) > max_w:
-                    lines.append(" ".join(cur)); cur = [w]
-                else:
-                    cur.append(w)
-            lines.append(" ".join(cur))
+
+        def at(sz):
+            f = font(sz, weight, text)
+            lines, widest = self._balanced(words, f, max_w, max_lines)
+            if lines is None:
+                greedy, cur = [], []
+                for w in words:
+                    trial = " ".join(cur + [w])
+                    if cur and f.getlength(shape(trial, self.rtl)) > max_w:
+                        greedy.append(" ".join(cur)); cur = [w]
+                    else:
+                        cur.append(w)
+                greedy.append(" ".join(cur))
+                lines = greedy
             ok = len(lines) <= max_lines and all(f.getlength(shape(x, self.rtl)) <= max_w for x in lines)
-            if ok or size <= 16:
-                return f, [(shape(x, self.rtl), f.getlength(shape(x, self.rtl))) for x in lines]
-            size -= 2
+            return f, lines, ok, widest
+
+        cache = {}
+
+        def ev(sz):
+            if sz not in cache:
+                cache[sz] = at(sz)
+            return cache[sz]
+
+        lo = max(16, int(size * 0.86))
+        k_hi = len(ev(size)[1]) if ev(size)[2] else 99
+        k_lo = len(ev(lo)[1]) if ev(lo)[2] else 99
+        if k_lo < k_hi:                       # a slightly smaller font buys a whole line
+            a, b = lo, size
+            while a < b - 1:
+                mid = (a + b) // 2
+                if (len(ev(mid)[1]) if ev(mid)[2] else 99) <= k_lo:
+                    a = mid
+                else:
+                    b = mid
+            sz = a
+        else:
+            sz = size
+        f, lines, ok, widest = ev(sz)
+        if not ok and widest > 0:
+            # one analytic step: the widths scale with the font size, so this lands on the largest size
+            # that fits the evenest split; the loop below only catches rounding
+            sz = max(16, int(sz * max_w / widest) - 1)
+            for _ in range(6):
+                f, lines, ok, widest = ev(sz)
+                if ok or sz <= 16:
+                    break
+                sz = max(16, sz - 2)
+        return f, [(shape(x, self.rtl), f.getlength(shape(x, self.rtl))) for x in lines]
 
     def layout(self, scene):
         key = (scene.title, tuple(scene.bullets))
@@ -614,8 +687,18 @@ def _init_worker(project_dict, fps, total_s):
     for dd in durs:
         starts.append(acc); acc += dd
     _r = SceneRenderer(W, H, proj.lang); _r.logo_path = proj.logo_path
+    _audio = [read_wav(sc.audio_path) if sc.audio_path and os.path.exists(sc.audio_path) else None for sc in proj.scenes]
+    # every scene's narration laid on one timeline: the audio bars follow what is sounding at this frame,
+    # not which scene happens to be drawn, so a voice that runs past a cut keeps its bars on both sides
+    voice = np.zeros(int((acc + 1.0) * sfx.SR) + 10, dtype=np.float32)
+    for _i, _a in enumerate(_audio):
+        if _a is not None:
+            _s = int((starts[_i] + LEAD) * sfx.SR)
+            _n = min(len(_a), len(voice) - _s)
+            if _n > 0:
+                voice[_s:_s + _n] += _a[:_n]
     _G.update(proj=proj, r=_r, durs=durs, starts=starts, acc=acc, fps=fps, total_s=total_s,
-              audio=[read_wav(sc.audio_path) if sc.audio_path and os.path.exists(sc.audio_path) else None for sc in proj.scenes])
+              audio=_audio, voice=voice)
     _G["timings"] = [word_timing_audio(sc.narration, LEAD, a) if a is not None else word_timing(sc.narration, LEAD, LEAD + max(1.5, sc.duration))
                      for sc, a in zip(proj.scenes, _G["audio"])]
 
@@ -641,6 +724,7 @@ def _frame_bytes(fi):
     # the same place at half opacity for most of the transition, which reads as a glitch rather than an
     # edit. The outgoing words hold until the midpoint and are cut there, the incoming words appear at it.
     p = ts / TRANS if (i > 0 and ts < TRANS) else 1.0
+    bars = spectrum_bars(g["voice"], t - LEAD)
     if i > 0 and ts < TRANS and sc.transition != "slide":
         # the backgrounds crossfade on their own, then one scene's words are drawn on the result at full
         # strength: the outgoing scene's until the midpoint, the incoming scene's after it
@@ -649,14 +733,16 @@ def _frame_bytes(fi):
                    r.frame(sc, min(ts, d), d, i, None, None, prog, bg_only=True),
                    mix_ease(p), sc.transition)
         if _handover(p):
-            img = r.frame(prev_sc, durs[i - 1], durs[i - 1], i - 1, None, None, prog, base=bg)
+            # the bars come from the narration on the shared timeline, so they are drawn on both sides of
+            # the cut: with only the incoming half drawing them, a voice still sounding lost its bars for
+            # the first half of the blend
+            img = r.frame(prev_sc, durs[i - 1], durs[i - 1], i - 1, None, bars, prog, base=bg)
         else:
-            img = r.frame(sc, min(ts, d), d, i, g["timings"][i], spectrum_bars(g["audio"][i], ts - LEAD),
-                          prog, base=bg)
+            img = r.frame(sc, min(ts, d), d, i, g["timings"][i], bars, prog, base=bg)
         return img.tobytes()
     # a slide never draws the outgoing frame, so its words cannot double: both stay at full strength and
     # travel with their frame
-    img = r.frame(sc, min(ts, d), d, i, g["timings"][i], spectrum_bars(g["audio"][i], ts - LEAD), prog)
+    img = r.frame(sc, min(ts, d), d, i, g["timings"][i], bars, prog)
     if i > 0 and ts < TRANS:
         prev = r.frame(proj.scenes[i - 1], durs[i - 1], durs[i - 1], i - 1, None, None, prog)
         img = blend(prev, img, mix_ease(p), sc.transition)

@@ -694,6 +694,54 @@ Frame: `docs/frames/qa_transition_bars_logo.png`, four frames of the bar band an
 Inspected: one identical logo at full white in all four; the bar band empty-looking before the cut and
 carrying faint stubs after it; the background continuing underneath both.
 
+## 2026-12-06 - balanced line breaks, and the audio bars follow the narration, not the scene
+
+Line breaking. `_lines` used to fill each line greedily and leave the remainder on the last one, so the
+English cover read "Fewer tools, ship" / "early" at 16:9 and "Fewer" / "tools, ship" / "early" at 1:1 - a
+verb split from its adverb, one word alone on the last line. `_balanced` now enumerates the breaks, keeps
+the fewest lines that fit, and within that count minimises the widest line, rejecting any split whose last
+line is under half the widest unless nothing else fits. `_lines` also lets the font give up a little size
+to buy a line: "Fewer tools," was 607 px against a 604 px limit at 9:16, and losing one percent of size is
+a better trade than three lines with one word on the first.
+
+Ink widths of every line, measured on the finished cover (px, against the 0.84 x width limit):
+
+    en 16:9  1 line  [1052]                limit 1075   (was "Fewer tools, ship" / "early")
+    en 9:16  2 lines [600, 483]            limit  604   (size 99, one percent down to buy the line)
+    en 1:1   2 lines [853, 687]            limit  860   (was three lines)
+    ar 16:9  1 line  [1041]                limit 1075
+    ar 9:16  2 lines [514, 501]            limit  604
+    ar 1:1   2 lines [735, 716]            limit  860
+
+The Arabic had no widow at any aspect - its lines were already close to equal - but it is measured now, so
+a future change that breaks it fails rather than being spotted by eye.
+
+Tests, `tests/test_wrap.py`, 7 tests: three titles per language at 16:9, 9:16 and 1:1, asserting that the
+last line of a multi-line title is at least half the widest, measured on the image's ink bands rather than
+on the font's own metrics. Plus one test that reconstructs the greedy break and asserts it *does* produce a
+widow ("Fewer tools, ship" / "early"), so the net is known to catch the defect it was written for.
+
+Audio bars. They were drawn from the drawn scene's own narration (`spectrum_bars(g["audio"][i], ...)`), so
+with a voice still sounding across a cut the bars were dead in the first half and alive in the second.
+`_init_worker` now lays every scene's narration on one timeline (`voice`) and `_frame_bytes` draws the bars
+from that track, on both sides of the cut. Measured in the bar band, pixels above threshold:
+
+    nothing sounding:      p=0.25 1987   p=0.75 1987     (resting stubs, equal on both sides)
+    a tone across the cut: p=0.25 18692  p=0.75 13918    (alive on both sides; the difference is the tone's
+                                                          own level at those two moments and the two scenes'
+                                                          slightly different bar bands)
+
+Test: `test_the_audio_bars_follow_what_is_sounding_not_which_scene_is_drawn` in tests/test_timing.py. It
+injects a tone across the cut and asserts the bars are up on both sides and within 35% of each other, then
+that the untouched project shows the same resting count on both sides. With bars taken from the scene, the
+first half reads 0 and this fails.
+
+Suite: 96 + 162 + 30 = 288 unit tests pass in the three parts.
+
+Frame: `docs/frames/qa_cover_wrap_before_after.png`, the greedy break reconstructed next to the new cover
+for the English title at 16:9 and 1:1. Inspected: the old two- and three-line splits with "early" alone,
+against the new single line at 16:9 and the two even lines at 1:1, each with the rule under the widest line.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests, in three parts (about 65 s, 89 s and 37 s on one core; the whole suite takes about 191 s):

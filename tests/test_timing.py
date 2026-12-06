@@ -246,7 +246,7 @@ def test_a_slide_keeps_both_scenes_words_at_full_strength():
 
     def plain(i, t):
         return arr(r.frame(proj.scenes[i], t, g["durs"][i], i, g["timings"][i] if i else None,
-                           render.spectrum_bars(g["audio"][i], t - render.LEAD) if i else None, prog))
+                           render.spectrum_bars(g["voice"], (g["starts"][i] + t) - render.LEAD) if i else None, prog))
 
     mid = arr(Image.frombytes("RGB", (W, H), render._frame_bytes(fi)))
     prev_plain, next_plain = plain(0, g["durs"][0]), plain(1, ts)
@@ -265,3 +265,43 @@ def test_a_slide_keeps_both_scenes_words_at_full_strength():
     d_next = ink_diff(mid[:, W - off:], next_plain[:, :off])
     assert d_prev < 5, f"the outgoing frame is not drawn as itself in a slide (ink difference {d_prev:.1f})"
     assert d_next < 5, f"the incoming frame is not drawn as itself in a slide (ink difference {d_next:.1f})"
+
+
+def test_the_audio_bars_follow_what_is_sounding_not_which_scene_is_drawn():
+    """The bars are drawn from the narration laid on one timeline, not from the drawn scene's own audio.
+
+    With a voice sounding across the cut, the bars must be up on both sides of it. If they came from the
+    drawn scene they would be dead in the first half and alive in the second, which is a flash of furniture
+    at the handover rather than a reaction to the audio."""
+    from dataclasses import asdict
+    from gexocreator.core.project import Project, Scene
+    from gexocreator.video import render, sfx
+    from PIL import Image
+    proj = Project(lang="ar", aspect="9:16", scenes=[Scene(title="قلل الأدوات", narration="نص", style=0, transition="fade"),
+                                                     Scene(title="انشر مبكرًا", narration="نص", style=1, transition="fade")])
+    render._init_worker(asdict(proj), 30, 20.0)
+    g = render._G; r = g["r"]; H, W = r.H, r.W
+    base, mh = r.layout(proj.scenes[1])["bars"]
+
+    def bar_ink(p):
+        fi = int((g["starts"][1] + p * render.TRANS) * g["fps"])
+        a = np.asarray(Image.frombytes("RGB", (W, H), render._frame_bytes(fi))).astype(int)
+        band = a[int(base - mh - 10):int(base + 10), :, :]
+        return int((band.min(axis=2) > 60).sum())
+
+    quiet = (bar_ink(0.25), bar_ink(0.75))
+    # nothing is sounding in this transition, so both sides show only the bars' resting stubs - the same
+    # count on each side, which is what continuity looks like when there is no audio
+    assert max(quiet) < 3000, f"nothing is sounding in this project's transition, yet bars read {quiet}"
+    assert abs(quiet[0] - quiet[1]) < 0.1 * max(quiet), f"the resting bars differ across the cut: {quiet}"
+    # a voice across the cut: two seconds of a tone starting just before the handover
+    sr = sfx.SR
+    voice = np.zeros_like(g["voice"])
+    t0 = g["starts"][1]
+    a0, a1 = int((t0 - 0.2) * sr), int((t0 + 1.2) * sr)
+    voice[a0:a1] = (0.5 * np.sin(2 * np.pi * 220 * np.arange(a1 - a0) / sr)).astype(np.float32)
+    g["voice"] = voice
+    loud = (bar_ink(0.25), bar_ink(0.75))
+    assert loud[0] > 1.5 * max(quiet[0], 1), f"with a voice sounding the bars are dead before the cut: {loud}"
+    assert loud[1] > 1.5 * quiet[1], f"with a voice sounding the bars are dead after the cut: {loud}"
+    assert abs(loud[0] - loud[1]) < 0.35 * max(loud), f"the bars jump across the cut: {loud}"
