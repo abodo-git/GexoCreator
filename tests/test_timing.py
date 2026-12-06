@@ -270,9 +270,10 @@ def test_a_slide_keeps_both_scenes_words_at_full_strength():
 def test_the_audio_bars_follow_what_is_sounding_not_which_scene_is_drawn():
     """The bars are drawn from the narration laid on one timeline, not from the drawn scene's own audio.
 
-    With a voice sounding across the cut, the bars must be up on both sides of it. If they came from the
-    drawn scene they would be dead in the first half and alive in the second, which is a flash of furniture
-    at the handover rather than a reaction to the audio."""
+    Asserted tightly rather than by a tolerance: at each frame the tallest bar drawn is exactly the level
+    the shared track says it should be (6 + v * mh, within two pixels), on both sides of the cut. The band
+    itself belongs to the drawn scene's layout, as the title and the rule do, so its baseline moves with the
+    scene; the level does not."""
     from dataclasses import asdict
     from gexocreator.core.project import Project, Scene
     from gexocreator.video import render, sfx
@@ -281,27 +282,34 @@ def test_the_audio_bars_follow_what_is_sounding_not_which_scene_is_drawn():
                                                      Scene(title="انشر مبكرًا", narration="نص", style=1, transition="fade")])
     render._init_worker(asdict(proj), 30, 20.0)
     g = render._G; r = g["r"]; H, W = r.H, r.W
-    base, mh = r.layout(proj.scenes[1])["bars"]
 
-    def bar_ink(p):
+    def drawn_and_expected(p):
         fi = int((g["starts"][1] + p * render.TRANS) * g["fps"])
+        t = fi / g["fps"]
+        v = render.spectrum_bars(g["voice"], t - render.LEAD)
+        L = r.layout(proj.scenes[0 if p < 0.5 else 1])
+        base, mh = L["bars"]
         a = np.asarray(Image.frombytes("RGB", (W, H), render._frame_bytes(fi))).astype(int)
-        band = a[int(base - mh - 10):int(base + 10), :, :]
-        return int((band.min(axis=2) > 60).sum())
+        top_pad = int(base - mh - 10)
+        band = a[top_pad:int(base + 10), :, :]
+        rows = np.where((band.min(axis=2) > 60).any(axis=1))[0]
+        drawn = (base - (top_pad + rows.min())) if len(rows) else 0
+        return drawn, 6 + v.max() * mh, mh
 
-    quiet = (bar_ink(0.25), bar_ink(0.75))
-    # nothing is sounding in this transition, so both sides show only the bars' resting stubs - the same
-    # count on each side, which is what continuity looks like when there is no audio
-    assert max(quiet) < 3000, f"nothing is sounding in this project's transition, yet bars read {quiet}"
-    assert abs(quiet[0] - quiet[1]) < 0.1 * max(quiet), f"the resting bars differ across the cut: {quiet}"
-    # a voice across the cut: two seconds of a tone starting just before the handover
+    # nothing is sounding in this project's transition: the bars rest at their stub height on both sides
+    for p in (0.25, 0.75):
+        drawn, want, mh = drawn_and_expected(p)
+        assert abs(drawn - want) <= 2, f"p={p:.2f}: bars drawn {drawn} px, the track says {want:.0f} px"
+        assert drawn < 12, f"p={p:.2f}: nothing is sounding yet the bars stand {drawn} px tall"
+
+    # a voice across the cut: the bars must stand at the track's level on both sides, not only after it
     sr = sfx.SR
     voice = np.zeros_like(g["voice"])
     t0 = g["starts"][1]
     a0, a1 = int((t0 - 0.2) * sr), int((t0 + 1.2) * sr)
     voice[a0:a1] = (0.5 * np.sin(2 * np.pi * 220 * np.arange(a1 - a0) / sr)).astype(np.float32)
     g["voice"] = voice
-    loud = (bar_ink(0.25), bar_ink(0.75))
-    assert loud[0] > 1.5 * max(quiet[0], 1), f"with a voice sounding the bars are dead before the cut: {loud}"
-    assert loud[1] > 1.5 * quiet[1], f"with a voice sounding the bars are dead after the cut: {loud}"
-    assert abs(loud[0] - loud[1]) < 0.35 * max(loud), f"the bars jump across the cut: {loud}"
+    for p in (0.25, 0.75):
+        drawn, want, mh = drawn_and_expected(p)
+        assert abs(drawn - want) <= 2, f"p={p:.2f}: bars drawn {drawn} px, the track says {want:.0f} px"
+        assert drawn > 0.5 * mh, f"p={p:.2f}: a voice is sounding across the cut but the bars stand {drawn} px tall"

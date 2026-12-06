@@ -742,6 +742,40 @@ Frame: `docs/frames/qa_cover_wrap_before_after.png`, the greedy break reconstruc
 for the English title at 16:9 and 1:1. Inspected: the old two- and three-line splits with "early" alone,
 against the new single line at 16:9 and the two even lines at 1:1, each with the rule under the widest line.
 
+## 2026-12-06 - 4:5, and the bars test tightened to an exact check
+
+4:5 is now an export aspect: `ASPECTS["4:5"] = (1080, 1350)`, in the aspect dropdown, in the publish
+ratio map, and in the aspect lists of Instagram, Facebook, Threads, X, LinkedIn and Pinterest. Every cover
+test that parametrises over `list(ASPECTS)` covers it, including the picture-backdrop contrast test, which
+used to name only 9:16 and 16:9 and now runs over all four.
+
+Measured at 4:5, ink widths per line against the 0.84 x 907 px limit, and the title's contrast against the
+background beside its ink in WCAG relative luminance:
+
+    en "Fewer tools, ship early"   2 lines [880, 718]  margins L0.10 T0.36 R0.09 B0.39  contrast 15.6:1
+    en long title                  4 lines [701, 660, 633, 764]                        contrast 15.9:1
+    ar "قلل الأدوات وانشر مبكرًا"  2 lines [765, 741]  margins L0.15 T0.35 R0.15 B0.38  contrast 15.6:1
+    ar long title                  3 lines [772, 373, 689]                             contrast 15.8:1
+
+No ink within 9% of an edge, no widow, and contrast well above the 7:1 the cover test asks for.
+
+The audio-bars test was a 35% tolerance, which could have hidden a real difference. It is now exact: at each
+frame the tallest bar drawn must equal `6 + v * mh` within two pixels, where v is the shared track's level
+at that frame and mh the drawn scene's bar height, and with a tone across the cut the bars must stand more
+than half of mh on both sides. Breaking it back to the drawn scene's own bars fails with "p=0.25: bars
+drawn 0 px, the track says 6 px".
+
+Correction to what I reported before: the bar *band* is per-scene, and legitimately so - it belongs to the
+drawn scene's layout like the title and the rule, and its baseline sits at 707 px in scene 0 and 702 px in
+scene 1, with the bar height mh identical at 204 px in both. But the 26% difference in bar ink between the
+two frames was not the band: it is the tone's own level at those two moments (bars mean 0.277 at p=0.25
+against 0.170 at p=0.75), because `spectrum_bars` normalises each window. The level is shared; the geometry
+moves with the scene.
+
+Suite: 306 unit tests pass (55 + 135 + 57 + 40 + 19 across five runs, all of tests/ except tests/browser,
+which was not run because this change touches the renderer and the aspect list, not the UI's behaviour
+beyond one dropdown option).
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests, in three parts (about 65 s, 89 s and 37 s on one core; the whole suite takes about 191 s):

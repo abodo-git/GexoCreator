@@ -47,7 +47,7 @@ EN = ["Fewer tools, ship early", "The quiet power of shipping on Fridays", "How 
 AR = ["قلل الأدوات وانشر مبكرًا", "القوة الهادئة للنشر يوم الجمعة", "كيف توقفت عن إعادة كتابة الفقرة نفسها"]
 
 
-@pytest.mark.parametrize("aspect", ["16:9", "9:16", "1:1"])
+@pytest.mark.parametrize("aspect", ["16:9", "9:16", "1:1", "4:5"])
 @pytest.mark.parametrize("lang,titles", [("en", EN), ("ar", AR)])
 def test_no_cover_title_ends_with_a_widow(tmp_path, aspect, lang, titles):
     for title in titles:

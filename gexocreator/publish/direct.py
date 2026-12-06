@@ -84,7 +84,7 @@ def bluesky(project, creds):
     auth = {"Authorization": f"Bearer {sess['accessJwt']}"}
     with open(project.video_path, "rb") as f:
         _, up = http.request("POST", pds + "com.atproto.repo.uploadBlob", {**auth, "Content-Type": "video/mp4"}, f.read())
-    W, H = {"16:9": (16, 9), "9:16": (9, 16), "1:1": (1, 1)}.get(project.aspect, (16, 9))
+    W, H = {"16:9": (16, 9), "9:16": (9, 16), "1:1": (1, 1), "4:5": (4, 5)}.get(project.aspect, (16, 9))
     rec = {"$type": "app.bsky.feed.post", "text": _text(project, "bluesky"),
            "createdAt": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%S.000Z"),
            "embed": {"$type": "app.bsky.embed.video", "video": up["blob"], "alt": project.title,

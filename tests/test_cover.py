@@ -68,7 +68,7 @@ def _luma(a):
 
 
 @pytest.mark.parametrize("kind", ["white", "checker", "noise"])
-@pytest.mark.parametrize("aspect", ["9:16", "16:9"])
+@pytest.mark.parametrize("aspect", list(ASPECTS))
 def test_the_title_stays_readable_over_a_bright_or_busy_picture(tmp_path, kind, aspect):
     """The worst backgrounds for white text: a plain white photo, a hard checkerboard, bright noise."""
     W, H = ASPECTS[aspect]
