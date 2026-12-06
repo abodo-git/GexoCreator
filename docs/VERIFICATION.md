@@ -1179,6 +1179,19 @@ test_ui + test_publish + test_widths + test_errors 113 passed; browser publish s
 - Scene count: asked for 2, the script came back with 2. The prompt asks for n; `fit_scene_count` holds
   it, because a real call returned 3 scenes for a 2-scene form.
 
+## 2026-12-06 - why the voice came from 3.1, and what a second of billed audio is
+
+- `gemini-3.8-flash-tts` does support `generateContent` (models.list says so, and the call reached it). It
+  answered HTTP 429: quota `generate_content_free_tier_requests`, limit 10, model gemini-3.8-flash-tts,
+  "requests per day limit exceeded on Free Tier", retry in about 26 minutes. So this key is on the **free
+  tier** for that model, the daily cap was spent, and the retry list moved on to
+  `gemini-3.1-flash-tts-preview`. Nothing was billed for any of these calls.
+- The audio token rate is exactly the published 25 per second, measured on the audio as the API returns
+  it: 81 audio tokens for 3.24 s = 25.0/s. The same audio is 2.80 s after our own `trim_silence`, which
+  is 28.9 tokens per trimmed second. There is no fixed overhead per line; the apparent 29.6/s earlier was
+  trimmed seconds used as the denominator.
+- Probe: `tools/tts_probe.py` (key deleted by its wrapper's trap, checked gone).
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests, in three parts (about 100 s, 94 s and 52 s on one core; the whole suite takes about 250 s):
