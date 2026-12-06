@@ -160,6 +160,33 @@ def test_a_blank_title_still_renders_a_cover(tmp_path, blank, aspect):
     assert a.std() > 2, "the frame is a flat colour, not a cover"
 
 
+def test_the_darkening_profile_has_no_kink():
+    """The seam is in the second difference, not the first.
+
+    A rectangle with a falloff hung on it is continuous - every neighbouring pair differs by about the same
+    small step - but its slope jumps at the rectangle's edge, and the eye reads that jump as an edge. So this
+    measures the second difference of the profile itself, before compositing, where it is not quantised to
+    1/255 or buried under the letters' shadows. It also builds the profile it replaced and asserts that the
+    measurement can see its kink, so a pass here means something.
+    """
+    from gexocreator.video.cover import title_darkening
+    W = H = 1000
+    cx = cy = 500
+    hx, hy, fall = 420, 220, 130
+    prof = title_darkening(W, H, cx, cy, hx, hy)
+    kink = lambda p: float(np.abs(np.diff(np.diff(p))).max())   # noqa: E731
+    across, down = kink(prof[H // 2]), kink(prof[:, W // 2])
+    assert across <= 0.0015 and down <= 0.0015, (
+        f"the darkening has a slope jump: second difference {across:.5f} across, {down:.5f} down")
+    xs = np.arange(W)
+    inner = hx - fall
+    old_profile = np.where(np.abs(xs - cx) <= inner, 1.0,
+                           np.clip(1 - (np.abs(xs - cx) - inner) / fall, 0, 1) ** 1.5) * 0.72
+    assert kink(old_profile) >= 5 * max(across, 1e-9), (
+        "this measurement cannot see the kink it exists to catch - the old profile reads "
+        f"{kink(old_profile):.5f} against {across:.5f}, so it would pass anything")
+
+
 @pytest.mark.parametrize("aspect", list(ASPECTS))
 def test_the_darkening_behind_the_title_has_no_visible_edge(tmp_path, aspect):
     """The treatment must not become a shape in the picture.

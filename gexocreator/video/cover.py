@@ -15,6 +15,22 @@ TITLE_SHOULDER = 0.35    # share of the reach that is the fade; the rest is the 
 TITLE_FALL = 0.9         # how far the gradient reaches, in font sizes
 
 
+def title_darkening(W, H, cx, cy, hx, hy, shoulder=TITLE_SHOULDER, peak=TITLE_PEAK):
+    """The darkening behind the words, as a float array in 0..1.
+
+    Exposed as a function so a test can measure the profile itself. Recovered from a finished frame it is
+    quantised to 1/255 and buried under the letters' own shadows, which is why the first seam test could not
+    tell a smooth shoulder from a rectangle with a falloff hung on it.
+    """
+    xs = np.arange(W)[None, :]
+    ys = np.arange(H)[:, None]
+    fx = np.clip((1.0 - np.abs(xs - cx) / hx) / shoulder, 0.0, 1.0)
+    fy = np.clip((1.0 - np.abs(ys - cy) / hy) / shoulder, 0.0, 1.0)
+    fx = fx * fx * (3 - 2 * fx)          # smoothstep: zero slope at both ends, so no edge and no kink
+    fy = fy * fy * (3 - 2 * fy)
+    return peak * fy * fx
+
+
 def cover_path(video_path: str) -> str:
     base, _ = os.path.splitext(video_path)
     return base + ".cover.png"
@@ -79,17 +95,10 @@ def render_cover(project, out_png: str, aspect: str = "") -> str:
         cy = (int(ink_top + dy) + int(ink_bottom + dy + gap + bar_h)) / 2
         hx = widest_line / 2 + pad + fall
         hy = ((ink_bottom + dy + gap + bar_h) - (ink_top + dy)) / 2 + pad + fall
-        xs = np.arange(W)[None, :]
-        ys = np.arange(H)[:, None]
         # A smooth shoulder on both axes, not a rectangle with a falloff hung on it: the first version was
         # flat inside a rectangle and decayed outside, and the rectangle's own edges showed against the
-        # photograph as a box of darkening. Smoothstep is zero-slope at both ends, so the treatment has no
-        # boundary anywhere in the frame - only a slope.
-        fx = np.clip((1.0 - np.abs(xs - cx) / hx) / TITLE_SHOULDER, 0.0, 1.0)
-        fy = np.clip((1.0 - np.abs(ys - cy) / hy) / TITLE_SHOULDER, 0.0, 1.0)
-        fx = fx * fx * (3 - 2 * fx)
-        fy = fy * fy * (3 - 2 * fy)
-        alpha = (TITLE_PEAK * fy * fx * 255).astype(np.uint8)
+        # photograph as a box of darkening.
+        alpha = (title_darkening(W, H, cx, cy, hx, hy) * 255).astype(np.uint8)
         dark = Image.new("RGBA", (W, H), (0, 0, 0, 255))
         dark.putalpha(Image.fromarray(alpha, mode="L"))
         img = Image.alpha_composite(img, dark)

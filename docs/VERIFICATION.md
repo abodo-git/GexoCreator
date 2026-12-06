@@ -956,11 +956,14 @@ New test: a flat mid-grey photo, letters and their shadows excluded by a 15 px b
 neighbouring pixels may exceed 3 levels. The smoothstep profile reads 1. Frame:
 `docs/frames/qa_cover_photo_seamless.png`.
 
-Honest limit: that test catches a hard edge, which is the class of the original panel, and it does not
-measure the slope kink that was actually visible in the rectangle version - both profiles read 1 level per
-pixel along a scan line. I could not construct a break-it demonstration for the kink in the time available,
-so the smoothstep is justified by construction (zero slope at the outer edge) and by eye, not by a failing
-test. Tightening that instrument is the next thing to do here.
+That first test catches a hard edge and nothing finer: both profiles read 1 level per pixel along a scan
+line, because the kink is in the second difference and the rendered alpha is quantised to 1/255. So the
+profile is now measured before compositing, through `title_darkening()`, where it is a float array: the
+second difference along a row and a column must stay under 0.0015. Measured: smoothstep 0.0002 across and
+0.0007 down; the flat-inside-a-rectangle profile 0.0073, which is 10 to 40 times larger. Proved by putting
+the rectangle back: the test fails with "the darkening has a slope jump: second difference 0.00733 across,
+0.00733 down", and the test also asserts the old profile is at least 5x the new one, so it cannot pass by
+being blind.
 
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
