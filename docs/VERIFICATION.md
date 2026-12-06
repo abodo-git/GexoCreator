@@ -557,6 +557,36 @@ The full suite stopped returning its summary inside the 115 s call limit, which 
 
 The splits are now the documented way to run it, because a suite nobody can finish is a suite nobody runs. The three slowest single tests are `test_host_roundtrip` and `test_client` (14.6 s each, both render a video), the music-in-the-mp4 test (39.7 s: three renders, one per mood) and `test_parallel_render_matches_serial` (16.8 s).
 
+## 2026-12-06 - the transition cuts the words at the midpoint instead of fading them
+
+`_handover(p)` returns 1 before the midpoint and 0 at and after it; `frame()` gets `text_alpha=1-h` for the
+incoming scene and `text_alpha=h` for the outgoing one, so exactly one scene's words are drawn at any point
+in a crossfade. Measured on a two-scene 9:16 Arabic project, opacity of each scene's own title read against
+its own base level, frames at 30 fps over a 0.6 s transition (19 frames, p = 0 to 1):
+
+    outgoing: 1.00 0.91 0.76 0.63 0.52 0.42 0.34 0.27 0.21 0.16 0.11 0.09 0.07 ...
+    incoming: 0.02 0.02 0.01 ... 0.00 | 0.59 0.69 0.79 0.89 0.92 0.98 0.99
+
+The hold-then-drop ease was built and measured first and rejected: 6 outgoing and 8 incoming frames below
+half opacity, worse than the even fade, because the blend's own dilution multiplies the text alpha.
+
+The count the words-in-blend story hides: the outgoing words are below half opacity for 8 frames, and not
+because of their own alpha - the background mix follows `render.ease`, which is front-loaded (it is at 0.66
+by p=0.2), so the outgoing scene owns only a third of the frame by then. The background is still moving at
+the frame where the outgoing words hit zero (band mean 31 -> 15 across the transition, 17 at the midpoint),
+which is why the cut reads as an edit and not as a jump. The incoming words arrive at 0.59 of full and ramp
+up, because the blend dilutes them the same way.
+
+So: no frame-level alpha scheme can hold the words near full during this crossfade. The fix is to composite
+the text layer over the blended background (blend the two backgrounds, then draw the outgoing words at full
+strength and cut them at the midpoint, drawing the incoming words at full strength after it). Next chunk.
+
+Test: `tests/test_timing.py::test_a_transition_never_shows_two_scenes_of_text_at_once` now measures each
+region against its own settled-frame floor and asserts the incoming words are absent before the midpoint
+and the outgoing words absent after it. An even-fade break was applied to `_handover` and the test failed,
+so the net catches the defect it was written for. The first version of this test passed that break (an
+absolute pixel threshold sat above the diluted levels) - it was too loose and was replaced.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests, in three parts (about 65 s, 89 s and 37 s on one core; the whole suite takes about 191 s):

@@ -164,30 +164,51 @@ def test_a_pause_on_the_last_scene_holds_it_and_lengthens_the_video(tmp_path_fac
 
 
 def test_a_transition_never_shows_two_scenes_of_text_at_once():
-    """With both scenes' frames blended, two titles sat in the same place at half opacity for most of every
-    cut - roughly eighteen frames of doubled text, which reads as a glitch rather than an edit. The words
-    now fade out over the first half and in over the second, while the background still crossfades."""
+    """Two titles sat in the same place at half opacity for most of every cut. Now exactly one scene's words
+    are at full strength at every point in the transition: the outgoing words hold full until the midpoint,
+    then cut, and the incoming words appear at it. Opacity is measured against each scene's own base, so a
+    blend that dilutes both words to half fails this instead of slipping under an absolute threshold."""
     from dataclasses import asdict
     from gexocreator.core.project import Project, Scene
     from gexocreator.video import render
     from PIL import Image
-    proj = Project(lang="ar", aspect="9:16", scenes=[Scene(title="قلل الأدوات", narration="نص أول", style=0),
-                                                     Scene(title="انشر مبكرًا", narration="نص ثان", style=1)])
+    proj = Project(lang="ar", aspect="9:16", scenes=[Scene(title="\u0642\u0644\u0644 \u0627\u0644\u0623\u062f\u0648\u0627\u062a", narration="\u0646\u0635 \u0623\u0648\u0644", style=0),
+                                                     Scene(title="\u0627\u0646\u0634\u0631 \u0645\u0628\u0643\u0631\u064b\u0627", narration="\u0646\u0635 \u062b\u0627\u0646", style=1)])
     render._init_worker(asdict(proj), 30, 20.0)
     g = render._G; H = g["r"].H
 
     def frame_at(i, ts):
         fi = int((g["starts"][i] + ts) * g["fps"])
-        return np.asarray(Image.frombytes("RGB", (g["r"].W, H), render._frame_bytes(fi))).astype(int)
+        return np.asarray(Image.frombytes("RGB", (g["r"].W, H), render._frame_bytes(fi))).astype(float)
 
     def band(img):
         return img[int(H * 0.08):int(H * 0.30)].min(axis=2)
 
-    mp, mn = band(frame_at(0, g["durs"][0] - 0.01)) > 190, band(frame_at(1, 1.2)) > 190
+    bp0, bn0 = band(frame_at(0, g["durs"][0] - 0.01)), band(frame_at(1, 1.2))
+    mp, mn = bp0 > 190, bn0 > 190
     only_p, only_n = mp & ~mn, mn & ~mp
+    bgm = ~(mp | mn)
+    base_p = bp0[only_p].mean() - bp0[bgm].mean()
+    base_n = bn0[only_n].mean() - bn0[bgm].mean()
     assert only_p.sum() > 500 and only_n.sum() > 500, "the two titles do not differ enough to tell apart"
+    assert base_p > 40 and base_n > 40, f"the titles are too dim to measure (prev {base_p:.0f}, next {base_n:.0f})"
+    # each scene's own background sits at a different level under the other scene's ink, so the zero point
+    # for a region is that region measured on the settled frame of the scene that does not own it
+    floor_p = (bn0[only_p].mean() - bn0[bgm].mean()) / base_p
+    floor_n = (bp0[only_n].mean() - bp0[bgm].mean()) / base_n
     for p in (0.2, 0.35, 0.5, 0.65, 0.8):
         b = band(frame_at(1, p * render.TRANS))
-        bp, bn = float(b[only_p].mean()), float(b[only_n].mean())
-        assert min(bp, bn) < 50, f"at p={p:.2f} both scenes' words are on screen (prev {bp:.0f}, next {bn:.0f})"
-    assert float(band(frame_at(1, 0.2 * render.TRANS))[only_p].mean()) > 60, "the outgoing words left too early"
+        bg = b[bgm].mean()
+        out = (b[only_p].mean() - bg) / base_p - floor_p
+        inn = (b[only_n].mean() - bg) / base_n - floor_n
+        assert min(out, inn) < 0.15, f"at p={p:.2f} both scenes' words are on screen (prev {out:.2f}, next {inn:.2f})"
+    for p in (0.25, 0.35):
+        b = band(frame_at(1, p * render.TRANS)); bg = b[bgm].mean()
+        inn = (b[only_n].mean() - bg) / base_n - floor_n
+        assert inn < 0.15, f"at p={p:.2f} the incoming words are already drawn at {inn:.2f}: the cut is not at the midpoint"
+    for p in (0.65, 0.7, 0.85):
+        b = band(frame_at(1, p * render.TRANS)); bg = b[bgm].mean()
+        out = (b[only_p].mean() - bg) / base_p - floor_p
+        assert out < 0.15, f"at p={p:.2f} the outgoing words are still drawn at {out:.2f}: the cut is not at the midpoint"
+    b = band(frame_at(1, 0.55 * render.TRANS)); bg = b[bgm].mean()
+    assert (b[only_n].mean() - bg) / base_n - floor_n > 0.3, "the incoming words are not on screen after the cut"

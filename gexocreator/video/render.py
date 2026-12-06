@@ -600,6 +600,16 @@ def _init_worker(project_dict, fps, total_s):
                      for sc, a in zip(proj.scenes, _G["audio"])]
 
 
+def _handover(p, cut=0.5):
+    """1 before the handover, 0 after it: the words cut while the background is still crossfading.
+
+    Any fade applied to the words is multiplied by the blend's own dilution, so a "half opacity" word is
+    really at a quarter and sits there for several frames over a background that is still changing - which
+    reads as a rendering fault rather than a transition. A cut at the midpoint is invisible because the
+    background is moving at exactly that moment, and it leaves no frame with half-ghosted words."""
+    return 1.0 if p < cut else 0.0
+
+
 def _frame_bytes(fi):
     g = _G; r, proj, durs, starts = g["r"], g["proj"], g["durs"], g["starts"]
     t = fi / g["fps"]
@@ -608,16 +618,16 @@ def _frame_bytes(fi):
     prog = t / g["total_s"]
     # the background crossfades, the words do not: with both scenes' text blended, two sentences sat in
     # the same place at half opacity for most of the transition, which reads as a glitch rather than an
-    # edit. The outgoing words fade out over the first half, the incoming words in over the second.
+    # edit. The outgoing words hold until the midpoint and are cut there, the incoming words appear at it.
     p = ts / TRANS if (i > 0 and ts < TRANS) else 1.0
     # a slide never draws the outgoing frame, so its words cannot double: keep them at full strength and
     # let them travel with the frame instead of popping in at the midpoint
-    incoming = 1.0 if (p >= 1.0 or sc.transition == "slide") else max(0.0, 2 * p - 1)
+    incoming = 1.0 if (p >= 1.0 or sc.transition == "slide") else 1.0 - _handover(p)
     img = r.frame(sc, min(ts, d), d, i, g["timings"][i], spectrum_bars(g["audio"][i], ts - LEAD), prog,
                   text_alpha=incoming)
     if i > 0 and ts < TRANS:
         prev = r.frame(proj.scenes[i - 1], durs[i - 1], durs[i - 1], i - 1, None, None, prog,
-                       text_alpha=max(0.0, 1 - 2 * p))
+                       text_alpha=_handover(p))
         img = blend(prev, img, p, sc.transition)
     return img.tobytes()
 
