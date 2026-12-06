@@ -119,8 +119,10 @@ def main() -> int:
             "narration": nars,
             "tts_model": getattr(backend, "tts_tag", "synthetic"),
         }
+        report["script"]["usage"] = dict(getattr(backend, "last_usage", {}) or {})
         print(f"script: title {d.get('title','')!r}, hook {bool(d.get('hook'))}, "
               f"narration words {report['script']['narration_words']}")
+        print(f"script usage: {json.dumps(report['script']['usage'], ensure_ascii=False)}")
     except Exception as e:                                        # a failed script call is a result too
         report["script"] = {"error": f"{type(e).__name__}: {e}"}
         print(f"script: FAILED {type(e).__name__}: {e}")
@@ -145,7 +147,9 @@ def main() -> int:
                "voiced_fraction": round(vf, 2), "longest_span_over_mean": round(ratio, 2),
                "problems": problems,
                "spans": [(w, round(s, 2), round(e, 2)) for w, s, e in spans]}
+        row["usage"] = dict(getattr(backend, "last_usage", {}) or {})
         report["lines"].append(row)
+        print(f"line {i} usage: {json.dumps(row['usage'], ensure_ascii=False)}")
         report["bars"].append({"text": text, "profile": _bars_profile(samples, sr, dur)})
         print(f"line {i}: {chars:3d} chars, {dur:5.2f}s, {row['words_per_second']} words/s, "
               f"voiced {vf:.2f}, longest/mean span {ratio:.2f}"
@@ -168,9 +172,16 @@ def main() -> int:
         print(f"cut: scene 1 is {cut:.2f}s, its last word ends at {last_word_end:.2f}s, "
               f"{cut - last_word_end:+.2f}s of room")
 
+    usages = [r.get("usage", {}) for r in report["lines"] if r.get("usage")]
+    audio_tokens = sum(u.get("candidatesTokenCount", 0) for u in usages)
+    prompt_tokens = sum(u.get("promptTokenCount", 0) for u in usages)
     report["totals"] = {"tts_characters": total_chars, "tts_lines": len(LINES),
-                        "script_calls": 1, "tts_calls": len(LINES)}
-    print(f"totals: {total_chars} characters over {len(LINES)} TTS lines, 1 script call")
+                        "script_calls": 1, "tts_calls": len(LINES),
+                        "tts_prompt_tokens": prompt_tokens, "tts_audio_tokens": audio_tokens,
+                        "voice_models": sorted({u.get("model", "") for u in usages if u.get("model")})}
+    print(f"totals: {total_chars} characters over {len(LINES)} TTS lines, 1 script call, "
+          f"{prompt_tokens} prompt + {audio_tokens} audio tokens")
+    print(f"voice models that answered: {report['totals']['voice_models']}")
     print("charge: the API returns no price; multiply the counts above by the current published rate for "
           "the model named in the report")
     if a.out:
