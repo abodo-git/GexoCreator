@@ -53,13 +53,16 @@ jobs:
         run: |
           set -o pipefail
           python - <<'PY'
-          import glob, subprocess, sys
+          import glob, re, subprocess, sys
           on_disk = sorted(glob.glob("tests/test_*.py"))
           out = subprocess.run([sys.executable, "-m", "pytest", "tests", "--ignore=tests/browser",
                                 "--collect-only", "-q", "-p", "no:randomly"],
                                capture_output=True, text=True).stdout
           missing = [f for f in on_disk if f not in out]
-          counted = [l for l in out.splitlines() if l.strip().endswith("tests collected")]
+          # pytest -q prints "389 tests collected in 0.17s" - the count is the first token, and the line does
+          # not end with "tests collected". Matching the end of the line read -1 and failed the ratchet on a
+          # suite that had collected all 389: a bug in this check, not in the suite.
+          counted = [l for l in out.splitlines() if re.match(r"^\d+ tests? collected", l.strip())]
           n = int(counted[0].split()[0]) if counted else -1
           want = int([l for l in open("tests/expected_count.txt", encoding="utf-8")
                       if l.strip() and not l.startswith("#")][0].split()[0])
@@ -95,7 +98,10 @@ jobs:
           : > unit.log
           bad=""
           for f in tests/test_*.py; do
-            line="$(python -m pytest "$f" -q -p no:randomly 2>&1 | tail -1)"
+            # `|| true`: with pipefail and `set -e`, a file with a failing test aborts this script at its
+            # first red file and the rest never run - which is how the first real run printed one file's
+            # counts and stopped. The loop's job is to report every file, so it has to survive one.
+            line="$(python -m pytest "$f" -q -p no:randomly 2>&1 | tail -1 || true)"
             [ -z "$line" ] && line="NO RESULT LINE"
             echo "$f: $line" | tee -a unit.log
             case "$line" in
