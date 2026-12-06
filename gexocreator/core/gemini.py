@@ -15,20 +15,42 @@ class GeminiError(RuntimeError):
 
 class QuotaError(GeminiError):
     """HTTP 429. retry_after is the wait the API itself asked for, or None when it gave none
-    (an exhausted daily quota never clears by waiting a minute)."""
+    (an exhausted daily quota never clears by waiting a minute).
 
-    def __init__(self, msg, retry_after=None):
+    limit and model are what the 429 itself says, when it says them: the free-tier body reads
+    "limit: 10, model: gemini-3.8-flash-tts". That is the only published number for a per-model daily
+    cap - the rate-limits page says to read your active limits in AI Studio - so the app learns the cap
+    from the refusal instead of guessing at it or burning a day of quota to find it."""
+
+    def __init__(self, msg, retry_after=None, limit=None, model=""):
         super().__init__(msg)
         self.retry_after = retry_after
+        self.limit = limit
+        self.model = model
 
 
-_DELAY = re.compile(r'"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"')
+_DELAY = re.compile(r'"retryDelay"\s*:\s*"(?:(\d+)m)?(\d+(?:\.\d+)?)s"')
+# The wait also appears in the message text itself - "Please retry in 25m50.38s" - and that survives the
+# 600-character cut we take of the body, which the details array often does not.
+_WAIT_TEXT = re.compile(r"retry in (?:(\d+)m)?(\d+(?:\.\d+)?)s")
+_LIMIT = re.compile(r"limit:\s*(\d+)\s*,\s*model:\s*([\w.\-]+)")
+
+
+def _wait(body):
+    """The wait the API asked for, in seconds, from either place it says it."""
+    for rx in (_DELAY, _WAIT_TEXT):
+        m = rx.search(body)
+        if m:
+            return int(m.group(1) or 0) * 60 + float(m.group(2))
+    return None
 
 
 def _error(code, body):
     if code == 429:
-        m = _DELAY.search(body)
-        return QuotaError(f"HTTP 429: {body}", float(m.group(1)) if m else None)
+        lim = _LIMIT.search(body)
+        return QuotaError(f"HTTP 429: {body}", _wait(body),
+                          limit=int(lim.group(1)) if lim else None,
+                          model=lim.group(2) if lim else "")
     return GeminiError(f"HTTP {code}: {body}")
 
 

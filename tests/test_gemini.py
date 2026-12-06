@@ -84,3 +84,36 @@ def test_a_pinned_voice_never_falls_back_to_another_model(monkeypatch):
     assert e.value.retry_after == 1550.0          # the wait the API asked for reaches the caller
     assert tried == ["gemini-3.8-flash-tts"]      # it did not try the cheaper-looking fallback
     assert b.tts_tag == "gemini-3.8-flash-tts"
+
+
+def test_a_429_carries_the_model_and_the_daily_limit_it_names(monkeypatch):
+    """The body of a real 429 (2026-12-06) names the model and the cap. The app reads both instead of
+    guessing, and the rate-limits page publishes no per-model daily cap for the TTS models."""
+    body = (b'{\n  "error": {\n    "code": 429,\n    "message": "You exceeded your current quota. '
+            b'\\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, '
+            b'limit: 10, model: gemini-3.8-flash-tts, description: Generate content requests per day limit '
+            b'exceeded on Free Tier.",\n    "status": "RESOURCE_EXHAUSTED",\n    "details": [{"@type": '
+            b'"type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "1550s"}]\n  }\n}')
+
+    def fake_urlopen(req, timeout=None):
+        raise gemini.urllib.error.HTTPError(req.full_url, 429, "Too Many Requests", {}, _Body(body))
+
+    class _Body:
+        def __init__(self, b):
+            self.b = b
+
+        def read(self, n=None):
+            return self.b
+
+    monkeypatch.setattr(gemini.urllib.request, "urlopen", fake_urlopen)
+    with pytest.raises(gemini.QuotaError) as e:
+        gemini._post("gemini-3.8-flash-tts", "k", {"contents": []})
+    assert (e.value.limit, e.value.model) == (10, "gemini-3.8-flash-tts")
+    assert e.value.retry_after == 1550.0
+
+
+def test_the_wait_is_read_from_the_message_when_the_details_are_cut_off():
+    """We keep 600 characters of the body, which often cuts the details array but not this sentence."""
+    assert gemini._wait("Please retry in 25m50.382579552s.") == 1550.382579552
+    assert gemini._wait('"retryDelay": "1550s"') == 1550.0
+    assert gemini._wait("no wait here") is None
