@@ -161,3 +161,33 @@ def test_a_pause_on_the_last_scene_holds_it_and_lengthens_the_video(tmp_path_fac
     end = scene_len(p.scenes[0]) + scene_len(p.scenes[1])
     assert _which_scene(_frame_at(path, end - 0.3), (0, 2)) == 1, "the last scene is not on screen during its own pause"
     assert _which_scene(_frame_at(path, end - 1.6), (0, 2)) == 1, "the last scene is not held through the pause"
+
+
+def test_a_transition_never_shows_two_scenes_of_text_at_once():
+    """With both scenes' frames blended, two titles sat in the same place at half opacity for most of every
+    cut - roughly eighteen frames of doubled text, which reads as a glitch rather than an edit. The words
+    now fade out over the first half and in over the second, while the background still crossfades."""
+    from dataclasses import asdict
+    from gexocreator.core.project import Project, Scene
+    from gexocreator.video import render
+    from PIL import Image
+    proj = Project(lang="ar", aspect="9:16", scenes=[Scene(title="قلل الأدوات", narration="نص أول", style=0),
+                                                     Scene(title="انشر مبكرًا", narration="نص ثان", style=1)])
+    render._init_worker(asdict(proj), 30, 20.0)
+    g = render._G; H = g["r"].H
+
+    def frame_at(i, ts):
+        fi = int((g["starts"][i] + ts) * g["fps"])
+        return np.asarray(Image.frombytes("RGB", (g["r"].W, H), render._frame_bytes(fi))).astype(int)
+
+    def band(img):
+        return img[int(H * 0.08):int(H * 0.30)].min(axis=2)
+
+    mp, mn = band(frame_at(0, g["durs"][0] - 0.01)) > 190, band(frame_at(1, 1.2)) > 190
+    only_p, only_n = mp & ~mn, mn & ~mp
+    assert only_p.sum() > 500 and only_n.sum() > 500, "the two titles do not differ enough to tell apart"
+    for p in (0.2, 0.35, 0.5, 0.65, 0.8):
+        b = band(frame_at(1, p * render.TRANS))
+        bp, bn = float(b[only_p].mean()), float(b[only_n].mean())
+        assert min(bp, bn) < 50, f"at p={p:.2f} both scenes' words are on screen (prev {bp:.0f}, next {bn:.0f})"
+    assert float(band(frame_at(1, 0.2 * render.TRANS))[only_p].mean()) > 60, "the outgoing words left too early"

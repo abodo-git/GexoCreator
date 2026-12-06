@@ -273,7 +273,9 @@ class SceneRenderer:
         """Left edge of the bullet column: the same x for every bullet on the slide."""
         return (self.W + row_w) / 2 if self.rtl else (self.W - row_w) / 2
 
-    def frame(self, scene, t, dur, idx, accent_words=None, bars=None, progress=0.0):
+    def frame(self, scene, t, dur, idx, accent_words=None, bars=None, progress=0.0, text_alpha=1.0):
+        """text_alpha scales every word on the frame (title, rule, bullets, captions) and nothing else, so a
+        transition can move the words on their own while the background crossfades."""
         W, H = self.W, self.H
         _, _, accent = PALETTES[scene.style % len(PALETTES)]
         img = (scene.image_path and self._picture(scene.image_path, t, dur)) or self._bg(scene.style, t, dur)
@@ -299,11 +301,11 @@ class SceneRenderer:
         for li, (ls, lw) in enumerate(L["title"]):
             yy = y + li * tf.size * 1.25
             x = (W - lw) / 2
-            draw_text(d, (x + 2, yy + 3), ls, tf, (0, 0, 0, int(120 * a)))
-            draw_text(d, (x, yy), ls, tf, (255, 255, 255, int(255 * a)))
+            draw_text(d, (x + 2, yy + 3), ls, tf, (0, 0, 0, int(120 * a * text_alpha)))
+            draw_text(d, (x, yy), ls, tf, (255, 255, 255, int(255 * a * text_alpha)))
         ly = y + L["title_h"] + tf.size * 0.18
         bar_w = int(L["title_w"] * a)
-        d.rounded_rectangle(((W - bar_w) / 2, ly, (W + bar_w) / 2, ly + 6), 3, fill=accent + (255,))
+        d.rounded_rectangle(((W - bar_w) / 2, ly, (W + bar_w) / 2, ly + 6), 3, fill=accent + (int(255 * text_alpha),))
         # bullets: staggered
         for i, blk in enumerate(L["bullets"]):
             ba = ease((t - 0.7 - i * 0.35) / 0.5)
@@ -314,13 +316,13 @@ class SceneRenderer:
             off = (1 - ba) * 60 * (1 if self.rtl else -1)
             x0 = self._bullet_x0(L["row_w"])
             if self.rtl:
-                d.ellipse((x0 + off - dot * 2, dot_y, x0 + off - dot, dot_y + dot), fill=accent + (int(255 * ba),))
+                d.ellipse((x0 + off - dot * 2, dot_y, x0 + off - dot, dot_y + dot), fill=accent + (int(255 * ba * text_alpha),))
             else:
-                d.ellipse((x0 + off, dot_y, x0 + off + dot, dot_y + dot), fill=accent + (int(255 * ba),))
+                d.ellipse((x0 + off, dot_y, x0 + off + dot, dot_y + dot), fill=accent + (int(255 * ba * text_alpha),))
             for li, (ls, lw) in enumerate(lines):
                 ty = yy + li * bf.size * 1.3
                 tx = (x0 + off - dot * 3 - lw) if self.rtl else (x0 + off + dot * 3)
-                draw_text(d, (tx, ty), ls, bf, (255, 255, 255, int(235 * ba)))
+                draw_text(d, (tx, ty), ls, bf, (255, 255, 255, int(235 * ba * text_alpha)))
         img = Image.alpha_composite(img, lay)
         # audio-reactive bars + progress line
         if bars is not None:
@@ -341,7 +343,7 @@ class SceneRenderer:
                 img.alpha_composite(lg, (W - lg.width - m, m) if not self.rtl else (m, m))
         # captions
         if accent_words:
-            img = self._captions(img, accent_words, t, accent)
+            img = self._captions(img, accent_words, t, accent, text_alpha)
         # progress hint: accent line at bottom
         return img.convert("RGB")
 
@@ -382,7 +384,7 @@ class SceneRenderer:
         self._ck, self._cv = key, merged
         return merged
 
-    def _captions(self, img, timed, t, accent):
+    def _captions(self, img, timed, t, accent, text_alpha=1.0):
         """timed: list of (word, start, end) in scene time. Shows one caption chunk at a time."""
         W, H = self.W, self.H
         cur = 0
@@ -440,7 +442,8 @@ class SceneRenderer:
                 fw = font(f.size, "bold", w)
                 wl = fw.getlength(ws)
                 active = (base_i + k) == cur
-                col = accent + (255,) if active else (255, 255, 255, 255)
+                a255 = int(255 * text_alpha)
+                col = accent + (a255,) if active else (255, 255, 255, a255)
                 if self.rtl:
                     x -= wl
                     draw_text(d, (x, yy), ws, fw, col)
@@ -603,10 +606,19 @@ def _frame_bytes(fi):
     i = max(k for k, s_ in enumerate(starts) if s_ <= t) if t < g["acc"] else len(starts) - 1
     sc, ts, d = proj.scenes[i], t - starts[i], durs[i]
     prog = t / g["total_s"]
-    img = r.frame(sc, min(ts, d), d, i, g["timings"][i], spectrum_bars(g["audio"][i], ts - LEAD), prog)
+    # the background crossfades, the words do not: with both scenes' text blended, two sentences sat in
+    # the same place at half opacity for most of the transition, which reads as a glitch rather than an
+    # edit. The outgoing words fade out over the first half, the incoming words in over the second.
+    p = ts / TRANS if (i > 0 and ts < TRANS) else 1.0
+    # a slide never draws the outgoing frame, so its words cannot double: keep them at full strength and
+    # let them travel with the frame instead of popping in at the midpoint
+    incoming = 1.0 if (p >= 1.0 or sc.transition == "slide") else max(0.0, 2 * p - 1)
+    img = r.frame(sc, min(ts, d), d, i, g["timings"][i], spectrum_bars(g["audio"][i], ts - LEAD), prog,
+                  text_alpha=incoming)
     if i > 0 and ts < TRANS:
-        prev = r.frame(proj.scenes[i - 1], durs[i - 1], durs[i - 1], i - 1, None, None, prog)
-        img = blend(prev, img, ts / TRANS, sc.transition)
+        prev = r.frame(proj.scenes[i - 1], durs[i - 1], durs[i - 1], i - 1, None, None, prog,
+                       text_alpha=max(0.0, 1 - 2 * p))
+        img = blend(prev, img, p, sc.transition)
     return img.tobytes()
 
 

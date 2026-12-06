@@ -533,6 +533,18 @@ Cover: the 9:16 cover of the same project, title in three centred lines with the
 
 Class check after the bullet-dot fix: every remaining `size * k` in `render.py` and `cover.py` is a gap, a line advance, a radius or a dot size, not a placement of ink from the em box. The title block already measured its ink with `text_bbox`. The dot was the only one.
 
+## 2026-12-06 A transition showed two scenes of text at once
+
+Seen in the transition frames: at +0.30 s on the zoom and wipe cuts, two titles sat in the same place at half opacity, roughly eighteen frames per cut. Nothing clipped, which is exactly why the geometry tests were happy.
+
+Measured with per-scene masks (pixels in the outgoing title's ink but not the incoming's, and the reverse). Before: at p=0.35 both sides are lit (outgoing 116, incoming 58), at p=0.5 outgoing 80, incoming 122. After: one side sits at background (about 21) at every sample.
+
+Fix: `frame()` takes `text_alpha`, which scales every word on the frame (title, accent rule, bullet dots and text, captions) and nothing else. During a transition the outgoing words fade out over the first half and the incoming words in over the second, while the background still crossfades. A slide never draws the outgoing frame at all, so its words keep full strength and travel with the frame instead of popping in at the midpoint.
+
+Test: `test_a_transition_never_shows_two_scenes_of_text_at_once`, sampled at p = 0.2, 0.35, 0.5, 0.65, 0.8. Break (both scenes blended again) fails at p=0.35 with outgoing 116, incoming 58. Frames: `docs/frames/qa_transition_text.png`.
+
+Suite: 155 tests across the rendering-facing files (pipeline, caption bounds, frame geometry, widths, ui) pass. The full unit suite did not finish inside the 115 s call limit this time - it reached 100% but the summary never arrived - so it is unverified as a whole for this chunk.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`
