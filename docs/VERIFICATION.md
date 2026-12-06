@@ -1073,6 +1073,32 @@ layout the same three controls sit right-aligned in the same order.
 
 Tests after the change: test_publish 22 passed, browser screens (publish) 2 passed, first-run 3 passed.
 
+## 2026-12-06 - the video row, one content column, and a status that states the state
+
+Three things off the wide and phone frames of the publish screen.
+
+The video row showed a raw file path. The path in the frames (/tmp/w8/projects/...) was the throwaway
+GEXO_HOME the walk boots with, not where the app ships: config.py line 5 is
+`HOME = os.environ.get("GEXO_HOME") or os.path.join(os.path.expanduser("~"), ".gexocreator")`, so a
+real install keeps projects in ~/.gexocreator/projects and nothing is lost on reboot. The row still
+had no business showing a path: it now reads "Kept with this project: <file name>" with Play and Open
+folder as the actions.
+
+On the wide layout the page had three content widths: the stand-in notice ran to the full width, the
+caption field stopped short, and the platform rows put the name at x 40 and the buttons near the far
+edge, so a row's label and its own buttons were most of a screen apart. The whole publish body now
+sits in one column with a 760px ceiling: notice, caption, time field and rows share one right edge,
+and a row's buttons sit with its name. Measured on the 1440 frame: notice ends at x 782, caption box
+ends at 782, and the row buttons end inside the same column at 713.
+
+The status line repeated the button's own label ("Export pack" beside an Export pack button). It
+states the state now: "Linked" or "Not linked" for the platforms that take an account, "Manual only"
+for the export-only ones.
+
+Tests: the schedule control is a labelled button now, so four test_ui lookups moved from
+by_tooltip("Schedule") to button(page, "Schedule"). test_ui + test_publish + test_widths 110 passed,
+browser publish screens 2 passed.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests, in three parts (about 100 s, 94 s and 52 s on one core; the whole suite takes about 250 s):

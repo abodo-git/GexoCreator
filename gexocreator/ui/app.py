@@ -492,13 +492,16 @@ def main(page: ft.Page):
 
         cover = cover_src(p)
         cover_row = ([ft.Image(src=cover, width=fit(180), fit=ft.BoxFit.CONTAIN, border_radius=8, semantics_label=L("cover"))] if cover else [])
+        # a file path is a debugging detail, not something a person keeps; the name and the fact
+        # that the project owns the file are what matter, with the two actions beside them
+        vid_name = os.path.basename(p.video_path or "") or L("no_video")
         info_col = [ft.Text(L("video"))] + cover_row + [
-                    ft.Row([ft.Text("\u200e" + (p.video_path or "-"), selectable=True, text_align=ft.TextAlign.LEFT),
-                            ft.TextButton(L("play"), icon=ft.Icons.PLAY_ARROW, on_click=lambda e: open_target(p.video_path)),
+                    ft.Text(L("video_kept").format(name=vid_name), size=13),
+                    ft.Row([ft.TextButton(L("play"), icon=ft.Icons.PLAY_ARROW, on_click=lambda e: open_target(p.video_path)),
                             ft.TextButton(L("open_folder"), icon=ft.Icons.FOLDER_OPEN,
                                           on_click=lambda e: open_target(p.video_path, folder=True))], spacing=8, wrap=True)]
         cap_rtl = text_rtl(p.caption_text, is_rtl(st["lang"]))
-        cap = ft.TextField(label=L("caption"), value=p.caption_text, multiline=True, min_lines=2, max_lines=4, width=fit(720),
+        cap = ft.TextField(label=L("caption"), value=p.caption_text, multiline=True, min_lines=2, max_lines=4, width=fit(760),
                            rtl=cap_rtl, text_align=ft.TextAlign.RIGHT if cap_rtl else ft.TextAlign.LEFT)
 
         def save_caption(e):
@@ -616,9 +619,9 @@ def main(page: ft.Page):
             # the status says what this row can do right now: an unlinked direct-publish platform
             # can only export, so promising "Direct publish" beside an Export button is a lie
             if plat.mode == "direct":
-                status_line = (L("linked") + " · " + L("direct")) if linked else L("export_only")
+                status_line = L("linked") if linked else L("not_linked")
             else:
-                status_line = L("export")
+                status_line = L("manual_only")
             note = cut_note(pid)
             sub = ft.Column([ft.Text(status_line)] + ([note] if note else []), spacing=1, tight=True)
             if wide_screen():
@@ -675,7 +678,11 @@ def main(page: ft.Page):
         # a phone left the list about 280px (193px of scroll viewport) under a 540px header
         # the time field belongs to the Schedule button on each row, so it sits with them and says so
         sched_box = ft.Column([ft.Text(L("when_help"), size=12, color=ft.Colors.OUTLINE), when], spacing=4, tight=True)
-        return ft.Column([head] + top + [info, when_row, sched_box] + rows, spacing=6, scroll=ft.ScrollMode.AUTO, expand=True)
+        # one content column with a ceiling: the notice, the caption and the platform rows all
+        # share one width, so a row's name and its buttons stay inside a single reading column
+        inner = ft.Column([head] + top + [info, when_row, sched_box] + rows, spacing=6, tight=True)
+        return ft.Column([ft.Container(content=inner, width=fit(760))], spacing=0,
+                         scroll=ft.ScrollMode.AUTO, expand=True)
 
     def settings_view():
         stg = config.load_settings()

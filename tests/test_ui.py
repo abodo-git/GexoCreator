@@ -256,11 +256,11 @@ def test_schedule_rejects_bad_time_and_accepts_good_one(page, monkeypatch):
     make_project(page, monkeypatch)
     when = field(page, "Publish at")
     when.value = "not a date"
-    click(page, by_tooltip(page, "Schedule"))
+    click(page, button(page, "Schedule"))
     assert "Invalid time" in snack_text(page)
     assert scheduler.load() == []
     when.value = "2030-01-02 09:30"
-    click(page, by_tooltip(page, "Schedule"))
+    click(page, button(page, "Schedule"))
     items = scheduler.load()
     assert len(items) == 1 and items[0]["platform"] == "telegram" and items[0]["when"] == "2030-01-02T09:30:00"
 
@@ -414,7 +414,7 @@ def test_schedule_ignores_bidi_marks_in_a_pasted_time(page, monkeypatch):
     make_project(page, monkeypatch)
     when = field(page, "Publish at")
     when.value = "\u200e 2030-01-02   09:30 \u200f"
-    click(page, by_tooltip(page, "Schedule"))
+    click(page, button(page, "Schedule"))
     assert scheduler.load()[0]["when"] == "2030-01-02T09:30:00"
     assert "\u200e" not in snack_text(page) and "2030-01-02 09:30" in snack_text(page)
 
@@ -630,7 +630,7 @@ def test_editor_will_not_delete_the_last_scene(page, monkeypatch, tmp_path):
 def test_dashboard_lists_scheduled_posts_and_cancels_them(page, monkeypatch):
     make_project(page, monkeypatch)
     field(page, "Publish at").value = "2030-01-02 09:30"
-    click(page, by_tooltip(page, "Schedule"))              # first row is the Telegram channel
+    click(page, button(page, "Schedule"))              # first row is the Telegram channel
     go(page, 0)
     assert has_text(page, "Scheduled posts")
     assert has_text(page, "Fake title") and has_text(page, "Telegram channel")
@@ -728,7 +728,7 @@ def test_queue_row_keeps_its_date_and_project_order_in_the_arabic_ui(monkeypatch
     pg = build(monkeypatch, tmp_path, width=390)
     make_project(pg, monkeypatch, title="5 tips for better sleep")
     field(pg, "Publish at").value = "2030-01-02 09:30"
-    click(pg, by_tooltip(pg, "Schedule"))
+    click(pg, button(pg, "Schedule"))
     switch_to_arabic(pg)
     go(pg, 0)
     when = next(c for c in walk(pg.controls) if isinstance(c, ft.Text) and "2030-01-02 09:30" in str(c.value))
