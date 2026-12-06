@@ -1451,5 +1451,16 @@ test_ui + test_publish + test_widths + test_errors 113 passed; browser publish s
   width tests are unchanged by any of this: 560 centred at 1440 (x=440..999), window minus 24 at 360
   (x=12..347), both clear of the navigation bar.
 
+- **Instrument rule, learned the hard way twice.** The scroll position is only readable while the scroller
+  exists, and it does not: after any flush the semantics scroller is absent from the DOM for about 0.2-0.4s.
+  So a read taken during or just after a flush returns `None` or a stale number, and two conclusions were
+  built on exactly that - "the bar freezes the page" and "the wheel does nothing under the bar" - before the
+  positive control (same wheel, same pointer, no bar: 664 -> 0) showed the instrument was fine and the reads
+  were not. Any measurement of the scroll position must poll for the scroller to come back, with a bound, and
+  fail loudly if it never does. A single read that returns `None` is not a measurement.
+- And pick a click target whose effect is unmistakable in a frame: a tab that is already showing looks
+  identical whether the click landed or not, which is how one attempt measured nothing and looked like a
+  frozen page.
+
 - Navigating to another tab and back resets the offset to 0. Expected for a tab change; a scroll offset that
   survived a tab round trip is a defensible expectation too, and it was considered and left alone.
