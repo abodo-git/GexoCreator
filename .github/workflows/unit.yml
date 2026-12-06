@@ -44,7 +44,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: the foundation: every file collected, and the test count has not shrunk
+      - name: "foundation: every file collected, and the test count has not shrunk"
         # Two different failures. A file that did not run at all is caught by name; a file that ran and
         # collected nothing - a module-level skip, a renamed class, a test moved inside an `if` - is caught by
         # the count. tests/expected_count.txt is the number collected on df589ae; it only moves up, or it moves
