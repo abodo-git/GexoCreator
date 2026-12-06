@@ -272,7 +272,7 @@ def test_voice_cache_revoices_only_changed_scenes(tmp_path):
 
 def test_render_variant_writes_its_own_file_and_leaves_the_project_alone(tmp_path, monkeypatch):
     from gexocreator.core import pipeline
-    p = Project(id="abc", aspect="16:9", scenes=[Scene(narration="x", duration=1.0)])
+    p = Project(id="abc", title="abc", aspect="16:9", scenes=[Scene(narration="x", duration=1.0)])
     seen = {}
     def fake_render(proj, out, progress=None):
         seen["aspect"] = proj.aspect
@@ -405,7 +405,8 @@ def test_a_voice_run_that_dies_keeps_the_scenes_it_already_voiced(tmp_path, monk
     with pytest.raises(RuntimeError):
         pipeline.run_all(p, str(tmp_path), demo=False)
 
-    saved = Project.load(str(tmp_path / f"{p.id}.json"))
+    from gexocreator.core import naming
+    saved = Project.load(naming.project_file(p, str(tmp_path)))
     assert saved.stage == "script", "the run stopped in the voice stage and says so"
     assert saved.scenes[0].duration > 0 and saved.scenes[1].duration > 0
     assert not saved.scenes[2].duration, "the scene it never reached stays empty"
@@ -414,7 +415,7 @@ def test_a_voice_run_that_dies_keeps_the_scenes_it_already_voiced(tmp_path, monk
 
     dying.fail_at = 99          # the network is back
     dying.voiced.clear()
-    resumed = Project.load(str(tmp_path / f"{p.id}.json"))
+    resumed = Project.load(naming.project_file(p, str(tmp_path)))
     pipeline.run_all(resumed, str(tmp_path), demo=False)
     assert len(dying.voiced) == 1, "the retry voices only the scene that is missing, not the two it already has"
     assert resumed.stage == "video"

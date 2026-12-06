@@ -15,6 +15,12 @@ from gexocreator.publish import manager, scheduler
 from gexocreator.publish.platforms import PLATFORMS
 from gexocreator.ui import app
 
+def _only(tmp_path):
+    """The project file, whatever it is called now: a title edit renames the file, so a cached stem goes
+    stale the moment the app saves under the new title."""
+    return Project.load(str(next((tmp_path / "projects").glob("*.json"))))
+
+
 
 # ---------- harness
 class FakePage:
@@ -293,7 +299,7 @@ def test_editor_edits_persist_and_return_to_publish(page, monkeypatch, tmp_path)
     monkeypatch.setattr(pipeline, "stage_video", fake_video)
 
     click(page, button(page, "Re-render"))
-    saved = Project.load(str(tmp_path / "projects" / f"{pid}.json"))
+    saved = _only(tmp_path)
     assert saved.scenes[0].title == "Edited title"
     assert saved.scenes[0].narration == "Edited narration"
     assert saved.scenes[0].bullets == ["one", "two", "three"]
@@ -356,7 +362,7 @@ def test_remote_render_sends_host_token_and_loads_returned_project(page, monkeyp
     assert seen["base"] == "http://127.0.0.1:9000" and seen["token"] == "tok-9"
     assert seen["idea"] == "remote idea" and seen["demo"] is True
     assert has_text(page, "Remote title") and has_text(page, "Telegram channel")
-    done = Project.load(seen["project_out"])
+    done = _only(tmp_path)      # the host's file is replaced by the one named for the title it returned
     assert done.video_path.endswith(".mp4") and os.path.exists(done.video_path)
 
 
@@ -507,10 +513,10 @@ def test_duplicate_copies_the_project_under_a_new_id(page, monkeypatch, tmp_path
 
 def test_delete_asks_before_removing_anything(page, monkeypatch, tmp_path):
     make_project(page, monkeypatch)
+    go(page, 0)                       # the app saves under the title, so the name is settled after this
     proj = next((tmp_path / "projects").glob("*.json"))
     (tmp_path / "projects" / (proj.stem + "_scene0.wav")).write_bytes(b"x")
     (tmp_path / "projects" / (proj.stem + "_export")).mkdir()
-    go(page, 0)
     click_menu(page, "Delete")
     assert proj.exists(), "delete must not happen before the user confirms"
     assert "Delete this project and its files?" in snack_text(page)
@@ -603,7 +609,7 @@ def test_editor_adds_a_scene_and_keeps_the_edits_on_screen(page, monkeypatch, tm
     click(page, button(page, "Edit scenes"))
     field(page, "Scene 1").value = "Edited before add"
     click(page, button(page, "Add scene"))
-    saved = Project.load(str(tmp_path / "projects" / f"{pid}.json"))
+    saved = _only(tmp_path)
     assert len(saved.scenes) == 3
     assert saved.scenes[0].title == "Edited before add"
     assert saved.scenes[2].title == "Scene 3"
@@ -615,11 +621,11 @@ def test_editor_deletes_a_scene_only_after_confirming(page, monkeypatch, tmp_pat
     pid = next((tmp_path / "projects").glob("*.json")).stem
     click(page, button(page, "Edit scenes"))
     click(page, by_tooltip(page, "Delete scene"))
-    assert len(Project.load(str(tmp_path / "projects" / f"{pid}.json")).scenes) == 2, "no delete before confirming"
+    assert len(_only(tmp_path).scenes) == 2, "no delete before confirming"
     assert "Remove this scene from the video?" in snack_text(page)
     dlg = page.dialogs[-1]
     click(page, button(SimpleNamespace(controls=[dlg]), "Delete"))
-    assert len(Project.load(str(tmp_path / "projects" / f"{pid}.json")).scenes) == 1
+    assert len(_only(tmp_path).scenes) == 1
 
 
 def test_editor_will_not_delete_the_last_scene(page, monkeypatch, tmp_path):
@@ -630,7 +636,7 @@ def test_editor_will_not_delete_the_last_scene(page, monkeypatch, tmp_path):
     click(page, button(SimpleNamespace(controls=[page.dialogs[-1]]), "Delete"))
     btns = [c for c in walk(page.controls) if getattr(c, "tooltip", None) == "Delete scene"]
     assert len(btns) == 1 and btns[0].disabled is True
-    assert len(Project.load(str(tmp_path / "projects" / f"{pid}.json")).scenes) == 1
+    assert len(_only(tmp_path).scenes) == 1
 
 
 def test_dashboard_lists_scheduled_posts_and_cancels_them(page, monkeypatch):
@@ -656,7 +662,7 @@ def test_caption_can_be_edited_and_is_saved(page, monkeypatch, tmp_path):
     pid = next((tmp_path / "projects").glob("*.json")).stem
     field(page, "Post caption").value = "Edited caption #sleep"
     click(page, button(page, "Save"))
-    assert Project.load(str(tmp_path / "projects" / f"{pid}.json")).caption_text == "Edited caption #sleep"
+    assert _only(tmp_path).caption_text == "Edited caption #sleep"
     assert "Done" in snack_text(page)
 
 
@@ -881,8 +887,8 @@ def test_publish_rerender_on_host_keeps_one_project(page, monkeypatch, tmp_path)
     click(page, button(page, "Re-render on host"))
     assert sent["project"] is not None and len(sent["project"].scenes) == 2   # exact scenes, not a re-script
     files = [f for f in os.listdir(app.OUT) if f.endswith(".json")]
-    assert files == [pid + ".json"], files            # still one project, same id
-    again = Project.load(os.path.join(app.OUT, pid + ".json"))
+    assert files == ["Host-title.json"], files        # one project, named from the title it came back with
+    again = Project.load(os.path.join(app.OUT, "Host-title.json"))
     assert again.id == pid and again.title == "Host title" and again.video_path.endswith(".mp4")
 
 
@@ -902,9 +908,9 @@ def test_projects_list_shows_a_poster_frame(tmp_path, monkeypatch):
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=0x336699:s=160x90:d=2",
                     "-pix_fmt", "yuv420p", str(v)], check=True)
     monkeypatch.setattr(app, "OUT", str(tmp_path))
-    src = app.poster_src(Project(id="poster1", video_path=str(v)))
+    src = app.poster_src(Project(id="poster1", title="Poster one", video_path=str(v)))
     assert src.startswith("data:image/jpeg;base64,") and len(src) > 200
-    assert (tmp_path / "poster1.poster.jpg").exists()
+    assert (tmp_path / "Poster-one.poster.jpg").exists(), "the poster is named from the title too"
     assert app.poster_src(Project(id="none", video_path="")) == ""
 
 
@@ -991,7 +997,7 @@ def test_editor_reorders_scenes_and_saves_the_order(page, monkeypatch, tmp_path)
     field(page, "Scene 2").value = "Second"
     ups = [c for c in walk(page.controls) if getattr(c, "tooltip", None) == "Move up"]
     click(page, ups[1])                      # the second scene moves above the first
-    saved = Project.load(str(tmp_path / "projects" / f"{pid}.json"))
+    saved = _only(tmp_path)
     assert [s.title for s in saved.scenes] == ["Second", "First"]
 
 
@@ -1005,7 +1011,7 @@ def test_editor_saves_a_scene_palette_and_transition(page, monkeypatch, tmp_path
     pals[0].value = "3"
     trans[0].value = "zoom"
     click(page, button(page, "Save"))
-    saved = Project.load(str(tmp_path / "projects" / f"{pid}.json"))
+    saved = _only(tmp_path)
     assert saved.scenes[0].style == 3 and saved.scenes[0].transition == "zoom"
     assert saved.scenes[1].style != 3 or saved.scenes[1].transition != "zoom"
 
@@ -1056,13 +1062,13 @@ def test_deleting_a_scene_can_be_undone(page, monkeypatch, tmp_path):
     make_project(page, monkeypatch)
     pid = next((tmp_path / "projects").glob("*.json")).stem
     click(page, button(page, "Edit scenes"))
-    before = _scene_state(Project.load(str(tmp_path / "projects" / f"{pid}.json")))
+    before = _scene_state(_only(tmp_path))
     click(page, by_tooltip(page, "Delete scene"))
     click(page, button(SimpleNamespace(controls=[page.dialogs[-1]]), "Delete"))
-    assert len(Project.load(str(tmp_path / "projects" / f"{pid}.json")).scenes) == 1
+    assert len(_only(tmp_path).scenes) == 1
     assert has_text(page, "S0 deleted"), "the bar names the scene it took away, not just 'Scene deleted'"
     click(page, button(page, "Undo"))
-    after = _scene_state(Project.load(str(tmp_path / "projects" / f"{pid}.json")))
+    after = _scene_state(_only(tmp_path))
     assert after == before, "undo restores the scene with its palette, transition, bullets and audio"
     assert not has_text(page, "S0 deleted"), "the undo bar goes away once it is used"
 
@@ -1070,23 +1076,23 @@ def test_deleting_a_scene_can_be_undone(page, monkeypatch, tmp_path):
 def test_two_deletes_can_be_undone_in_reverse_order(page, monkeypatch, tmp_path):
     make_project(page, monkeypatch)
     path = next((tmp_path / "projects").glob("*.json"))
-    seeded = Project.load(str(path))
+    seeded = _only(tmp_path)
     seeded.scenes.append(Scene(title="S2", narration="N2", bullets=["c"]))
     seeded.save(str(path))
     go(page, 0)
     click(page, button(page, "Fake title"))
     click(page, button(page, "Edit scenes"))
-    before = _scene_state(Project.load(str(path)))
+    before = _scene_state(_only(tmp_path))
     assert [s[0] for s in before] == ["S0", "S1", "S2"]
     for _ in range(2):
         click(page, by_tooltip(page, "Delete scene"))
         click(page, button(SimpleNamespace(controls=[page.dialogs[-1]]), "Delete"))
-    assert [s.title for s in Project.load(str(path)).scenes] == ["S2"]
+    assert [s.title for s in _only(tmp_path).scenes] == ["S2"]
     assert has_text(page, "S1 deleted"), "the bar names the second scene that went"
     click(page, button(page, "Undo"))
-    assert [s.title for s in Project.load(str(path)).scenes] == ["S1", "S2"], "the newest delete comes back first"
+    assert [s.title for s in _only(tmp_path).scenes] == ["S1", "S2"], "the newest delete comes back first"
     click(page, button(page, "Undo"))
-    assert _scene_state(Project.load(str(path))) == before, "the older delete comes back second, into its old index"
+    assert _scene_state(_only(tmp_path)) == before, "the older delete comes back second, into its old index"
     assert not has_text(page, "deleted"), "the stack is empty, so the bar is gone"
 
 
@@ -1110,13 +1116,13 @@ def test_reordering_can_be_undone(page, monkeypatch, tmp_path):
     make_project(page, monkeypatch)
     pid = next((tmp_path / "projects").glob("*.json")).stem
     click(page, button(page, "Edit scenes"))
-    before = [s.title for s in Project.load(str(tmp_path / "projects" / f"{pid}.json")).scenes]
+    before = [s.title for s in _only(tmp_path).scenes]
     ups = [c for c in walk(page.controls) if getattr(c, "tooltip", None) == "Move up"]
     click(page, ups[1])
-    assert [s.title for s in Project.load(str(tmp_path / "projects" / f"{pid}.json")).scenes] != before
+    assert [s.title for s in _only(tmp_path).scenes] != before
     assert has_text(page, "Scenes reordered")
     click(page, button(page, "Undo"))
-    assert [s.title for s in Project.load(str(tmp_path / "projects" / f"{pid}.json")).scenes] == before
+    assert [s.title for s in _only(tmp_path).scenes] == before
 
 
 def test_english_narration_keeps_its_full_stop_in_the_arabic_editor(monkeypatch, tmp_path):
@@ -1176,7 +1182,7 @@ def test_retry_after_a_failure_resumes_the_same_project(page, monkeypatch, tmp_p
 def test_a_project_that_stopped_before_its_video_offers_continue(page, monkeypatch, tmp_path):
     make_project(page, monkeypatch)
     path = next((tmp_path / "projects").glob("*.json"))
-    stopped = Project.load(str(path))
+    stopped = _only(tmp_path)
     stopped.stage = "script"
     stopped.save(str(path))
     go(page, 0)
@@ -1222,7 +1228,7 @@ def test_the_demo_switch_keeps_the_state_the_message_talks_about(page, monkeypat
 def test_a_stand_in_render_is_labelled_on_the_project_screen(page, monkeypatch, tmp_path):
     make_project(page, monkeypatch)
     path = next((tmp_path / "projects").glob("*.json"))
-    p = Project.load(str(path))
+    p = _only(tmp_path)
     p.backend = "stand-in"
     p.save(str(path))
     go(page, 0)
@@ -1234,7 +1240,7 @@ def test_a_stand_in_render_is_labelled_on_the_project_screen(page, monkeypatch, 
 def test_a_real_render_carries_no_stand_in_label(page, monkeypatch, tmp_path):
     make_project(page, monkeypatch)
     path = next((tmp_path / "projects").glob("*.json"))
-    p = Project.load(str(path))
+    p = _only(tmp_path)
     p.backend = "gemini"
     p.save(str(path))
     go(page, 0)
@@ -1281,5 +1287,5 @@ def test_editor_saves_a_scene_pause_and_old_values_snap_to_an_option(page, monke
     assert len(pz) == 2 and all(c.value == "0" for c in pz), [c.value for c in pz]
     pz[1].value = "2"
     click(page, button(page, "Save"))
-    saved = Project.load(str(tmp_path / "projects" / f"{pid}.json"))
+    saved = _only(tmp_path)
     assert (saved.scenes[0].pause, saved.scenes[1].pause) == (0.0, 2.0)

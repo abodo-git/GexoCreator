@@ -9,6 +9,7 @@ that was mid-render when the process died comes back as 'interrupted' instead of
 import json, os, queue, subprocess, threading, time, uuid, tempfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from ..core.project import Project, Scene
+from ..core import naming
 from ..core.pipeline import get_backend, run_all, stage_video, stage_voice
 
 TERMINAL = ("done", "error", "interrupted")
@@ -190,12 +191,12 @@ class RenderPool:
             stage_voice(p, backend, workdir, lambda f: prog("voice", f),
                         cache_dir=os.path.join(self.root, "voice-cache"))
             stage_video(p, workdir, lambda f: prog("video", f))
-            p.save(os.path.join(workdir, f"{p.id}.json"))
+            naming.save_project(p, workdir)
         else:
             p = Project(idea=body["idea"], lang=body.get("lang", "en"), aspect=body.get("aspect", "16:9"))
             p = run_all(p, workdir, bool(body.get("demo")), prog, int(body.get("scenes", 5)))
         self.store.update(jid, status="done", stage="video", progress=1.0, video=p.video_path,
-                          project=os.path.join(workdir, f"{p.id}.json"))
+                          project=naming.project_file(p, workdir))
 
 
 def make_handler(root, token=None, pool=None):

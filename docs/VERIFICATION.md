@@ -1214,6 +1214,26 @@ test_ui + test_publish + test_widths + test_errors 113 passed; browser publish s
 - Not built: the screen that offers the choice between waiting out the quota and switching the whole
   project to the other model. Retry is the only path the app offers today.
 
+## 2026-12-06 - every file is named from its title, and the id stays the internal key
+
+- One module builds every name (`gexocreator/core/naming.py`): the project json, the video, an aspect
+  variant, the scene wavs, the poster and the export pack all share one stem, so a surface that shows a
+  file and the code that writes it cannot drift apart.
+- The stem is the title, kept in whatever script it is written in: "ثلاث نصائح للنوم العميق" becomes
+  `ثلاث-نصائح-للنوم-العميق`, and `5 tips: better sleep?` becomes `5-tips-better-sleep`. The id appears
+  only when another project already holds that title (`Sleep-tips-bbbb2222`), which keeps two projects
+  called "Sleep tips" from overwriting each other without putting a hash on every file.
+- The id is still the key: it is what the JSON carries, what a copy compares, and what the host re-render
+  keeps, so one re-rendered project does not become two rows.
+- Files written before this change carry the id instead of the title. Saving removes the other file with
+  the same id, the projects list shows a project once even if it is on disk twice, and deleting a project
+  takes the id-named files too, or the list keeps a row for a project that is gone.
+- Checked on pixels: the publish screen at 1440 with an Arabic title, `docs/frames/publish_name_from_title_1440.png`.
+  It reads the title, shows the poster, the caption and the platform rows, and carries no hash anywhere.
+- Tests: 86 in `tests/test_ui.py`, 30 in `tests/test_pipeline.py`, 35 in publish/scheduler/host, 4 in
+  `tests/test_naming.py`. The UI tests that cached a project's file stem now re-read the folder, because a
+  title edit renames the file.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests, in three parts (about 100 s, 94 s and 52 s on one core; the whole suite takes about 250 s):

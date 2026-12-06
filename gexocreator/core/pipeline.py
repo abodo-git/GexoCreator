@@ -2,6 +2,7 @@
 from __future__ import annotations
 import hashlib, os, shutil, wave
 from .project import Project, Scene
+from . import naming
 from .gemini import GeminiBackend, MockBackend
 from . import config
 
@@ -120,7 +121,7 @@ def stage_voice(p: Project, backend, workdir: str, progress=None, cache_dir: str
     if cache_dir:
         os.makedirs(cache_dir, exist_ok=True)
     for i, sc in enumerate(p.scenes):
-        out = os.path.join(workdir, f"{p.id}_scene{i}.wav")
+        out = naming.scene_audio(p, workdir, i)
         key = os.path.join(cache_dir, hashlib.sha1(f"{tag}|{sc.narration}".encode()).hexdigest() + ".wav") if cache_dir else ""
         if key and os.path.exists(key):
             shutil.copyfile(key, out)
@@ -150,7 +151,7 @@ def _cover(p: Project, video_path: str) -> None:
 
 def stage_video(p: Project, workdir: str, progress=None) -> Project:
     from ..video.render import render_video
-    out = os.path.join(workdir, f"{p.id}.mp4")
+    out = naming.video_file(p, workdir)
     p.video_path = render_video(p, out, progress)
     _cover(p, p.video_path)
     p.stage = "video"
@@ -168,7 +169,7 @@ def render_variant(p: Project, aspect: str, workdir: str, progress=None) -> str:
         raise ValueError("that is the aspect this video already has")
     v = copy.deepcopy(p)
     v.aspect = aspect
-    out = os.path.join(workdir, f"{p.id}.{aspect.replace(':', 'x')}.mp4")
+    out = naming.video_file(p, workdir, aspect)
     v.video_path = render_video(v, out, progress)
     _cover(v, v.video_path)
     return v.video_path
@@ -180,12 +181,12 @@ def run_all(p: Project, workdir: str, demo=False, progress=None, n_scenes=5, cac
     b = get_backend(demo)
     pr = (lambda step: (lambda f: progress and progress(step, f)))
     if progress: progress("script", 0)
-    save = lambda: p.save(os.path.join(workdir, f"{p.id}.json"))
+    save = lambda: naming.save_project(p, workdir)
     if p.stage == "new":
         stage_script(p, b, n_scenes); save()
     if p.stage == "script":
         stage_voice(p, b, workdir, pr("voice"), cache_dir=cache_dir or os.path.join(workdir, CACHE), save=save)
         save()
     stage_video(p, workdir, pr("video"))
-    p.save(os.path.join(workdir, f"{p.id}.json"))
+    naming.save_project(p, workdir)
     return p

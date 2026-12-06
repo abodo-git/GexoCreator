@@ -10,6 +10,7 @@ from ..core.pipeline import run_all, render_variant, MissingKey
 from ..core.gemini import VOICES
 from ..publish.platforms import PLATFORMS
 from ..publish import manager, scheduler, export as publish_export
+from ..core import naming
 import datetime, time
 
 OUT = os.path.join(config.HOME, "projects")
@@ -23,7 +24,7 @@ def poster_src(p) -> str:
     video = getattr(p, "video_path", "") or ""
     if not video or not os.path.exists(video) or not shutil.which("ffmpeg"):
         return ""
-    out = os.path.join(OUT, f"{p.id}.poster.jpg")
+    out = naming.poster_file(p, OUT)
     try:
         if not os.path.exists(out) or os.path.getmtime(out) < os.path.getmtime(video):
             subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", "1", "-i", video, "-frames:v", "1",
@@ -141,10 +142,17 @@ def open_path(path, opener=None):
 def project_files(p, out=None):
     """Everything a project owns on disk: json, video, scene audio, export packs."""
     out = out or OUT
-    base = os.path.join(out, p.id)
-    paths = [base + ".json", base + ".mp4"] + sorted(glob.glob(os.path.join(out, f"{p.id}_scene*.wav")))
-    if os.path.isdir(base + "_export"):
-        paths.append(base + "_export")
+    base = naming.stem(p, out)
+    paths = [naming.project_file(p, out), naming.video_file(p, out)] + sorted(
+        glob.glob(os.path.join(out, f"{base}_scene*.wav")))
+    if os.path.isdir(naming.export_dir(p, out)):
+        paths.append(naming.export_dir(p, out))
+    # Files written before the naming change carry the id instead of the title. Deleting a project has to
+    # take them too, or the list keeps a row for a project that is gone.
+    legacy = os.path.join(out, p.id)
+    paths += [legacy + ".json", legacy + ".mp4"] + sorted(glob.glob(legacy + "_scene*.wav"))
+    if os.path.isdir(legacy + "_export"):
+        paths.append(legacy + "_export")
     return [x for x in paths if os.path.exists(x)]
 
 
@@ -174,12 +182,17 @@ def duplicate_project(p, out=None):
 
 def list_projects_with_errors():
     """Projects on disk, and the files that would not load (damaged or half-written)."""
-    ok, bad = [], []
+    ok, bad, seen = [], [], set()
     for f in sorted(glob.glob(os.path.join(OUT, "*.json")), key=os.path.getmtime, reverse=True):
         try:
-            ok.append(Project.load(f))
+            p = Project.load(f)
         except Exception:
             bad.append(f)
+            continue
+        if p.id in seen:
+            continue          # one project on disk twice, under its old id and its title: newest wins
+        seen.add(p.id)
+        ok.append(p)
     return ok, bad
 
 
@@ -290,7 +303,7 @@ def main(page: ft.Page):
             def open_p(e, p=p):
                 st["current"] = p; st["view"] = 2; render()
             def open_dir(e, p=p):
-                open_target(os.path.join(OUT, p.id + ".json"), folder=True, missing_key="open_failed")
+                open_target(naming.project_file(p, OUT), folder=True, missing_key="open_failed")
             def dup(e, p=p):
                 try:
                     duplicate_project(p, OUT)
@@ -356,10 +369,16 @@ def main(page: ft.Page):
                 if host and p.stage == "new":
                     from ..server.client import render_remote
                     os.makedirs(OUT, exist_ok=True)
-                    mp4, js = os.path.join(OUT, p.id + ".mp4"), os.path.join(OUT, p.id + ".json")
+                    mp4, js = naming.video_file(p, OUT), naming.project_file(p, OUT)
                     render_remote(host, p.idea, mp4, config.get_secret("host_token") or None, p.lang, p.aspect,
                                   scenes=n, demo=demo, progress=prog, project_out=js)
-                    done_p = Project.load(js); done_p.video_path = mp4; done_p.save(js)
+                    done_p = Project.load(js); done_p.video_path = mp4
+                    # The host answers with its own project: it is the same project re-rendered, so it keeps
+                    # the id it had here, and the file follows whatever title came back.
+                    done_p.id = p.id
+                    saved_as = naming.save_project(done_p, OUT)
+                    if os.path.abspath(js) != os.path.abspath(saved_as) and os.path.exists(js):
+                        os.remove(js)      # the file the host wrote is replaced by the one named for its title
                 else:
                     run_all(p, OUT, demo, prog, n); done_p = p
                 st.pop("render_problem", None)
@@ -530,7 +549,7 @@ def main(page: ft.Page):
         def save_caption(e):
             p.caption_text = (cap.value or "").strip()
             try:
-                p.save(os.path.join(OUT, p.id + ".json"))
+                naming.save_project(p, OUT)
             except OSError as ex:
                 snack(friendly(ex, st["lang"])); return
             snack(L("done"))
@@ -566,14 +585,14 @@ def main(page: ft.Page):
                     w = datetime.datetime.strptime(clean_when(when.value), "%Y-%m-%d %H:%M")
                 except ValueError:
                     snack(L("bad_time")); return
-                scheduler.add(os.path.join(OUT, p.id + ".json"), pid, w)
+                scheduler.add(naming.project_file(p, OUT), pid, w)
                 ui_rtl = is_rtl(st["lang"])
                 snack(f"{isolate(PLATFORMS[pid].name, ui_rtl)}: {L('scheduled')} {isolate(f'{w:%Y-%m-%d %H:%M}', ui_rtl)}")
             linked = manager.is_linked(pid)
             def act(e, pid=pid):
                 # a failed export or post must say why, not crash the handler
                 try:
-                    r = manager.publish(p, pid, os.path.join(OUT, p.id + "_export"))
+                    r = manager.publish(p, pid, naming.export_dir(p, OUT))
                 except Exception as ex:
                     snack(f"{PLATFORMS[pid].name}: {friendly(ex, st['lang'])}"); return
                 line = f"{isolate(PLATFORMS[pid].name, is_rtl(st['lang']))}: {L(r['status'])}"
@@ -617,7 +636,7 @@ def main(page: ft.Page):
                     try:
                         out = render_variant(p, target, OUT)
                         p.variants[target] = out
-                        p.save(os.path.join(OUT, p.id + ".json"))
+                        naming.save_project(p, OUT)
                         st["current"] = p
                         snack(L("variant_done").format(aspect=isolate(target, is_rtl(st["lang"]))))
                     except Exception as ex:
@@ -672,9 +691,9 @@ def main(page: ft.Page):
 
             def work():
                 try:
-                    mp4 = os.path.join(OUT, p.id + ".mp4")
-                    js = os.path.join(OUT, p.id + ".json")
-                    tmp = os.path.join(OUT, p.id + ".host.json")
+                    mp4 = naming.video_file(p, OUT)
+                    js = naming.project_file(p, OUT)
+                    tmp = os.path.join(OUT, naming.stem(p, OUT) + ".host.json")
                     render_remote(host_url, p.idea, mp4, config.get_secret("host_token") or None, p.lang, p.aspect,
                                   scenes=max(1, len(p.scenes)), demo=not config.get_secret("gemini_key"),
                                   project_out=tmp, project=p if p.scenes else None)
@@ -682,7 +701,9 @@ def main(page: ft.Page):
                     fresh.id = p.id          # same project, same entry in the list
                     fresh.video_path = mp4
                     fresh.stage = "video"
-                    fresh.save(js)
+                    saved_as = naming.save_project(fresh, OUT)   # the host may have titled it: follow the title
+                    if os.path.abspath(saved_as) != os.path.abspath(js) and os.path.exists(js):
+                        os.remove(js)
                     try:
                         os.remove(tmp)
                     except OSError:
@@ -793,7 +814,7 @@ def main(page: ft.Page):
                     sc.pause = float(pz.value)
 
         def persist():
-            p.save(os.path.join(OUT, f"{p.id}.json"))
+            naming.save_project(p, OUT)
 
         def push_undo(msg):
             """A stack of snapshots, newest last: two deletes undo in reverse order."""
@@ -907,7 +928,7 @@ def main(page: ft.Page):
                     stage_voice(p, get_backend(not config.get_secret("gemini_key")), OUT, pv,
                                 cache_dir=os.path.join(OUT, "voice-cache"))
                     stage_video(p, OUT, pr)
-                    p.save(os.path.join(OUT, f"{p.id}.json"))
+                    naming.save_project(p, OUT)
                     st["view"] = 2
                 except Exception as ex:
                     snack(friendly(ex, st["lang"]))

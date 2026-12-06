@@ -2,6 +2,7 @@
 from __future__ import annotations
 import datetime, json, os, uuid
 from ..core import config
+from ..core import naming
 from ..core.project import Project
 from . import manager
 
@@ -43,7 +44,7 @@ def run_due(out_dir: str, now: datetime.datetime | None = None):
             continue
         try:
             p = Project.load(it["project"])
-            r = manager.publish(p, it["platform"], os.path.join(out_dir, p.id + "_export"))
+            r = manager.publish(p, it["platform"], naming.export_dir(p, out_dir))
             it["status"], it["result"] = r["status"], str(r["detail"])
         except Exception as e:
             it["status"], it["result"] = "failed", str(e)[:200]
