@@ -18,6 +18,8 @@ import io
 import pytest
 from PIL import Image
 
+from gexocreator.publish.platforms import PLATFORMS
+
 from .harness import seed_project
 from .test_publish_fold import _lum, page_bg
 
@@ -109,6 +111,7 @@ def _settled_frame(a, tries: int = 8, gap: int = 400):
 
 
 ROW_BUTTONS = ("Export pack", "Link account", "Schedule", "Direct publish")
+PLATFORM_NAMES = tuple(p.name for p in PLATFORMS.values())
 
 
 def _settled_frame_and_nodes(a, tries: int = 8, gap: int = 400):
@@ -131,6 +134,26 @@ def _settled_frame_and_nodes(a, tries: int = 8, gap: int = 400):
     return Image.open(io.BytesIO(after)).convert("RGB"), nodes, moved
 
 
+def _row_platform(nodes, row):
+    """Which platform a row belongs to: the name nearest above its buttons.
+
+    A row's buttons are the same three controls on every platform, so the count of rows measured says nothing
+    unless each one can be attributed; without this the check could measure one row nine times and report
+    nine. The name is read directionally - a platform's name sits above its own controls, 81px above them on
+    a phone row and on the same line on a wide one - because a plain nearest-node rule at 360px picks the next
+    row's name, which is 54px away from the previous row's buttons.
+    """
+    top = min(b["y"] for b in row)
+    best = None
+    for n in nodes:
+        for name in PLATFORM_NAMES:
+            if n["label"].startswith(name):
+                d = top - n["y"]
+                if -12 <= d <= 120 and (best is None or d < best[1]):
+                    best = (name, d)
+    return best[0] if best else None
+
+
 @pytest.mark.parametrize("w,h", [(1440, 900), (360, 800)])
 def test_the_filled_control_on_a_row_is_its_primary_path(app_factory, w, h):
     """Which control on a row carries the fill, read from the frame and the node tree that belong together.
@@ -138,14 +161,22 @@ def test_the_filled_control_on_a_row_is_its_primary_path(app_factory, w, h):
     The first version read one frame per scroll position, nodes first, and flipped between passing and
     reporting no fill at all on identical code. That was the node tree and the frame describing different
     moments; it is reported here as `moved` rather than retried away.
+
+    The check skips rows that are not wholly inside the scrolling content's own band, because a row under the
+    fixed header or under the bottom nav is not the pixels its box claims. A check that skips rows has to say
+    how many it did not skip, and the number that means something here is not readings but platforms: every
+    one of the app's own platform rows has to be measured, so a layout change that pushes rows out of the
+    band goes red naming the rows it never saw instead of passing on the ones it caught.
     """
     a = app_factory(seed=lambda home: seed_project(home, title="Edges project", with_video=True),
                     size={"width": w, "height": h})
     a.click_label("Edges project")
     a.page.wait_for_timeout(1500)
 
-    readings, moved, failures = 0, [], []
-    for f in (0.0, 0.3, 0.6, 0.9):
+    readings, seen_rows, moved, failures = 0, {}, [], []
+    # Steps small enough that every row passes fully through the band at least once at either width: rows are
+    # 70px apart at 1440 and about 135px at 360, and the band holds two to five of them.
+    for f in (0.0, 0.12, 0.25, 0.37, 0.5, 0.62, 0.75, 0.87, 1.0):
         a.scroll_frac(f)
         im, nodes, shifted = _settled_frame_and_nodes(a)
         if shifted:
@@ -167,17 +198,28 @@ def test_the_filled_control_on_a_row_is_its_primary_path(app_factory, w, h):
             seen = [(n["label"],) + _filled(im, n, pbg) for n in row]
             filled = [t[0] for t in seen if t[1]]
             readings += 1
+            plat = _row_platform(nodes, row)
+            if plat is None:
+                failures.append(f"scroll {f}: a row of buttons {labels} has no platform name within 80px, "
+                                f"so it cannot be attributed to a platform")
+            else:
+                seen_rows[plat] = seen_rows.get(plat, 0) + 1
             if len(filled) != 1:
-                failures.append(f"scroll {f}: a row has {len(filled)} filled controls {filled} among "
-                                f"{labels}; colours {seen}; boxes "
+                failures.append(f"scroll {f}: {plat or 'an unattributed'} row has {len(filled)} filled "
+                                f"controls {filled} among {labels}; colours {seen}; boxes "
                                 f"{[(n['label'], n['x'], n['y'], n['w'], n['h']) for n in row]}")
             elif "Link account" in labels and filled[0] != "Link account":
-                failures.append(f"scroll {f}: the row offers Link account but {filled[0]!r} is filled; "
-                                f"colours {seen}")
+                failures.append(f"scroll {f}: the {plat or 'unattributed'} row offers Link account but "
+                                f"{filled[0]!r} is filled; colours {seen}")
             elif "Link account" not in labels and filled[0] != "Export pack":
-                failures.append(f"scroll {f}: a manual-only row fills {filled[0]!r}; colours {seen}")
-    print(f"{w}px: {readings} row readings; the canvas moved while the nodes were read at {moved or 'no scroll'}")
-    assert readings >= 3, f"{w}px: only {readings} whole rows were on screen to read"
+                failures.append(f"scroll {f}: the {plat or 'unattributed'} manual-only row fills "
+                                f"{filled[0]!r}; colours {seen}")
+    print(f"{w}px: {readings} row readings over {len(seen_rows)} of {len(PLATFORM_NAMES)} platform rows; "
+          f"the canvas moved while the nodes were read at {moved or 'no scroll'}")
+    missing = [n for n in PLATFORM_NAMES if n not in seen_rows]
+    assert not missing, (
+        f"{w}px: {len(missing)} platform rows were never measured on screen, so this check is not checking "
+        f"what it claims: {missing}. Rows it did measure: {sorted(seen_rows)}")
     assert not failures, ("the filled control is not the row's primary path, or the node tree and the frame "
                           "disagree:\n" + "\n".join(failures))
 
