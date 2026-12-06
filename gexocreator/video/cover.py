@@ -7,6 +7,12 @@ import os
 import numpy as np
 from PIL import Image
 
+# How dark the picture goes behind the title, and how fast that darkening fades away from the words.
+# A flat panel at 78% over the whole block took a real photograph's mean from 82 to 41 and its sky from 40
+# to 6, buying 14:1 of contrast where 7:1 is the ask: the surplus was paid for out of the picture.
+TITLE_PEAK = 0.58        # alpha right behind the ink
+TITLE_FALL = 0.9         # how far the gradient reaches, in font sizes
+
 
 def cover_path(video_path: str) -> str:
     base, _ = os.path.splitext(video_path)
@@ -28,11 +34,12 @@ def render_cover(project, out_png: str, aspect: str = "") -> str:
     img = img.convert("RGBA")
     lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(lay)
-    # darken the edges so the title is readable over any picture
-    for k in range(40):
-        a = int(110 * (1 - k / 40) ** 2)
-        d.rectangle((0, k * H // 80, W, (k + 1) * H // 80), fill=(0, 0, 0, a))
-        d.rectangle((0, H - (k + 1) * H // 80, W, H - k * H // 80), fill=(0, 0, 0, a))
+    # a light vignette at the top and bottom edges: the frame is a photograph, so this is a hint of
+    # shading, not a wash. It used to reach 43% alpha and helped turn the picture into a dark rectangle.
+    for k in range(24):
+        a = int(48 * (1 - k / 24) ** 2)
+        d.rectangle((0, k * H // 48, W, (k + 1) * H // 48), fill=(0, 0, 0, a))
+        d.rectangle((0, H - (k + 1) * H // 48, W, H - k * H // 48), fill=(0, 0, 0, a))
     img = Image.alpha_composite(img, lay)
     max_w = int(W * 0.84)
     f, lines = r._lines(title, int(min(W, H) * 0.14), "bold", max_w, 4)
@@ -60,17 +67,22 @@ def render_cover(project, out_png: str, aspect: str = "") -> str:
     bar_h = max(6, int(f.size * 0.08))
     dy = (H - (ink_bottom - ink_top + gap + bar_h)) / 2 - ink_top
     if first.image_path:
-        # over a photograph the title needs its own dark panel: a bright or busy picture left white text at
-        # about 2:1 contrast with only the edge darkening
-        from PIL import ImageFilter
-        pad = int(f.size * 0.6)
-        x0, x1 = max(0, int(W * 0.5 - max(lw for _, lw in lines) / 2) - pad), min(W, int(W * 0.5 + max(lw for _, lw in lines) / 2) + pad)
+        # Over a photograph the words need darkening, but only where the words are: a gradient that is
+        # strong behind the ink and gone a font-size or so outside it leaves the rest of the picture at its
+        # own brightness. The flat panel this replaces covered the whole block at 78% and read as a dark
+        # rectangle with shapes in it.
+        pad = int(f.size * 0.25)
+        fall = max(8, int(f.size * TITLE_FALL))
+        widest_line = max(lw for _, lw in lines)
+        x0, x1 = int(W * 0.5 - widest_line / 2) - pad, int(W * 0.5 + widest_line / 2) + pad
         y0, y1 = int(ink_top + dy) - pad, int(ink_bottom + dy + gap + bar_h) + pad
-        panel = Image.new("L", (W, H), 0)
-        ImageDraw.Draw(panel).rounded_rectangle((x0, y0, x1, y1), int(f.size * 0.4), fill=200)
-        panel = panel.filter(ImageFilter.GaussianBlur(f.size * 0.25))
+        ys, xs = np.mgrid[0:H, 0:W]
+        dx = np.maximum(np.maximum(x0 - xs, xs - x1), 0)
+        dyv = np.maximum(np.maximum(y0 - ys, ys - y1), 0)
+        t = np.clip(1.0 - np.sqrt(dx * dx + dyv * dyv) / fall, 0.0, 1.0)
+        alpha = (TITLE_PEAK * t ** 1.5 * 255).astype(np.uint8)
         dark = Image.new("RGBA", (W, H), (0, 0, 0, 255))
-        dark.putalpha(panel)
+        dark.putalpha(Image.fromarray(alpha, mode="L"))
         img = Image.alpha_composite(img, dark)
     lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(lay)

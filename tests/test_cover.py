@@ -135,6 +135,17 @@ def test_the_title_holds_contrast_over_a_real_photograph(tmp_path, aspect, lang,
     ratio = 1.05 / (worst + 0.05)
     assert ratio >= 7.0, (f"{lang} {aspect}: worst local background beside the title has luminance "
                           f"{worst:.3f}, contrast {ratio:.1f}:1 (want 7)")
+    # and the frame still has to be a photograph: the darkening is spent on the ink, not on the picture.
+    # A flat panel bought 14:1 and took this photo's mean from 82 to 41 with its sky from 40 to 6.
+    bare = np.asarray(Image.open(render_cover(
+        Project(title="", lang=lang, aspect=aspect, scenes=[Scene(style=0, image_path=FIXTURE)]),
+        str(tmp_path / "bare.png"))).convert("RGB")).astype(float)
+    keep_mean = a.mean() / bare.mean()
+    keep_high = np.percentile(a, 90) / max(1.0, np.percentile(bare, 90))
+    assert keep_mean >= 0.8, (f"{lang} {aspect}: the cover keeps {keep_mean:.0%} of the picture's mean "
+                              f"brightness; the darkening has eaten the photograph")
+    assert keep_high >= 0.65, (f"{lang} {aspect}: the cover keeps {keep_high:.0%} of the picture's bright "
+                               f"pixels; the highlights are gone")
 
 
 @pytest.mark.parametrize("blank", ["", "   ", "\t\n"])

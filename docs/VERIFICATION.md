@@ -885,6 +885,64 @@ appears in no log record, and a failed call does not echo it back in the error m
 Suite: 347 tests pass (84 + 179 + 54 + 30 across four runs, all of tests/ except tests/browser, which was
 not run because nothing here touches the UI's behaviour beyond the aspect dropdown).
 
+## 2026-12-06 - a break may not split a phrase; the photograph keeps its brightness
+
+**The regression first.** The spread rule shipped a break that was wrong rather than ugly: the Arabic long
+title at 2:3 read القوة الهادئة / للنشر يوم / الجمعة, and "للنشر يوم" says nothing on its own. A break that
+ends a line on a word the next line needs is now refused, in both languages (`bound_break`):
+
+- English: of, the, a, an, and, or, to, in, for, with, on, at, by, from, as, but, nor, than, that, which.
+- Arabic: prepositions, conjunctions and single-letter particles (في من إلى على عن مع و أو ثم لكن بل لا ما
+  أن إن قد لم لن هذا هذه ذلك تلك التي الذي كل بين عند, and any single-letter word), plus the idafa case: a bare
+  noun followed by a definite one is one construct, so "يوم" + "الجمعة" cannot be split.
+
+The refusal is a gate across every line count, not a preference inside one: the fewest lines win among the
+phrase-safe splits, and only a title with no phrase-safe split at all falls back to one that splits a phrase.
+Measured on the finished covers, five aspects, both languages:
+
+    ar long 2:3   before 716 / 575 / 402 (splits يوم from الجمعة)   after 281 / 781 / 640
+                  = القوة / الهادئة للنشر / يوم الجمعة
+    ar long 9:16  201 / 559 / 456
+    ar long 1:1   287 / 796 / 654
+    ar long 4:5   303 / 842 / 689
+    ar long 16:9  513 / 730 (two lines)
+
+The first line is one word now. A short first line is a normal typographic shape; a middle stub that splits a
+phrase is not, and this is the trade the rule makes deliberately. Frame: `docs/frames/qa_cover_2x3_phrase_safe.png`.
+
+No multi-word term list exists in the project, so the third part of the rule (never break inside a known
+term) is not implemented. Inventing a list would be a remembered fact in the source; it needs a source or a
+user-made list.
+
+**A bug the new gate exposed.** When no split fits at all, `_balanced` hands the caller the narrowest widest
+line so the shrink step has something to shrink against. That number was being read from the dict of splits
+that fit, which is empty in exactly that case, so the caller dropped to greedy at full size: the long English
+title came out as eight lines at 1:1, 1487 px of text in a 1024 px frame, with the accent bar drawn through
+the middle of it. The existing bar-gap test caught it (gap -77 px). Fixed by reading the fallback from the
+all-splits dict.
+
+**The photograph.** The panel took a real photograph's mean from 82 to 41 and its sky from 40 to 6, buying
+14:1 of contrast where 7:1 is the ask. The surplus was paid for out of the picture. The flat 78% panel is
+gone: the darkening is now a gradient centred on the words (`TITLE_PEAK = 0.58` behind the ink, fading to
+nothing over `TITLE_FALL = 0.9` font sizes), and the edge vignette drops from 43% to 19% alpha. Measured on
+the same CC0 photograph, five aspects, both languages:
+
+    ink contrast        10.1 - 11.0 : 1   (was 13.8 - 14.1 : 1)
+    frame mean          89 - 92% of the same frame without a title   (was about 51%)
+    bright pixels (p90) 71 - 88% of the same frame without a title
+
+The real-photo test now asserts both halves of that trade: the ink holds at least 7:1, the frame keeps at
+least 80% of its mean brightness, and at least 65% of its bright pixels. A cover that passes the contrast
+by turning the picture black now fails. Frame: `docs/frames/qa_cover_photo_gradient.png`.
+
+**A blank title.** `render_cover` used to raise on `rows.min()` when the title was empty. Tests now cover
+"", "   " and a tab-and-newline title at 16:9 and 9:16, and assert the frame is not a flat colour.
+
+Suite: 288 tests pass in three runs (84 wrap+cover, 169 frame geometry/caption bounds/ui/publish, 35
+pipeline/errors/gemini). The rest of tests/ was green in the previous chunk and is not touched by this
+change, but it has not been re-run since it: live_client, music, rtl_mixed, scheduler, timing, widths, host,
+hook, secrets. Re-run them in the next chunk before trusting the total.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests, in three parts (about 100 s, 94 s and 52 s on one core; the whole suite takes about 250 s):
