@@ -118,17 +118,33 @@ jobs:
             # `|| true`: with pipefail and `set -e`, a file with a failing test aborts this script at its
             # first red file and the rest never run - which is how the first real run printed one file's
             # counts and stopped. The loop's job is to report every file, so it has to survive one.
-            line="$(python -m pytest "$f" -q -p no:randomly 2>&1 | tail -1 || true)"
+            out="$(python -m pytest "$f" -q -p no:randomly 2>&1 || true)"
+            line="$(printf '%s\n' "$out" | tail -1)"
             [ -z "$line" ] && line="NO RESULT LINE"
             echo "$f: $line" | tee -a unit.log
             case "$line" in
-              *failed*|*error*|"NO RESULT LINE") bad="$bad $f" ;;
+              *failed*|*error*|"NO RESULT LINE")
+                # A count is not a diagnosis. The first run of this job reported "1 failed, 86 passed" for
+                # tests/test_ui.py and threw the reason away, so the log could not say which test or why.
+                bad="$bad $f"
+                echo "--- why $f failed (last 40 lines):"
+                printf '%s\n' "$out" | tail -40
+                ;;
             esac
           done
           echo "--- totals"
-          awk -F': ' '{print $2}' unit.log | sed 's/ in .*//' | awk '{p+=$1; for(i=1;i<=NF;i++){if($i=="failed")f+=$(i-1); if($i=="skipped")s+=$(i-1)}} END {printf "passed %d, failed %d, skipped %d\n", p, f, s}'
+          # Counted from the same lines the loop printed, so the summary cannot disagree with the files above
+          # it. The previous version summed the first number on each line and printed "passed 303, failed 0"
+          # with a red file sitting in the log - a summary that could not report a failure. Commas stripped
+          # first because pytest writes "1 failed, 86 passed".
+          totals_ok=1
+          tr -d ',' < unit.log | awk '{ for (i = 2; i <= NF; i++) { if ($i == "passed") p += $(i-1); if ($i == "failed") f += $(i-1); if ($i == "skipped") s += $(i-1) } } END { printf "passed %d, failed %d, skipped %d\n", p, f, s; exit (f > 0) }' || totals_ok=0
           if [ -n "$bad" ]; then
             echo "RED:$bad"
+            exit 1
+          fi
+          if [ "$totals_ok" -ne 1 ]; then
+            echo "the totals line counts failures even though every file's last line looked green"
             exit 1
           fi
           echo "all files green"
