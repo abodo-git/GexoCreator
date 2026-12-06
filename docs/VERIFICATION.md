@@ -667,6 +667,33 @@ Frames: `docs/frames/qa_pause_state.png` (four pause frames) and `docs/frames/qa
 four covers). Inspected: the title identical and full white in all four pause frames; in the covers, the
 title, the accent rule beneath it, and the wrap points, with no clipping and no line running past the rule.
 
+## 2026-12-06 - the bottom band across the text cut: progress line, audio bars, logo
+
+Same two-scene 9:16 Arabic fade, this time with a logo set (a white rounded square, so a doubled or faded
+logo would be obvious), frames at p = 0.48, 0.50, 0.52, 0.56, i.e. either side of the cut.
+
+Progress line (last six rows). One instance, not two, and its width is continuous: 95 px at p = 0.48, 0.50
+and 0.52, 97 px at 0.56 - two pixels for the time that passed, no jump. Its colour is the drawn scene's
+accent: (255, 196, 61) before the cut and (255, 120, 90) after it, the same yellow-to-coral change the rule
+under the title makes at the same frame. So it is the accent, consistent with the title's rule, not a stray.
+
+Audio bars (the layout's bar band). 0 pixels above threshold before the cut, 1987 after it: 28 stubs, six
+pixels tall, in the accent at alpha 90. They are the drawn scene's bars and only the drawn scene's, so the
+outgoing half has none. This is the one element that changes by appearing rather than by being redrawn, and
+it is the same instant the scene's words, rule and accent change - the narration they react to starts there
+too. At crop scale they are not visible by eye; the number above is how I know they are there. If a
+continuous bar band matters, drawing the outgoing scene's own bars in the first half is a one-line change;
+in this project its levels at the end of its narration are also zero, so it would look identical.
+
+Logo (top left, because the project is Arabic). Drawn once, at full strength, on both sides of the cut:
+measured on the logo's own ink, the composited frame matches a plain frame of the incoming scene to 1.0
+level mean and 3.0 max at every p. Nothing doubles and nothing fades - which is a real improvement, since
+before this change both scenes' frames were blended and the logo was in both.
+
+Frame: `docs/frames/qa_transition_bars_logo.png`, four frames of the bar band and four of the logo corner.
+Inspected: one identical logo at full white in all four; the bar band empty-looking before the cut and
+carrying faint stubs after it; the background continuing underneath both.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests, in three parts (about 65 s, 89 s and 37 s on one core; the whole suite takes about 191 s):

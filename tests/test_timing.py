@@ -252,8 +252,9 @@ def test_a_slide_keeps_both_scenes_words_at_full_strength():
     prev_plain, next_plain = plain(0, g["durs"][0]), plain(1, ts)
     off = int(W * render.mix_ease(ts / render.TRANS))
     assert off > W * 0.3, f"the slide only travelled {off} of {W} px at the midpoint"
-    # measured on the titles' own ink: a mean over the whole region dilutes a faded title into noise, which
-    # is how an earlier version of this test passed while the incoming words were drawn at 46% of full
+    # Any measurement averaged over a region that is mostly background is not a measurement of the text: a
+    # 46%-opacity title averaged over 330x1280 came out as 0.7 and this test passed a real break.
+    # So it is measured on the titles' own ink.
     def ink_diff(a, b):
         m = (b.min(axis=2) > 190) | (a.min(axis=2) > 190)
         assert m.sum() > 300, f"too little ink to compare ({m.sum()} px)"
