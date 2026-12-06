@@ -1321,3 +1321,24 @@ test_ui + test_publish + test_widths + test_errors 113 passed; browser publish s
   retired name). Answering it needs a live call, which needs the owner's go-ahead.
 - Not built: anything on screen that says a fallback happened. The reason is now recorded, so the screen
   has something to show; showing it is the next step.
+
+## 2026-12-06 - what the script call's thinking costs, measured
+
+- The script prompt as the app builds it (`build_script_prompt`, 355 characters), sent to
+  `gemini-3.8-flash` with `responseMimeType: application/json` and no thinking setting, which is what
+  the app sends today:
+  - HTTP 200, `finishReason: STOP`, `modelVersion: gemini-3.8-flash`.
+  - usageMetadata: prompt 106, candidates 367, thoughts 765, total 1238.
+  - At the published paid rates ($0.75 per 1M input, $3.75 per 1M output including thinking, through
+    31 Dec 2026 - https://ai.google.dev/gemini-api/docs/pricing, fetched today): $0.00432, of which
+    $0.00008 is input and $0.00425 is output. **Two thirds of the output bill is thinking**, not text.
+  - The script parsed: 3 scenes, narration 26/31/30 words, 3 bullets each.
+- The reduced-thinking call did not return. `thinkingConfig: {"thinkingLevel": "low"}` - the parameter
+  the thinking doc names as supported on 3.8 Flash, where `minimal` is documented as an error and
+  `medium` is the default - timed out at 40 s, and a second attempt timed out at 90 s. No 503, no 429,
+  no error body: the request simply never answered. So there is no reduced-thinking number to compare,
+  and the default path is unchanged.
+- The key is on the free tier, so neither call was charged. Key file deleted as the first step after
+  reading it, in the same command, and the vault directory checked empty afterwards.
+- Not proven: whether `low` would cut the bill if it returned, and whether the hang is the parameter or
+  the model's queue at that moment. Nothing in the app was changed for this.
