@@ -404,9 +404,18 @@ def test_open_failure_is_reported_not_raised(page, monkeypatch):
 
 
 def test_wide_screen_keeps_platform_actions_in_the_row(page, monkeypatch):
+    """Every action stays in the row, and the filled slot holds the row's primary path.
+
+    Telegram is a direct-publish platform with no account linked, so the one action that turns this row from
+    "can only export" into "can publish" is linking it. Exporting is still on the row, as a plain text button.
+    """
     make_project(page, monkeypatch)
     tile = next(c for c in walk(page.controls) if isinstance(c, ft.ListTile) and label_of(c) == "Telegram channel")
-    assert label_of(tile.trailing.controls[-1]) == "Export pack"
+    trailing = [label_of(c) for c in tile.trailing.controls]
+    assert trailing[-1] == "Link account", trailing
+    assert "Export pack" in trailing and "Schedule" in trailing, trailing
+    filled = [c for c in tile.trailing.controls if isinstance(c, ft.FilledTonalButton)]
+    assert [label_of(c) for c in filled] == ["Link account"], "the filled control is not the primary path"
 
 
 def test_narrow_screen_stacks_platform_actions_under_the_name(monkeypatch, tmp_path):
@@ -713,14 +722,22 @@ def test_arabic_title_stays_rtl_in_the_arabic_ui(monkeypatch, tmp_path):
     assert title.rtl is True, "Arabic text must not be forced LTR"
 
 
-def test_publish_title_and_caption_follow_their_own_language(monkeypatch, tmp_path):
+def test_the_title_follows_its_own_language_and_the_caption_field_follows_the_ui(monkeypatch, tmp_path):
+    """Two different rules, deliberately.
+
+    A project's title is content: a Latin title is isolated so it reads in its own direction inside an Arabic
+    screen. The caption *field* is a control on an Arabic screen, so it follows the interface - the floating
+    label sits at the column's right edge and the text has to start there too. It used to follow the caption's
+    own script, which put a Latin caption at the far left of a 760px box, an inch from its own label.
+    """
     pg = build(monkeypatch, tmp_path, width=390)
     make_project(pg, monkeypatch, title="5 tips for better sleep", caption="English caption here")
     switch_to_arabic(pg)
     go(pg, 2)
     head = next(c for c in walk(pg.controls) if isinstance(c, ft.Text) and "5 tips for better sleep" in str(c.value))
     assert head.value.startswith("\u2066")
-    assert field(pg, "نص المنشور").rtl is False
+    assert field(pg, "نص المنشور").rtl is True
+    assert field(pg, "وقت النشر").rtl is True
 
 
 def test_isolate_only_wraps_when_the_direction_differs():
