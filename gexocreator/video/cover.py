@@ -10,7 +10,8 @@ from PIL import Image
 # How dark the picture goes behind the title, and how fast that darkening fades away from the words.
 # A flat panel at 78% over the whole block took a real photograph's mean from 82 to 41 and its sky from 40
 # to 6, buying 14:1 of contrast where 7:1 is the ask: the surplus was paid for out of the picture.
-TITLE_PEAK = 0.58        # alpha right behind the ink
+TITLE_PEAK = 0.72        # alpha right behind the ink
+TITLE_SHOULDER = 0.35    # share of the reach that is the fade; the rest is the flat core
 TITLE_FALL = 0.9         # how far the gradient reaches, in font sizes
 
 
@@ -74,13 +75,21 @@ def render_cover(project, out_png: str, aspect: str = "") -> str:
         pad = int(f.size * 0.25)
         fall = max(8, int(f.size * TITLE_FALL))
         widest_line = max(lw for _, lw in lines)
-        x0, x1 = int(W * 0.5 - widest_line / 2) - pad, int(W * 0.5 + widest_line / 2) + pad
-        y0, y1 = int(ink_top + dy) - pad, int(ink_bottom + dy + gap + bar_h) + pad
-        ys, xs = np.mgrid[0:H, 0:W]
-        dx = np.maximum(np.maximum(x0 - xs, xs - x1), 0)
-        dyv = np.maximum(np.maximum(y0 - ys, ys - y1), 0)
-        t = np.clip(1.0 - np.sqrt(dx * dx + dyv * dyv) / fall, 0.0, 1.0)
-        alpha = (TITLE_PEAK * t ** 1.5 * 255).astype(np.uint8)
+        cx = W * 0.5
+        cy = (int(ink_top + dy) + int(ink_bottom + dy + gap + bar_h)) / 2
+        hx = widest_line / 2 + pad + fall
+        hy = ((ink_bottom + dy + gap + bar_h) - (ink_top + dy)) / 2 + pad + fall
+        xs = np.arange(W)[None, :]
+        ys = np.arange(H)[:, None]
+        # A smooth shoulder on both axes, not a rectangle with a falloff hung on it: the first version was
+        # flat inside a rectangle and decayed outside, and the rectangle's own edges showed against the
+        # photograph as a box of darkening. Smoothstep is zero-slope at both ends, so the treatment has no
+        # boundary anywhere in the frame - only a slope.
+        fx = np.clip((1.0 - np.abs(xs - cx) / hx) / TITLE_SHOULDER, 0.0, 1.0)
+        fy = np.clip((1.0 - np.abs(ys - cy) / hy) / TITLE_SHOULDER, 0.0, 1.0)
+        fx = fx * fx * (3 - 2 * fx)
+        fy = fy * fy * (3 - 2 * fy)
+        alpha = (TITLE_PEAK * fy * fx * 255).astype(np.uint8)
         dark = Image.new("RGBA", (W, H), (0, 0, 0, 255))
         dark.putalpha(Image.fromarray(alpha, mode="L"))
         img = Image.alpha_composite(img, dark)

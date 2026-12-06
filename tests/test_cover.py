@@ -158,3 +158,27 @@ def test_a_blank_title_still_renders_a_cover(tmp_path, blank, aspect):
     a = np.asarray(Image.open(out).convert("RGB"))
     assert a.shape[:2] == (ASPECTS[aspect][1], ASPECTS[aspect][0])
     assert a.std() > 2, "the frame is a flat colour, not a cover"
+
+
+@pytest.mark.parametrize("aspect", list(ASPECTS))
+def test_the_darkening_behind_the_title_has_no_visible_edge(tmp_path, aspect):
+    """The treatment must not become a shape in the picture.
+
+    The first gradient was flat inside a rectangle and decayed outside it, and the rectangle's own edges
+    showed against the photograph as a box of darkening - visible in a frame, invisible to a contrast test.
+    A flat mid-grey photo isolates the treatment from the picture: every level change left on the frame is
+    the treatment's own. Letters and their shadows are excluded, then no step between neighbouring pixels
+    may exceed three levels. The smoothstep shoulder reads 1 level; a rectangular edge reads 9 or more.
+    """
+    W, H = ASPECTS[aspect]
+    flat = str(tmp_path / "flat.png")
+    Image.fromarray(np.full((H, W, 3), 128, np.uint8)).save(flat)
+    p = Project(title="Start Ridiculously Small", lang="en", aspect=aspect, scenes=[Scene(style=0, image_path=flat)])
+    a = np.asarray(Image.open(render_cover(p, str(tmp_path / "c.png"))).convert("RGB")).astype(int)[..., 0]
+    ink = a >= 235
+    near = np.asarray(Image.fromarray((ink * 255).astype(np.uint8), "L").filter(ImageFilter.MaxFilter(15))) > 0
+    h = np.abs(np.diff(a, axis=1))[~near[:, 1:] | ~near[:, :-1]]
+    v = np.abs(np.diff(a, axis=0))[~near[1:, :] | ~near[:-1, :]]
+    assert h.max() <= 3 and v.max() <= 3, (
+        f"{aspect}: the darkening shows an edge - biggest step {int(h.max())} px across, {int(v.max())} down "
+        f"(want <= 3, a gradient with no boundary)")

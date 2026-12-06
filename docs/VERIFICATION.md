@@ -943,6 +943,25 @@ pipeline/errors/gemini). The rest of tests/ was green in the previous chunk and 
 change, but it has not been re-run since it: live_client, music, rtl_mixed, scheduler, timing, widths, host,
 hook, secrets. Re-run them in the next chunk before trusting the total.
 
+## 2026-12-06 - the darkening has no edge (follow-up to the gradient)
+
+The first gradient was flat inside a rectangle and decayed outside it. The rectangle's own edges showed
+against the photograph as a box of darkening - visible in the frame, invisible to a contrast test. The
+profile is now separable and smooth on both axes: a smoothstep shoulder (`TITLE_SHOULDER = 0.35`) that is
+zero-slope at both ends, `TITLE_PEAK = 0.72`, so the treatment has no boundary anywhere in the frame, only a
+slope. Contrast and brightness after the change: 9.7-10.7:1 at 16:9, 11.8-12.6:1 at 9:16 and 2:3, frame
+mean 83-90% of the same frame without a title.
+
+New test: a flat mid-grey photo, letters and their shadows excluded by a 15 px band, then no step between
+neighbouring pixels may exceed 3 levels. The smoothstep profile reads 1. Frame:
+`docs/frames/qa_cover_photo_seamless.png`.
+
+Honest limit: that test catches a hard edge, which is the class of the original panel, and it does not
+measure the slope kink that was actually visible in the rectangle version - both profiles read 1 level per
+pixel along a scan line. I could not construct a break-it demonstration for the kink in the time available,
+so the smoothstep is justified by construction (zero slope at the outer edge) and by eye, not by a failing
+test. Tightening that instrument is the next thing to do here.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests, in three parts (about 100 s, 94 s and 52 s on one core; the whole suite takes about 250 s):
