@@ -461,6 +461,20 @@ Breaks, each seen to fail: wav written at 16 kHz (format assertion); `trim_silen
 
 Not covered: a valid key whose account has no TTS model; long narration; Gemini returning audio in a format other than the 24 kHz mono PCM assumed here.
 
+## 2026-12-06 Doc check: the TTS answer is a WAV file, not raw PCM
+
+The stub in `tests/test_live_client.py` was written from the same understanding of Gemini as the client it tests, so it was checked against Google's published reference instead: `ai.google.dev/api/generate-content` (GenerateContentResponse, Candidate, Blob), `ai.google.dev/gemini-api/docs/models/gemini-3.8-flash-tts` and the speech-generation guide, and `google.rpc.RetryInfo` for the 429 body.
+
+Held: `candidates[].content.parts[].text`, `parts[].inlineData.{data,mimeType}`, `generationConfig.responseMimeType`, `responseModalities`, `speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName`, the `x-goog-api-key` header, and a 429 body carrying `details[].retryDelay` ("10s").
+
+Wrong in the client: Gemini 3.8 TTS, the first model in our list, returns a complete WAV file with a RIFF header on a unary `generateContent` call; earlier TTS models return headerless PCM. The client wrapped whatever came back in its own WAV header, so on the default model every scene would have played the 44 header bytes as a click, and `trim_silence` would have taken that click for speech, kept the leading silence and pulled every caption early.
+
+Fixed: `decode_audio()` reads the container when there is one (fmt chunk for rate, channels and width, data chunk for samples), mixes to mono 16-bit, and otherwise takes the rate from `mimeType` (`audio/L16;codec=pcm;rate=16000`) or 24000. `gemini-3.7-flash` does not exist in the docs and was dropped; the list is now newest first.
+
+12 tests in `test_live_client.py`, 3 new: a WAV container is read rather than wrapped again (byte-identical to the raw-PCM path, no click in the first 5 ms), the rate comes from the mime type, a stereo WAV is mixed down. Breaks, each seen to fail: container branch disabled (byte compare differs), rate hardcoded to 24 kHz (written at 24000 Hz), header bytes kept while the fmt chunk is parsed. My own first cut of `decode_audio` read the wrong fmt field and produced "4-bit audio"; the new tests caught that before any break check.
+
+Still not proven: Gemini's real wording and voice, a key whose account has no TTS model, and streaming output (unused here).
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`

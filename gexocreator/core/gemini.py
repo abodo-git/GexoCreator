@@ -62,6 +62,63 @@ def list_models(key: str, timeout: int = 15) -> list:
     return [m.get("name", "").split("/")[-1] for m in d.get("models", []) if m.get("name")]
 
 
+def _to_mono16(pcm: bytes, channels: int, bits: int) -> bytes:
+    """Any PCM width/channel count as mono 16-bit little-endian."""
+    ch = max(1, channels)
+    step = bits // 8
+    if step <= 0:
+        raise GeminiError(f"bad tts response: {bits}-bit audio")
+    n = len(pcm) // (step * ch)
+    if ch == 1 and bits == 16:
+        return pcm[: n * 2]
+    out = []
+    for k in range(n):
+        vals = []
+        for c in range(ch):
+            raw = pcm[(k * ch + c) * step:(k * ch + c + 1) * step]
+            if bits == 8:
+                vals.append((raw[0] - 128) * 256)
+            elif bits == 16:
+                vals.append(struct.unpack("<h", raw)[0])
+            elif bits == 24:
+                v = raw[0] | (raw[1] << 8) | (raw[2] << 16)
+                vals.append((v - (1 << 24) if v & 0x800000 else v) >> 8)
+            elif bits == 32:
+                vals.append(struct.unpack("<i", raw)[0] >> 16)
+            else:
+                raise GeminiError(f"bad tts response: {bits}-bit audio")
+        out.append(int(sum(vals) / ch))
+    return struct.pack(f"<{len(out)}h", *[max(-32768, min(32767, v)) for v in out])
+
+
+def decode_audio(data: bytes, mime: str = "") -> tuple:
+    """Audio from an inlineData part as mono 16-bit PCM, plus its sample rate.
+
+    Gemini 3.8 TTS answers a unary request with a complete WAV file, RIFF header and all, while earlier
+    TTS models answer with headerless PCM. Wrapping the first in another WAV header plays the 44 header
+    bytes as a click and hides the leading silence from trim_silence, which then keeps that silence and
+    pulls every caption early. So read the container when there is one, and take the rate from it or from
+    the mime type (audio/L16;codec=pcm;rate=24000)."""
+    m = re.search(r"rate=(\d+)", mime or "")
+    rate = int(m.group(1)) if m else SAMPLE_RATE
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WAVE":
+        fmt, pcm, i = None, b"", 12
+        while i + 8 <= len(data):
+            cid, size = data[i:i + 4], struct.unpack("<I", data[i + 4:i + 8])[0]
+            body = data[i + 8:i + 8 + size]
+            if cid == b"fmt " and len(body) >= 16:
+                fmt = struct.unpack("<HHIIHH", body[:16])
+            elif cid == b"data":
+                pcm = body
+                break
+            i += 8 + size + (size & 1)
+        if fmt is None:
+            raise GeminiError("bad tts response: a WAV with no fmt chunk")
+        _, ch, srate, _, _, bits = fmt     # fmt: format, channels, rate, byte rate, block align, bits
+        return _to_mono16(pcm or data, ch, bits), srate or rate
+    return data, rate
+
+
 def write_wav(path: str, pcm: bytes, rate: int = SAMPLE_RATE) -> float:
     with wave.open(path, "wb") as w:
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate); w.writeframes(pcm)
@@ -89,8 +146,10 @@ def build_script_prompt(idea, lang, tone, n_scenes=5, hook=False, note=""):
                                 note=("\n\n" + note) if note else "")
 
 
-TEXT_FALLBACKS = ["gemini-3.5-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-flash-latest"]
-TTS_FALLBACKS = ["gemini-3.8-flash-tts", "gemini-2.5-flash-preview-tts", "gemini-3.1-flash-tts-preview"]
+# Newest first, checked against https://ai.google.dev/gemini-api/docs/models on 2026-12-06. A name the key
+# cannot use answers 404 and the next one is tried, so a stale entry costs a round trip rather than the run.
+TEXT_FALLBACKS = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest"]
+TTS_FALLBACKS = ["gemini-3.8-flash-tts", "gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts"]
 
 
 def pick_available(names, candidates):
@@ -147,10 +206,13 @@ class GeminiBackend:
             "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": {
                 "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}}}}))
         try:
-            data = r["candidates"][0]["content"]["parts"][0]["inlineData"]["data"]
-        except (KeyError, IndexError) as e:
+            parts = r["candidates"][0]["content"]["parts"]
+            blob = next(p["inlineData"] for p in parts if "inlineData" in p)
+            data = base64.b64decode(blob["data"])
+        except (KeyError, IndexError, StopIteration) as e:
             raise GeminiError(f"bad tts response: {e}")
-        write_wav(out_wav, base64.b64decode(data))
+        pcm, rate = decode_audio(data, blob.get("mimeType", ""))
+        write_wav(out_wav, pcm, rate)
         return trim_silence(out_wav)
 
 

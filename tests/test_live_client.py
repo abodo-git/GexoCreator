@@ -29,19 +29,19 @@ RATE = 24000
 BURST, GAP, PAD = 0.25, 0.15, 0.08      # three voiced bursts, two gaps, then trim_silence pads both ends
 
 
-def _pcm(bursts=3):
+def _pcm(bursts=3, rate=RATE):
     """Voice-shaped audio: three short two-tone bursts, silence between and around them."""
     def tone(dur, f0):
-        n = int(dur * RATE)
-        t = np.arange(n) / RATE
+        n = int(dur * rate)
+        t = np.arange(n) / rate
         env = np.minimum(1.0, np.minimum(t / 0.02, (dur - t) / 0.04))
         return 0.5 * env * (np.sin(2 * math.pi * f0 * t) + 0.4 * np.sin(2 * math.pi * 2.3 * f0 * t))
-    parts = [np.zeros(int(0.5 * RATE))]                       # half a second of lead-in silence to trim
+    parts = [np.zeros(int(0.5 * rate))]                       # half a second of lead-in silence to trim
     for i in range(bursts):
         parts.append(tone(BURST, 175 + 40 * i))
         if i < bursts - 1:
-            parts.append(np.zeros(int(GAP * RATE)))
-    parts.append(np.zeros(int(0.6 * RATE)))                   # trailing silence, also trimmed
+            parts.append(np.zeros(int(GAP * rate)))
+    parts.append(np.zeros(int(0.6 * rate)))                   # trailing silence, also trimmed
     return (np.concatenate(parts) * 32767).astype("<i2").tobytes()
 
 
@@ -60,6 +60,7 @@ class Stub:
     def __init__(self):
         self.scripts = [GOOD]      # popped in order; a tuple (code, body) is returned as an HTTP error
         self.calls = []
+        self.audio = None          # (bytes, mime) for the TTS answer; None means raw 24 kHz PCM
 
 
 def _make_server(stub):
@@ -73,7 +74,9 @@ def _make_server(stub):
             stub.calls.append({"path": self.path, "key": self.headers.get("x-goog-api-key"), "body": body})
             gc = body.get("generationConfig") or {}
             if gc.get("responseModalities"):
-                out = {"candidates": [{"content": {"parts": [{"inlineData": {"data": base64.b64encode(_pcm()).decode()}}]}}]}
+                data, mime = stub.audio or (_pcm(), "audio/L16;codec=pcm;rate=24000")
+                out = {"candidates": [{"content": {"parts": [
+                    {"inlineData": {"mimeType": mime, "data": base64.b64encode(data).decode()}}]}}]}
                 return self._send(200, out)
             nxt = stub.scripts.pop(0) if len(stub.scripts) > 1 else stub.scripts[0]
             if isinstance(nxt, tuple):
@@ -212,3 +215,50 @@ def test_the_whole_pipeline_runs_on_the_live_client_and_marks_the_project_as_gem
     assert os.path.getsize(p.video_path) > 10000
     assert all(abs(s.duration - (3 * BURST + 2 * GAP + 2 * PAD)) < 0.05 for s in p.scenes)
     assert len(stub.calls) == 1 + 2, f"{len(stub.calls)} calls: expected one script and two voices"
+
+
+def _wav_bytes(pcm, rate=RATE, channels=1, width=2):
+    import io
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(channels); w.setsampwidth(width); w.setframerate(rate); w.writeframes(pcm)
+    return buf.getvalue()
+
+
+VOICED = 3 * BURST + 2 * GAP + 2 * PAD
+
+
+def test_a_wav_container_from_a_unary_tts_call_is_not_wrapped_in_a_second_header(stub, tmp_path):
+    """Gemini 3.8 TTS answers a unary request with a whole WAV file (RIFF header included), earlier models
+    answer with headerless PCM. Wrapping the first in another header plays the 44 header bytes as a click
+    and hides the leading silence from the trim, which then keeps it and pulls every caption early."""
+    from gexocreator.video.render import read_wav
+    raw, wrapped = str(tmp_path / "raw.wav"), str(tmp_path / "wrapped.wav")
+    stub.audio = (_pcm(), "audio/L16;codec=pcm;rate=24000")
+    GeminiBackend("k").tts("نص", "Kore", raw)
+    stub.audio = (_wav_bytes(_pcm()), "audio/wav")
+    dur = GeminiBackend("k").tts("نص", "Kore", wrapped)
+    assert open(raw, "rb").read() == open(wrapped, "rb").read(), "the WAV body was wrapped again instead of read"
+    head = read_wav(wrapped)[:int(0.005 * RATE)]
+    assert np.abs(head).max() < 0.05, f"the first samples peak at {np.abs(head).max():.2f}: the header is played as a click"
+    assert abs(dur - VOICED) < 0.05, f"duration {dur:.2f}s against {VOICED:.2f}s"
+
+
+def test_the_sample_rate_comes_from_the_mime_type(stub, tmp_path):
+    out = str(tmp_path / "s.wav")
+    stub.audio = (_pcm(rate=16000), "audio/L16;codec=pcm;rate=16000")
+    dur = GeminiBackend("k").tts("نص", "Kore", out)
+    with wave.open(out) as w:
+        assert w.getframerate() == 16000, f"written at {w.getframerate()} Hz"
+    assert abs(dur - VOICED) < 0.05, f"duration {dur:.2f}s against {VOICED:.2f}s at 16 kHz"
+
+
+def test_a_stereo_wav_is_mixed_down_to_one_channel(stub, tmp_path):
+    left = _pcm()
+    inter = b"".join(left[i:i + 2] + left[i:i + 2] for i in range(0, len(left), 2))
+    out = str(tmp_path / "s.wav")
+    stub.audio = (_wav_bytes(inter, channels=2), "audio/wav")
+    dur = GeminiBackend("k").tts("نص", "Kore", out)
+    with wave.open(out) as w:
+        assert w.getnchannels() == 1 and w.getsampwidth() == 2
+    assert abs(dur - VOICED) < 0.05, f"duration {dur:.2f}s against {VOICED:.2f}s"
