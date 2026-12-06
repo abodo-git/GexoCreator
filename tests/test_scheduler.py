@@ -1,4 +1,5 @@
 import datetime
+import os
 from gexocreator.core import config
 from gexocreator.core.project import Project
 from gexocreator.publish import scheduler
@@ -65,3 +66,14 @@ def test_the_due_time_decides_from_the_account_then_not_from_the_promise(tmp_pat
     linked["now"] = False
     got = {d["id"]: d for d in scheduler.run_due(str(tmp_path / "o"), now)}[b["id"]]
     assert (got["promised"], got["happened"]) == ("post", "reminded"), got
+
+
+def test_the_item_keeps_the_title_it_was_scheduled_with(tmp_path):
+    """The queue row shows what he scheduled, not a file name: the project file can be moved or deleted
+    before the time comes, and the fallback is the slug the file is named with."""
+    config.HOME = str(tmp_path / "h")
+    pj = _project(tmp_path)
+    it = scheduler.add(pj, "tiktok", datetime.datetime(2026, 1, 1, 12, 0), title="Words project,")
+    assert it["title"] == "Words project,"
+    os.replace(pj, str(tmp_path / "moved.json"))
+    assert scheduler.load()[0]["title"] == "Words project,", "the row would fall back to a file name"

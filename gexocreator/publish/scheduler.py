@@ -24,12 +24,14 @@ def _save(items):
         json.dump(items, f, ensure_ascii=False, indent=2)
 
 
-def add(project_json: str, platform_id: str, when: datetime.datetime):
+def add(project_json: str, platform_id: str, when: datetime.datetime, title: str = ""):
     items = load()
     # What the user was told when he pressed Schedule, and what actually happened, are two fields even when
     # they agree: months later the record has to answer "did we promise this man a post?". On a platform
     # with no account the app can only export the pack and remind him to post it by hand.
-    it = {"id": uuid.uuid4().hex[:8], "project": project_json, "platform": platform_id,
+    # the title is kept with the item: the queue row shows what he scheduled even if the project file is
+    # moved or deleted before the time comes, where the row would otherwise fall back to a file name
+    it = {"id": uuid.uuid4().hex[:8], "project": project_json, "platform": platform_id, "title": title,
           "when": when.isoformat(timespec="seconds"), "status": "pending", "result": "",
           "promised": "post" if manager.is_linked(platform_id) else "remind", "happened": ""}
     items.append(it); _save(items)

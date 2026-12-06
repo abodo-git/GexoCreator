@@ -64,7 +64,10 @@ def cover_src(p) -> str:
         return ""
 
 
-_BIDI = dict.fromkeys(map(ord, "\u200e\u200f\u061c\u202a\u202b\u202c\u202d\u202e"), None)
+# the isolates as well as the marks: the date field carries \u2066..\u2069 so it reads left to right inside
+# the Arabic page, and a pasted value must still parse
+_BIDI = dict.fromkeys(map(ord, "\u200e\u200f\u061c\u202a\u202b\u202c\u202d\u202e"
+                              "\u2066\u2067\u2068\u2069"), None)
 
 _ARABIC_RANGES = ((0x0600, 0x06FF), (0x0750, 0x077F), (0x08A0, 0x08FF), (0xFB50, 0xFDFF), (0xFE70, 0xFEFF))
 
@@ -275,10 +278,12 @@ def main(page: ft.Page):
         for it in items:
             pid = it.get("platform", "")
             name = PLATFORMS[pid].name if pid in PLATFORMS else pid
-            try:
-                title = Project.load(it["project"]).title
-            except Exception:
-                title = os.path.basename(it.get("project", "")).rsplit(".", 1)[0]
+            title = it.get("title") or ""
+            if not title:
+                try:
+                    title = Project.load(it["project"]).title
+                except Exception:
+                    title = os.path.basename(it.get("project", "")).rsplit(".", 1)[0]
             try:
                 when = datetime.datetime.fromisoformat(it["when"]).strftime("%Y-%m-%d %H:%M")
             except Exception:
@@ -722,8 +727,11 @@ def main(page: ft.Page):
         # One edge for the label and the value: in Arabic both sit at the field's right, so the field is rtl
         # there. The leading LRM still keeps the date itself in reading order inside a right-to-left line.
         when_rtl = is_rtl(st["lang"])
+        # the value is isolated, not just marked: two left-to-right runs in a right-to-left paragraph are
+        # ordered right to left, so a bare LRM still drew "09:30 2030-01-02" in the Arabic screen
         when = ft.TextField(label=L("when"), hint_text="\u200e" + L("when_hint"),
-                            value="\u200e" + (datetime.datetime.now() + datetime.timedelta(hours=1)).strftime("%Y-%m-%d %H:%M"),
+                            value=isolate((datetime.datetime.now() + datetime.timedelta(hours=1)).strftime("%Y-%m-%d %H:%M"),
+                                          when_rtl),
                             width=fit(320), rtl=when_rtl,
                             text_align=ft.TextAlign.RIGHT if when_rtl else ft.TextAlign.LEFT)
         when_box = ft.Semantics(label=L("when"), textfield=True, content=when)
@@ -746,7 +754,7 @@ def main(page: ft.Page):
                     w = datetime.datetime.strptime(clean_when(when.value), "%Y-%m-%d %H:%M")
                 except ValueError:
                     snack(L("bad_time")); return
-                it = scheduler.add(naming.project_file(p, OUT), pid, w)
+                it = scheduler.add(naming.project_file(p, OUT), pid, w, title=p.title or p.idea)
                 ui_rtl = is_rtl(st["lang"])
                 # a platform with no account cannot be posted to: at that time the app exports the pack and
                 # the reminder says so. "Scheduled" there promised a post it was never going to make.

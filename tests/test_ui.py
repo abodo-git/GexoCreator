@@ -797,6 +797,13 @@ def test_queue_row_keeps_its_date_and_project_order_in_the_arabic_ui(monkeypatch
     field(pg, "Publish at").value = "2030-01-02 09:30"
     click(pg, button(pg, "Schedule"))
     switch_to_arabic(pg)
+    go(pg, 2)
+    fld = field(pg, "وقت النشر")
+    assert fld.value.startswith("\u2066") and fld.value.endswith("\u2069"), (
+        f"the date field is not isolated, so an RTL paragraph draws it backwards: {fld.value!r}")
+    inner = fld.value[1:-1]
+    assert app.clean_when(fld.value) == inner, "the isolates must not stop it parsing"
+    assert inner[:4].isdigit() and inner[10] == " ", inner
     go(pg, 0)
     when = next(c for c in walk(pg.controls) if isinstance(c, ft.Text) and "2030-01-02 09:30" in str(c.value))
     assert when.value == "\u20662030-01-02 09:30\u2069", "the RTL page must not swap the date round"
