@@ -3,7 +3,7 @@
 These drive the same handlers a click would, so a broken closure, a missing
 control or a wrong argument to the pipeline fails here instead of in the UI.
 """
-import dataclasses, json, os
+import dataclasses, datetime, json, os
 from types import SimpleNamespace
 
 import flet as ft
@@ -125,6 +125,35 @@ def field(page, label):
             if isinstance(c, (ft.TextField, ft.Dropdown)) and getattr(c, "label", None) == label]
     assert hits, f"no field labelled {label!r}; saw {[getattr(c, 'label', None) for c in walk(page.controls) if isinstance(c, (ft.TextField, ft.Dropdown))]}"
     return hits[0]
+
+
+def when_fields(page):
+    """Every field that makes up the publish-at value.
+
+    In English it is one field. In Arabic it is two, date and time, because the space between the two number
+    runs is what took the paragraph's direction and drew "09:30 2030-01-02"; each half alone is a single run.
+    """
+    hits = [c for c in walk(page.controls)
+            if isinstance(c, ft.TextField) and getattr(c, "label", None) == "Publish at"]
+    if hits:
+        return hits
+    box = [c for c in walk(page.controls)
+           if isinstance(c, ft.Semantics) and getattr(c, "label", None) == "وقت النشر"]
+    assert box, "no publish-at box in this page"
+    return [c for c in walk([box[0].content]) if isinstance(c, ft.TextField)]
+
+
+def set_when(page, text):
+    """Set the publish-at value the way a person would: a date and a time, each in its own field."""
+    parts = text.split(" ")
+    fs = when_fields(page)
+    assert len(fs) == len(parts), f"{len(fs)} field(s) for {len(parts)} part(s) of {text!r}"
+    for f, part in zip(fs, parts):
+        f.value = part
+
+
+def when_value(page):
+    return " ".join((f.value or "") for f in when_fields(page)).strip()
 
 
 def nav(page):
@@ -774,7 +803,7 @@ def test_the_title_follows_its_own_language_and_the_caption_field_follows_the_ui
     head = next(c for c in walk(pg.controls) if isinstance(c, ft.Text) and "5 tips for better sleep" in str(c.value))
     assert head.value.startswith("\u2066")
     assert field(pg, "نص المنشور").rtl is True
-    assert field(pg, "وقت النشر").rtl is True
+    assert all(f.rtl is True for f in when_fields(pg)), "both halves follow the Arabic interface"
 
 
 def test_isolate_only_wraps_when_the_direction_differs():
@@ -798,17 +827,67 @@ def test_queue_row_keeps_its_date_and_project_order_in_the_arabic_ui(monkeypatch
     click(pg, button(pg, "Schedule"))
     switch_to_arabic(pg)
     go(pg, 2)
-    fld = field(pg, "وقت النشر")
-    assert fld.value.startswith("\u2066") and fld.value.endswith("\u2069"), (
-        f"the date field is not isolated, so an RTL paragraph draws it backwards: {fld.value!r}")
-    inner = fld.value[1:-1]
-    assert app.clean_when(fld.value) == inner, "the isolates must not stop it parsing"
-    assert inner[:4].isdigit() and inner[10] == " ", inner
+    fs = when_fields(pg)
+    assert len(fs) == 2, "an Arabic screen asks for the date and the time in two fields"
+    date_f, time_f = fs
+    for f in fs:
+        assert " " not in (f.value or ""), f"a half must be one run with no space in it: {f.value!r}"
+    assert app.clean_when(f"{date_f.value} {time_f.value}") == f"{date_f.value} {time_f.value}", (
+        "the two halves must combine into the canonical value unchanged")
+    datetime.datetime.strptime(app.clean_when(when_value(pg)), "%Y-%m-%d %H:%M")
     go(pg, 0)
     when = next(c for c in walk(pg.controls) if isinstance(c, ft.Text) and "2030-01-02 09:30" in str(c.value))
     assert when.value == "\u20662030-01-02 09:30\u2069", "the RTL page must not swap the date round"
     sub = next(c for c in walk(pg.controls) if isinstance(c, ft.Text) and "en ·\u00a016:9" in str(c.value))
     assert "\u2066en ·\u00a016:9\u2069" in sub.value, "the language and ratio tail must keep its order"
+
+
+def test_the_arabic_when_row_puts_the_date_on_the_right(monkeypatch, tmp_path):
+    """Order for reading: this page reads right to left, so the first field in the row is the rightmost one.
+
+    The date comes first and the time second, which puts the date on the right and the time to its left. A row
+    that is not itself RTL would lay the first child on the left and read "time, date" - backwards in the other
+    direction, which is why the row's own direction is asserted and not just the order of its children.
+    """
+    pg = build(monkeypatch, tmp_path, width=390)
+    make_project(pg, monkeypatch)
+    switch_to_arabic(pg)
+    go(pg, 2)
+    fs = when_fields(pg)
+    assert len(fs) == 2, "an Arabic screen asks for the date and the time in two fields"
+    row = next(c for c in walk(pg.controls) if isinstance(c, ft.Row) and fs[0] in list(c.controls))
+    assert list(row.controls) == [fs[0], fs[1]], "the date field has to come first in the row"
+    assert row.rtl is True, "without rtl the first field sits on the left and the date reads on the wrong side"
+    assert fs[0].hint_text == "YYYY-MM-DD", fs[0].hint_text
+    assert fs[1].hint_text == "HH:MM", fs[1].hint_text
+
+
+def test_an_empty_time_with_a_filled_date_schedules_nothing(monkeypatch, tmp_path):
+    """What an empty time means: not a time.
+
+    The two halves are joined into the one stored value, so a date with no time does not parse. The app says
+    the time is not valid and creates no item - a date alone is never stored, and no half-typed value reaches
+    the scheduler in a malformed shape. The same holds for an empty date with a filled time.
+    """
+    pg = build(monkeypatch, tmp_path, width=390)
+    make_project(pg, monkeypatch)
+    switch_to_arabic(pg)
+    go(pg, 2)
+    date_f, time_f = when_fields(pg)
+    date_f.value, time_f.value = "2030-01-02", ""
+    click(pg, button(pg, "جدولة"))
+    assert "وقت غير صالح" in snack_text(pg)
+    assert scheduler.load() == [], "a date with no time must not be scheduled"
+
+    date_f.value, time_f.value = "", "09:30"
+    click(pg, button(pg, "جدولة"))
+    assert "وقت غير صالح" in snack_text(pg)
+    assert scheduler.load() == [], "a time with no date must not be scheduled"
+
+    date_f.value, time_f.value = "2030-01-02", "09:30"
+    click(pg, button(pg, "جدولة"))
+    items = scheduler.load()
+    assert len(items) == 1 and items[0]["when"] == "2030-01-02T09:30:00", items
 
 
 def test_no_separator_dot_can_be_left_alone_at_the_end_of_a_line(page, monkeypatch):

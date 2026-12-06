@@ -727,14 +727,40 @@ def main(page: ft.Page):
         # One edge for the label and the value: in Arabic both sit at the field's right, so the field is rtl
         # there. The leading LRM still keeps the date itself in reading order inside a right-to-left line.
         when_rtl = is_rtl(st["lang"])
-        # the value is isolated, not just marked: two left-to-right runs in a right-to-left paragraph are
-        # ordered right to left, so a bare LRM still drew "09:30 2030-01-02" in the Arabic screen
-        when = ft.TextField(label=L("when"), hint_text="\u200e" + L("when_hint"),
-                            value=isolate((datetime.datetime.now() + datetime.timedelta(hours=1)).strftime("%Y-%m-%d %H:%M"),
-                                          when_rtl),
-                            width=fit(320), rtl=when_rtl,
-                            text_align=ft.TextAlign.RIGHT if when_rtl else ft.TextAlign.LEFT)
-        when_box = ft.Semantics(label=L("when"), textfield=True, content=when)
+        default_when = (datetime.datetime.now() + datetime.timedelta(hours=1)).strftime("%Y-%m-%d %H:%M")
+        hint_date, _, hint_time = L("when_hint").partition(" ")
+        if when_rtl:
+            # Two fields rather than one, and the reason is the whitespace. Inside "2030-01-02" the hyphens
+            # sit between numbers and resolve into the number run, as the colon does in "09:30", so each half
+            # is one directional run and cannot reorder. The space between the two runs is what takes the
+            # paragraph's direction, and it laid them out right to left: the field read "09:30 2030-01-02".
+            # Removing the whitespace removes the ambiguity; isolating the value only hid it, and only for
+            # the value the field opened with. This page reads right to left, so the first field is the
+            # rightmost: the date on the right, the time to its left.
+            d0, _, t0 = default_when.partition(" ")
+            # the date needs the wider box: ten characters against five, and the pair has to fit 312px at
+            # 360 - the time box takes a literal width because fit() would floor it at 160 and squeeze the
+            # date, which left the date field narrower than the time field
+            when_date = ft.TextField(hint_text=hint_date, value=d0, width=fit(176), rtl=True,
+                                     text_align=ft.TextAlign.RIGHT)
+            when_time = ft.TextField(hint_text=hint_time, value=t0, width=120, rtl=True,
+                                     text_align=ft.TextAlign.RIGHT)
+            when_box = ft.Semantics(label=L("when"), textfield=True,
+                                    content=ft.Row([when_date, when_time], spacing=8, tight=True, rtl=when_rtl))
+            when_fields = (when_date, when_time)
+
+            def when_text():
+                """The two halves as one value. An empty half leaves something that does not parse, so a
+                half-typed time can never be scheduled as though it were a real one."""
+                return f"{clean_when(when_date.value or '')} {clean_when(when_time.value or '')}".strip()
+        else:
+            when = ft.TextField(label=L("when"), hint_text="\u200e" + L("when_hint"), value=default_when,
+                                width=fit(320), rtl=False, text_align=ft.TextAlign.LEFT)
+            when_box = ft.Semantics(label=L("when"), textfield=True, content=when)
+            when_fields = (when,)
+
+            def when_text():
+                return clean_when(when.value)
         def cut_note(pid):
             """Say it on the row, before the user posts, when this platform will shorten the caption."""
             cf = publish_export.caption_fit(pid, p.caption_text or p.title, p.hashtags)
@@ -751,7 +777,7 @@ def main(page: ft.Page):
         for pid, plat in PLATFORMS.items():
             def sched(e, pid=pid):
                 try:
-                    w = datetime.datetime.strptime(clean_when(when.value), "%Y-%m-%d %H:%M")
+                    w = datetime.datetime.strptime(when_text(), "%Y-%m-%d %H:%M")
                 except ValueError:
                     snack(L("bad_time")); return
                 it = scheduler.add(naming.project_file(p, OUT), pid, w, title=p.title or p.idea)
@@ -898,7 +924,13 @@ def main(page: ft.Page):
         # the whole screen scrolls as one column: with the header fixed and only the platform list scrolling,
         # a phone left the list about 280px (193px of scroll viewport) under a 540px header
         # the time field belongs to the Schedule button on each row, so it sits with them and says so
-        sched_box = ft.Column([ft.Text(L("when_help"), size=12, color=ft.Colors.OUTLINE), when_box], spacing=4, tight=True)
+        # in Arabic the field's label sits above the box, on the right edge: the two fields are laid out
+        # right to left and neither carries a label of its own
+        sched_head = [ft.Text(L("when_help"), size=12, color=ft.Colors.OUTLINE)]
+        if when_rtl:
+            sched_head.append(ft.Text(L("when"), size=12, width=fit(320), text_align=ft.TextAlign.RIGHT,
+                                      color=ft.Colors.OUTLINE))
+        sched_box = ft.Column(sched_head + [when_box], spacing=4, tight=True)
         # one content column with a ceiling: the notice, the caption and the platform rows all
         # share one width, so a row's name and its buttons stay inside a single reading column
         inner = ft.Column([head] + top + [info, when_row, sched_box] + rows, spacing=6, tight=True)

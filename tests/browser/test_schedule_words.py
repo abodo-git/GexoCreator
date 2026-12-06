@@ -235,6 +235,45 @@ def test_the_reminder_wording_is_on_the_screen_at_360_and_fits_its_row(app_facto
 
 AR = {"when": "وقت النشر", "schedule": "جدولة", "projects": "المشاريع",
       "kind": "تذكير", "said": "تذكير للتصدير والنشر يدويًا"}
+AR_DATE, AR_TIME = WHEN.split(" ")          # the two halves the Arabic form asks for
+
+
+def _when_boxes(nodes):
+    """The two input boxes of the publish-at row, left to right, found inside the group that carries the
+    label. Both boxes have no accessible name of their own, so they are found by where they sit: the two
+    nameless boxes inside the labelled group, side by side."""
+    grp = next((n for n in nodes if n["role"] == "group" and n["label"] == AR["when"] and n["w"] > 200), None)
+    assert grp, f"no {AR['when']!r} group; the screen says: {[n['label'] for n in nodes if n['label']][:40]}"
+    inner = [n for n in nodes if not n["label"] and n["w"] > 60 and n["h"] >= 30
+             and grp["y"] - 2 <= n["y"] <= grp["y"] + grp["h"]
+             and grp["x"] - 2 <= n["x"] <= grp["x"] + grp["w"]]
+    assert len(inner) == 2, f"expected two fields in {_box(grp)}, saw {[_box(n) for n in inner]}"
+    inner.sort(key=lambda n: n["x"])
+    return inner[0], inner[1]
+
+
+def _replace_field(a, node, text):
+    """Replace a field's value the way a person editing it would: click it, empty it, type over.
+
+    No readback here. The pixels are the check: a value that never arrived leaves an empty box, and the
+    test reads the box and says so. Flutter keeps several hidden inputs for the fields on a page, so a
+    DOM read would be reading whichever one came first rather than the one that was clicked.
+    """
+    a.page.mouse.click(node["x"] + node["w"] // 2, node["y"] + node["h"] // 2)
+    a.page.wait_for_timeout(600)
+    a.page.keyboard.press("End")
+    for _ in range(24):
+        a.page.keyboard.press("Backspace")
+    a.page.keyboard.type(text, delay=25)
+    a.page.wait_for_timeout(400)
+
+
+def _fill_arabic_when(a, nodes):
+    """Type the date into the right-hand box and the time into the left one. Returns the two boxes."""
+    left, right = _when_boxes(nodes)
+    _replace_field(a, right, AR_DATE)
+    _replace_field(a, left, AR_TIME)
+    return left, right
 
 
 def test_the_arabic_phone_row_keeps_its_order_and_its_date(app_factory):
@@ -248,10 +287,7 @@ def test_the_arabic_phone_row_keeps_its_order_and_its_date(app_factory):
     a.page.wait_for_timeout(1500)
 
     _, nodes, _ = _settled_frame_and_nodes(a)
-    when_field = next((n for n in nodes if n["label"].startswith(AR["when"]) and n["w"] > 40), None)
-    assert when_field, f"no {AR['when']!r} field; the screen says: {a.texts()[:500]}"
-    a.type_into(when_field["x"] + when_field["w"] // 2, when_field["y"] + when_field["h"] // 2, WHEN)
-    a.page.wait_for_timeout(400)
+    _fill_arabic_when(a, nodes)
 
     node = None
     for f in (0.0, 0.15, 0.3, 0.45):
@@ -300,3 +336,77 @@ def test_the_arabic_phone_row_keeps_its_order_and_its_date(app_factory):
     print(f"\nArabic row lines {lines}; {len(bands)} bands, ink ends "
           f"{[max(_cols(im, b, text_zone[0], text_zone[1], bg)) for b in bands]} of {text_zone[1]}px; "
           f"frames {said} and {queue}")
+
+
+def test_the_arabic_when_row_is_two_fields_and_each_holds_one_run(app_factory):
+    """The single field drew "09:30 2030-01-02": each half was a correct left-to-right run, and only the
+    space between them took the page's direction, so the two runs came out in the other order.
+
+    Two fields remove the space. This reads it from pixels at 360: the boxes sit side by side, the
+    right-hand box is the date's and is the wider of the two, each box holds one unbroken run of text, and
+    the box does not move between the value it opened with and the value typed into it. Then the date is
+    typed into the right-hand box and the time into the left, Schedule is pressed, and the screen has to
+    answer with that date - the only reading of the row that can produce it.
+    """
+    a = app_factory(seed=lambda home: seed_project(home, title="Words project,", with_video=True),
+                    lang="ar", size={"width": W, "height": 800})
+    a.click_label("Words project")
+    a.page.wait_for_timeout(1500)
+
+    _, nodes, _ = _settled_frame_and_nodes(a)
+    left, right = _fill_arabic_when(a, nodes)
+
+    # click the label above the boxes to take the focus out of the field: a blinking caret changes the
+    # frame every half second, and a frame that never settles cannot be measured
+    lbl = next((n for n in nodes if n["label"] == AR["when"] and n["h"] < 30), None)
+    assert lbl, "no label above the two fields"
+    a.page.mouse.click(lbl["x"] + lbl["w"] // 2, lbl["y"] + lbl["h"] // 2)
+    a.page.wait_for_timeout(500)
+
+    im, nodes, moved = _settled_frame_and_nodes(a)
+    assert not moved, "the canvas was still moving when the two fields were read"
+    left2, right2 = _when_boxes(nodes)
+    assert right2["x"] > left2["x"], f"the fields are not side by side: {_box(left2)} {_box(right2)}"
+    assert abs(right2["y"] - left2["y"]) <= 2, f"the fields are not on one line: {_box(left2)} {_box(right2)}"
+    assert (left2["y"], left2["h"]) == (left["y"], left["h"]), (
+        f"the time box moved when it was typed into: {_box(left)} became {_box(left2)}")
+    assert (right2["y"], right2["h"]) == (right["y"], right["h"]), (
+        f"the date box moved when it was typed into: {_box(right)} became {_box(right2)}")
+    assert right2["w"] > left2["w"], (
+        f"the date box has to be the wider one: {_box(left2)} {_box(right2)}")
+    shot = a.shot("/downloads/schedule_words_ar_fields_360.png")
+
+    # What each box says, measured as ink. A gap between glyphs is not evidence of a space at this size:
+    # the blank either side of a hyphen in the date is the same 3px as the blank either side of a space, so
+    # a gap rule would pass the old defect and fail a good date. Width is the honest signal - ten
+    # characters against five - and the schedule below is what proves which box was read as which.
+    bg = page_bg(im)
+    widths = {}
+    for name, n in (("time", left2), ("date", right2)):
+        x0, x1 = n["x"] + 6, n["x"] + n["w"] - 6
+        bands = _bands(im, (n["x"], n["y"] + 6, n["x"] + n["w"], n["y"] + n["h"] - 6), x0, x1, bg)
+        assert len(bands) == 1, f"the {name} box {_box(n)} shows {len(bands)} lines of text: {bands}"
+        cols = _cols(im, bands[0], x0, x1, bg)
+        assert cols, f"the {name} box {_box(n)} is empty"
+        widths[name] = cols[-1] - cols[0] + 1
+    assert widths["date"] > widths["time"] * 1.5, (
+        f"the boxes do not hold a date and a time: ink is {widths}, so the right-hand box is not the "
+        f"ten-character one")
+
+    node = None
+    for f in (0.0, 0.15, 0.3, 0.45):
+        a.scroll_frac(f)
+        _, nodes, _ = _settled_frame_and_nodes(a)
+        node = next((n for n in nodes if n["label"] == AR["schedule"] and n["w"] > 20), None)
+        if node:
+            break
+    assert node, f"no {AR['schedule']!r} button; the screen says: {a.texts()[:500]}"
+    a.page.mouse.click(node["x"] + node["w"] // 2, node["y"] + node["h"] // 2)
+    a.page.wait_for_timeout(900)
+    assert a.wait_for_text(AR["said"], timeout=6), (
+        f"the Arabic snackbar did not say {AR['said']!r}, so the row was not read as a date and a time; "
+        f"the screen says: {a.texts()[:600]}")
+    assert a.has_text(AR_DATE), (
+        f"the snackbar does not carry the date that was typed into the right-hand box: {a.texts()[:600]}")
+    said = a.shot("/downloads/schedule_words_ar_fields_said_360.png")
+    print(f"\nArabic when row: {_box(left2)} | {_box(right2)}; ink {widths}; frames {shot} and {said}")
