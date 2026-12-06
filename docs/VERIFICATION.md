@@ -1048,6 +1048,31 @@ while its only actions are Link account and Export pack, which is the next walk'
 
 Tests after the change: test_publish 22 passed, browser screens (publish) 2 passed, first-run 3 passed.
 
+## 2026-12-06 - one order on every platform row
+
+The platform list had five rows in four different arrangements: Schedule at the left edge in one row
+and in the middle in another, Export pack dropping to a second line in exactly one row (Bluesky,
+because Link account was inserted in front of the pair), and the optional Render button pushing the
+pair down in two more. Scanning eleven rows, a person cannot learn where the main action is.
+
+Now every row ends with the same two controls in the same places, Schedule then the publish or export
+action, and the optional actions (Render a variant, Link account) sit on their own line above that
+pair. Row height still differs; the position of the primary action does not.
+
+The repeated play triangle is gone from every row. Eleven identical icons distinguished nothing, and
+drawing a mark for each platform would claim brand assets we do not have. The name is the identifier.
+
+The status line now describes what the row does right now, not what it would do once linked: an
+unlinked direct-publish platform reads "Not linked - Export only", and "Linked - Direct publish"
+appears only when it is true. An export-only platform reads "Export pack".
+
+Measured on the 360 frame: in all five rows the clock icon starts at x 41, the word Schedule at 66,
+and the Export pack button spans 144..266, identical row to row, with Render and Link account above
+that pair where present. On the wide
+layout the same three controls sit right-aligned in the same order.
+
+Tests after the change: test_publish 22 passed, browser screens (publish) 2 passed, first-run 3 passed.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests, in three parts (about 100 s, 94 s and 52 s on one core; the whole suite takes about 250 s):

@@ -604,24 +604,35 @@ def main(page: ft.Page):
             variant_btn = ([ft.FilledTonalButton(L("render_for").format(aspect=target, platform=plat.name),
                                                 icon=ft.Icons.ASPECT_RATIO, on_click=do_variant)]
                            if target and not has_variant and p.aspect not in plat.aspects else [])
-            # a bare clock icon repeated down a list says nothing; the word does
-            trail = variant_btn + [ft.TextButton(L("schedule"), icon=ft.Icons.SCHEDULE, on_click=sched),
-                     ft.FilledTonalButton(L("direct") if linked else L("export"), on_click=act)]
-            if plat.mode == "direct" and not linked:
-                trail.insert(0, ft.TextButton(L("link"), on_click=link_dlg))
-            status_line = ((L("linked") if linked else L("not_linked")) + " · "
-                           + (L("direct") if plat.mode == "direct" else L("export")))
+            # Every row ends with the same two controls in the same places: Schedule, then the
+            # publish or export action. The optional actions (render a variant, link the account)
+            # go on their own line above that pair, so scanning eleven rows never means hunting
+            # for where the main button moved to, and no row wraps into a different arrangement.
+            pair = [ft.TextButton(L("schedule"), icon=ft.Icons.SCHEDULE, on_click=sched),
+                    ft.FilledTonalButton(L("direct") if linked else L("export"), on_click=act)]
+            extras = variant_btn + ([ft.TextButton(L("link"), on_click=link_dlg)]
+                                    if plat.mode == "direct" and not linked else [])
+            trail = extras + pair
+            # the status says what this row can do right now: an unlinked direct-publish platform
+            # can only export, so promising "Direct publish" beside an Export button is a lie
+            if plat.mode == "direct":
+                status_line = (L("linked") + " · " + L("direct")) if linked else L("export_only")
+            else:
+                status_line = L("export")
             note = cut_note(pid)
             sub = ft.Column([ft.Text(status_line)] + ([note] if note else []), spacing=1, tight=True)
             if wide_screen():
                 rows.append(ft.ListTile(title=ft.Text(plat.name), subtitle=sub,
-                                        trailing=ft.Row(trail, tight=True), leading=ft.Icon(ft.Icons.SEND)))
+                                        trailing=ft.Row(trail, tight=True)))
             else:
                 # phone width: actions wrap under the name instead of squeezing it
+                # no icon: the same play triangle on eleven different platforms distinguishes
+                # nothing, and a made-up mark would claim a brand asset we do not have
                 rows.append(ft.Container(ft.Column([
-                    ft.Row([ft.Icon(ft.Icons.SEND, size=18), ft.Text(plat.name, weight=ft.FontWeight.BOLD)], spacing=8),
-                    ft.Text(status_line, size=12, color=ft.Colors.OUTLINE)] + ([note] if note else []) + [
-                    ft.Row(trail, wrap=True, spacing=4)], spacing=4, tight=True),
+                    ft.Text(plat.name, weight=ft.FontWeight.BOLD),
+                    ft.Text(status_line, size=12, color=ft.Colors.OUTLINE)] + ([note] if note else []) + (
+                    [ft.Row(extras, wrap=True, spacing=4)] if extras else []) + [
+                    ft.Row(pair, spacing=4)], spacing=4, tight=True),
                     padding=ft.Padding(4, 8, 4, 8)))
         def to_edit(e):
             st["view"] = 4; render()
