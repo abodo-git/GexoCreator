@@ -151,18 +151,35 @@ class AppPage:
         self.page.evaluate(js, f)
         self.page.wait_for_timeout(700)
 
+    def park_pointer(self) -> None:
+        """Move the pointer somewhere neutral before a frame is taken.
+
+        A tooltip is drawn while the pointer rests on a control, so a frame taken straight after a click can
+        carry a pale pill over the very row it was meant to show, and a frame is only evidence of what is not
+        covered. The top-left corner is the app title, which opens nothing. A browser that has no mouse yet
+        is not a reason to fail a measurement, so the move is best-effort.
+        """
+        try:
+            self.page.mouse.move(3, 3)
+            self.page.wait_for_timeout(250)
+        except Exception:
+            pass
+
     def shot(self, path: str):
-        """A picture of the screen. The tests name their frames under /downloads, which exists on the box
-        they were written on and nowhere else: on the runner that path raised PermissionError inside a
-        test that was otherwise green, and every file that keeps a frame went red for it. GEXO_TEST_SHOTS
-        moves the whole set, and a directory that cannot be made falls back to a temp one so a missing
-        folder can never be the reason a measurement fails."""
+        """A picture of the screen, with the pointer parked so no tooltip is in it.
+
+        The tests name their frames under /downloads, which exists on the box they were written on and
+        nowhere else: on the runner that path raised PermissionError inside a test that was otherwise
+        green, and every file that keeps a frame went red for it. GEXO_TEST_SHOTS moves the whole set,
+        and a directory that cannot be made falls back to a temp one so a missing folder can never be
+        the reason a measurement fails."""
         root = os.environ.get("GEXO_TEST_SHOTS") or os.path.dirname(path)
         try:
             os.makedirs(root, exist_ok=True)
         except OSError:
             root = tempfile.mkdtemp(prefix="gexo-shots-")
         out = os.path.join(root, os.path.basename(path))
+        self.park_pointer()
         self.page.screenshot(path=out)
         return out
 
