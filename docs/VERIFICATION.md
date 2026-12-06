@@ -545,7 +545,23 @@ Test: `test_a_transition_never_shows_two_scenes_of_text_at_once`, sampled at p =
 
 Suite: 155 tests across the rendering-facing files (pipeline, caption bounds, frame geometry, widths, ui) pass. The full unit suite did not finish inside the 115 s call limit this time - it reached 100% but the summary never arrived - so it is unverified as a whole for this chunk.
 
+## 2026-12-06 The test suite outgrew the call limit; it does not hang
+
+The full suite stopped returning its summary inside the 115 s call limit, which looks like a hang. Measured instead of assumed, by running it in three parts and timing each against the shell clock:
+
+- caption_bounds, cover, errors, frame_geometry, gemini, hook, host: 89 tests, 65 s (host 29 s, cover 14 s)
+- live_client, music, publish, rtl_mixed, scheduler, timing, ui, widths: 160 tests, 89 s (music 40 s, timing 15 s, live_client 20 s)
+- pipeline: 30 tests, 37 s
+
+279 tests, about 191 s. Each part's shell time was within a second of pytest's own time, so the process exits promptly after the last test: it is length, not a hang. The earlier "reached 100% with no summary" was a run killed mid-file with a few tests left, not a suite that never returns.
+
+The splits are now the documented way to run it, because a suite nobody can finish is a suite nobody runs. The three slowest single tests are `test_host_roundtrip` and `test_client` (14.6 s each, both render a video), the music-in-the-mp4 test (39.7 s: three renders, one per mood) and `test_parallel_render_matches_serial` (16.8 s).
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
-- Tests: `python -m pytest tests -q`
+- Tests, in three parts (about 65 s, 89 s and 37 s on one core; the whole suite takes about 191 s):
+  - `python -m pytest tests/test_caption_bounds.py tests/test_cover.py tests/test_errors.py tests/test_frame_geometry.py tests/test_gemini.py tests/test_hook.py tests/test_host.py -q`
+  - `python -m pytest tests/test_live_client.py tests/test_music.py tests/test_publish.py tests/test_rtl_mixed.py tests/test_scheduler.py tests/test_timing.py tests/test_ui.py tests/test_widths.py -q`
+  - `python -m pytest tests/test_pipeline.py -q`
+- Browser suite: `python -m pytest tests/browser -q` (about 115 s, split with `-k "not no_key_card and not no_label_overflows"` and `-k "no_key_card or no_label_overflows"`)
 - Web UI: `python -m gexocreator.ui --web`
