@@ -642,6 +642,31 @@ Frame: `docs/frames/qa_transition_composite.png`, seven frames of one fade at p 
 0.55, 0.75, 0.90. Inspected: one title on screen at every point, at full white, no ghost of the other, the
 background moving through the whole strip.
 
+## 2026-12-06 - pause state, and the 16:9 and 1:1 covers
+
+Pause state, a two-scene 9:16 Arabic project with a 1.5 s pause on scene 1, four frames pulled from
+`_frame_bytes` at the exact marks: 0.1 s before the pause, 0.2 s and 1.2 s inside it, and 0.1 s before the
+next scene. Title ink counted in the title band: 7419, 7420, 7416, 7415 - flat to within 5 pixels, so the
+title holds at full strength through the pause and does not fade or drift. The background keeps drifting
+through the pause (the circles move between the four frames) and the caption stays up. Silence during the
+pause is already covered by `test_the_pause_is_silent`.
+
+Covers at the two aspects that had never been checked, AR and EN, same project title, ink measured inside
+the frame and contrast measured in WCAG relative luminance against the background beside the title:
+
+    ar 16:9 1280x720  ink margins L 0.10 T 0.40 R 0.10 B 0.44  contrast 15.5:1
+    ar 1:1  1024x1024 ink margins L 0.15 T 0.31 R 0.15 B 0.35  contrast 15.7:1
+    en 16:9 1280x720  ink margins L 0.18 T 0.32 R 0.17 B 0.36  contrast 15.7:1
+    en 1:1  1024x1024 ink margins L 0.15 T 0.23 R 0.15 B 0.27  contrast 15.9:1
+
+No ink reaches the frame edge at either aspect, so nothing clips, and the lowest contrast is 15.5:1, above
+the 7:1 the cover test asks for. The Arabic 16:9 title fits on one line; 1:1 breaks it into two; the English
+title wraps to two lines at 16:9 and three at 1:1, all centred over the rule.
+
+Frames: `docs/frames/qa_pause_state.png` (four pause frames) and `docs/frames/qa_cover_16x9_1x1.png` (the
+four covers). Inspected: the title identical and full white in all four pause frames; in the covers, the
+title, the accent rule beneath it, and the wrap points, with no clipping and no line running past the rule.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests, in three parts (about 65 s, 89 s and 37 s on one core; the whole suite takes about 191 s):
