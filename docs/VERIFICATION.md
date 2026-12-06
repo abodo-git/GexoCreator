@@ -451,6 +451,16 @@ Not covered: brackets split by wrapping inside a nested pair; unbalanced nesting
 - Pause with music on: bed gain measured by projection of the mixed minus unmixed track onto the raw bed. Under narration about DUCK (0.5), in the pause above 0.85. Break: duck over the full scene -> fails, 0.50 in the pause.
 - Pause on last scene: video length = sum of scene_len (pause included) + 1.0 s closing hold, within 0.25 s, last scene still on screen in the pause. Break: last-scene pause dropped from durations -> fails, video 5.67 s against 7.70 s.
 
+## 2026-12-06 The live Gemini client, exercised over HTTP against a local stub
+
+`tests/test_live_client.py`, 9 tests. A stub HTTP server on 127.0.0.1 answers in the Gemini REST shape (script JSON, base64 PCM audio), and `GeminiBackend` reaches it through its real request path. No key is involved and nothing leaves the machine; what it cannot show is Gemini's own wording, voice or quota behaviour.
+
+Covered: the key travels in `x-goog-api-key` and the model in the path; a script is parsed into scenes; a greeting hook is rejected and retried with the reason in the retry prompt; two bad hooks fall back to the narration's opening line; TTS writes mono 16-bit 24 kHz and reports the trimmed duration; caption timing puts every word's start on a voiced frame of that audio; a 429 with `retryDelay: 7s` becomes `QuotaError.retry_after == 7.0` and the "7 second wait" sentence in both languages; a 401 is tried once and reads as a key problem; the whole pipeline (script, voice, video) against the stub produces a real mp4 tagged `gemini`, not `stand-in`.
+
+Breaks, each seen to fail: wav written at 16 kHz (format assertion); `trim_silence` not trimming (2.15 s reported against 1.21 s); HTTP 401 added to `RETRYABLE` (21 calls); caption timing ignoring the speech envelope (the first word starts in silence); the hook retry removed (1 script call, both hook tests fail). My first attempt at that last break left the retry in place and passed - the break was wrong, not the test.
+
+Not covered: a valid key whose account has no TTS model; long narration; Gemini returning audio in a format other than the 24 kHz mono PCM assumed here.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`

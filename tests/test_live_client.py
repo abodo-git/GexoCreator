@@ -1,0 +1,214 @@
+"""The real Gemini client, over HTTP, against a stub on 127.0.0.1 that answers in the same shape.
+
+Nothing leaves the machine: the stub stands in for generativelanguage.googleapis.com. This is the closest
+check to a live run that does not need the user's key - the same GeminiBackend code, the same request
+bodies, real base64 PCM decoded to a real wav file, real durations, real caption timing. What it cannot
+show is how Gemini's own voice sounds or how it words a script; it does show that everything on our side
+of the wire works, and that a failure reaches the user as the right sentence."""
+import base64
+import json
+import math
+import os
+import struct
+import subprocess
+import sys
+import threading
+import wave
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import numpy as np
+import pytest
+
+from gexocreator.core import gemini
+from gexocreator.core.errors import classify, friendly
+from gexocreator.core.gemini import GeminiBackend
+from gexocreator.core.pipeline import stage_script, stage_voice, stage_video
+from gexocreator.core.project import Project
+
+RATE = 24000
+BURST, GAP, PAD = 0.25, 0.15, 0.08      # three voiced bursts, two gaps, then trim_silence pads both ends
+
+
+def _pcm(bursts=3):
+    """Voice-shaped audio: three short two-tone bursts, silence between and around them."""
+    def tone(dur, f0):
+        n = int(dur * RATE)
+        t = np.arange(n) / RATE
+        env = np.minimum(1.0, np.minimum(t / 0.02, (dur - t) / 0.04))
+        return 0.5 * env * (np.sin(2 * math.pi * f0 * t) + 0.4 * np.sin(2 * math.pi * 2.3 * f0 * t))
+    parts = [np.zeros(int(0.5 * RATE))]                       # half a second of lead-in silence to trim
+    for i in range(bursts):
+        parts.append(tone(BURST, 175 + 40 * i))
+        if i < bursts - 1:
+            parts.append(np.zeros(int(GAP * RATE)))
+    parts.append(np.zeros(int(0.6 * RATE)))                   # trailing silence, also trimmed
+    return (np.concatenate(parts) * 32767).astype("<i2").tobytes()
+
+
+GOOD = {"title": "عنوان", "caption": "تعليق", "hashtags": ["#a"], "hook": "هل تعلم أن هذا أسرع؟",
+        "scenes": [{"title": "أسرع", "narration": "هل تعلم أن هذا أسرع؟ ثم يشرح المشهد الفكرة ببساطة.",
+                    "bullets": ["نقطة أولى", "نقطة ثانية"]},
+                   {"title": "أبسط", "narration": "المشهد الثاني يوضح الجزء التالي بسهولة.", "bullets": []}]}
+GREETING = {**GOOD, "hook": "في هذا الفيديو نتحدث عن السرعة",
+            "scenes": [{"title": "مقدمة", "narration": "في هذا الفيديو نتحدث عن السرعة. ثم يشرح المشهد الفكرة.",
+                        "bullets": []}, GOOD["scenes"][1]]}
+
+
+class Stub:
+    """What the stub server answers, and what it was asked."""
+
+    def __init__(self):
+        self.scripts = [GOOD]      # popped in order; a tuple (code, body) is returned as an HTTP error
+        self.calls = []
+
+
+def _make_server(stub):
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            n = int(self.headers.get("Content-Length", 0))
+            body = json.loads(self.rfile.read(n) or b"{}")
+            stub.calls.append({"path": self.path, "key": self.headers.get("x-goog-api-key"), "body": body})
+            gc = body.get("generationConfig") or {}
+            if gc.get("responseModalities"):
+                out = {"candidates": [{"content": {"parts": [{"inlineData": {"data": base64.b64encode(_pcm()).decode()}}]}}]}
+                return self._send(200, out)
+            nxt = stub.scripts.pop(0) if len(stub.scripts) > 1 else stub.scripts[0]
+            if isinstance(nxt, tuple):
+                return self._send(nxt[0], nxt[1])
+            out = {"candidates": [{"content": {"parts": [{"text": json.dumps(nxt)}]}}]}
+            self._send(200, out)
+
+        def _send(self, code, obj):
+            raw = json.dumps(obj).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+@pytest.fixture
+def stub(monkeypatch):
+    s = Stub()
+    srv = _make_server(s)
+    monkeypatch.setattr(gemini, "BASE", f"http://127.0.0.1:{srv.server_address[1]}/v1beta/models/")
+    gemini._COOL.clear()
+    yield s
+    srv.shutdown()
+    srv.server_close()
+
+
+def test_the_base_url_can_be_pointed_at_a_stub_from_the_environment():
+    """The hook this whole file rests on: GEXO_GEMINI_BASE really does replace the host."""
+    env = dict(os.environ, GEXO_GEMINI_BASE="http://127.0.0.1:9/v1beta/models/")
+    out = subprocess.run([sys.executable, "-c", "from gexocreator.core import gemini; print(gemini.BASE)"],
+                         capture_output=True, text=True, env=env, cwd=os.path.dirname(os.path.dirname(__file__)))
+    assert out.stdout.strip() == "http://127.0.0.1:9/v1beta/models/", out.stderr[-400:]
+
+
+def test_a_script_arrives_over_http_and_is_parsed_into_scenes(stub):
+    b = GeminiBackend("test-key")
+    d = b.script("فكرة", "ar", "informative", 2)
+    assert [s["title"] for s in d["scenes"]] == ["أسرع", "أبسط"]
+    call = stub.calls[0]
+    assert call["key"] == "test-key", "the key did not travel in the x-goog-api-key header"
+    assert ":generateContent" in call["path"] and call["path"].startswith("/v1beta/models/")
+    assert "فكرة" in call["body"]["contents"][0]["parts"][0]["text"], "the topic never reached the model"
+    assert call["body"]["generationConfig"]["responseMimeType"] == "application/json"
+
+
+def test_a_bad_hook_is_retried_once_and_the_retry_says_what_was_wrong(stub):
+    stub.scripts = [GREETING, GOOD]
+    p = Project(idea="السرعة", lang="ar")
+    p.hook_first = True
+    stage_script(p, GeminiBackend("k"), 2)
+    assert len(stub.calls) == 2, f"{len(stub.calls)} script calls; the bad hook should have been retried once"
+    note = stub.calls[1]["body"]["contents"][0]["parts"][0]["text"]
+    assert "rejected" in note and "greeting" in note, "the retry prompt does not say what was wrong"
+    assert p.hook == GOOD["hook"], f"kept hook {p.hook!r}"
+
+
+def test_two_bad_hooks_fall_back_to_the_opening_line_instead_of_failing(stub):
+    stub.scripts = [GREETING]
+    p = Project(idea="السرعة", lang="ar")
+    p.hook_first = True
+    stage_script(p, GeminiBackend("k"), 2)
+    assert len(stub.calls) == 2, "the retry did not happen"
+    assert p.hook and p.scenes[0].narration.startswith(p.hook), f"hook {p.hook!r} is not the narration's opening"
+
+
+def test_tts_writes_a_mono_24k_wav_and_reports_the_trimmed_duration(stub, tmp_path):
+    out = str(tmp_path / "s.wav")
+    dur = GeminiBackend("k").tts("كلمة أخرى هنا", "Kore", out)
+    with wave.open(out) as w:
+        assert (w.getnchannels(), w.getsampwidth(), w.getframerate()) == (1, 2, RATE)
+        assert abs(w.getnframes() / RATE - dur) < 1e-6, "the reported duration is not the file's"
+    voiced = 3 * BURST + 2 * GAP + 2 * PAD
+    assert abs(dur - voiced) < 0.05, f"duration {dur:.2f}s; the three bursts plus padding are {voiced:.2f}s"
+    body = stub.calls[0]["body"]
+    assert body["generationConfig"]["responseModalities"] == ["AUDIO"]
+    assert body["generationConfig"]["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"] == "Kore"
+
+
+def test_captions_land_on_the_voiced_bursts_of_that_audio(stub, tmp_path):
+    """The caption timing reads the wav the client just wrote: every word must sit over speech."""
+    from gexocreator.video.render import LEAD, read_wav, word_timing_audio
+    out = str(tmp_path / "s.wav")
+    GeminiBackend("k").tts("واحد اثنان ثلاثة", "Kore", out)
+    samples = read_wav(out)
+    timed = word_timing_audio("واحد اثنان ثلاثة", LEAD, samples)
+    assert len(timed) == 3
+    sr = 24000
+    for w, a, b in timed:
+        seg = samples[int((a - LEAD) * sr):int((b - LEAD) * sr)]
+        voiced = float((np.abs(seg) > 0.01).mean())
+        assert voiced > 0.4, f"word {w!r} at {a - LEAD:.2f}-{b - LEAD:.2f}s sits over {voiced:.0%} speech"
+    for w, a, b in timed:
+        head = samples[int((a - LEAD) * sr):int((a - LEAD) * sr) + int(0.06 * sr)]
+        assert (np.abs(head) > 0.01).any(), f"word {w!r} starts at {a - LEAD:.2f}s, which is silence"
+    assert [round(t[1], 2) for t in timed] == sorted(round(t[1], 2) for t in timed), "the highlight goes backwards"
+    last_burst = 3 * BURST + 2 * GAP + 2 * PAD - PAD - BURST
+    assert timed[-1][2] > last_burst, f"the last word ends at {timed[-1][2] - LEAD:.2f}s, before the last burst"
+
+
+def test_a_quota_error_carries_the_wait_the_api_asked_for(stub):
+    stub.scripts = [(429, {"error": {"code": 429, "details": [{"retryDelay": "7s"}]}})]
+    with pytest.raises(gemini.QuotaError) as e:
+        gemini._post("m", "k", {"contents": []})
+    assert e.value.retry_after == 7.0
+    assert classify(e.value) == "quota_wait"
+    msg = friendly(e.value, "en")
+    assert "7 second" in msg and "Retry" in msg, msg
+    assert "7" in friendly(e.value, "ar"), "the Arabic message dropped the wait"
+
+
+def test_a_rejected_key_is_retried_on_no_model_and_reads_as_a_key_problem(stub):
+    stub.scripts = [(401, {"error": {"code": 401, "message": "API key not valid"}})]
+    with pytest.raises(gemini.GeminiError) as e:
+        GeminiBackend("bad").script("x", "en", "informative", 2)
+    assert len(stub.calls) == 1, f"a 401 was retried {len(stub.calls)} times; a bad key cannot come good"
+    assert classify(e.value) == "key"
+    assert "Settings" in friendly(e.value, "en")
+
+
+def test_the_whole_pipeline_runs_on_the_live_client_and_marks_the_project_as_gemini(stub, tmp_path):
+    """script -> voice -> video through GeminiBackend against the stub. A real mp4, and the project is
+    tagged 'gemini', not 'stand-in', so it can never be mistaken for demo output."""
+    os.environ["GEXO_X264_PRESET"] = "ultrafast"
+    p = Project(idea="السرعة", lang="ar", aspect="9:16")
+    p.hook_first = False
+    b = GeminiBackend("k")
+    stage_script(p, b, 2)
+    stage_voice(p, b, str(tmp_path))
+    stage_video(p, str(tmp_path))
+    assert p.backend == "gemini", f"project tagged {p.backend!r}"
+    assert os.path.getsize(p.video_path) > 10000
+    assert all(abs(s.duration - (3 * BURST + 2 * GAP + 2 * PAD)) < 0.05 for s in p.scenes)
+    assert len(stub.calls) == 1 + 2, f"{len(stub.calls)} calls: expected one script and two voices"
