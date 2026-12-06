@@ -239,3 +239,25 @@ def test_a_first_run_still_says_there_are_no_projects(app_factory):
     a.page.wait_for_timeout(1200)
     texts = a.texts()
     assert "No projects yet" in texts, f"an empty install does not say there are no projects: {texts[:400]}"
+
+
+def test_the_arabic_publish_tab_asks_for_a_project_too(app_factory):
+    """The new line was only ever rendered in English; the Arabic half is a different string and a
+    different direction, and an Arabic line is exactly where a copy defect hides.
+
+    Same seed, same 360 phone, Arabic UI: the Publish tab must ask for a project in Arabic and must not
+    fall back to the empty-library line.
+    """
+    a = app_factory(seed=lambda home: seed_project(home, title=TITLE_WITH_TRAILING_COMMA, with_video=True),
+                    lang="ar", size={"width": 360, "height": 800})
+    a.page.wait_for_timeout(1200)
+    a.click_label("النشر")
+    a.page.wait_for_timeout(1200)
+    shot = a.shot("/downloads/publish_no_project_360_ar.png",
+                  proves="the Arabic Publish tab, projects on disk and none open, asks for one")
+    texts = a.texts()
+    assert "افتح مشروعا أولا" in texts, (
+        f"the Arabic Publish tab does not ask for a project: {texts[:400]}; frame {shot}")
+    assert "لا توجد مشاريع بعد" not in texts, (
+        f"the Arabic Publish tab says there are no projects while one is listed on المشاريع: "
+        f"{texts[:400]}; frame {shot}")

@@ -1494,3 +1494,12 @@ test_ui + test_publish + test_widths + test_errors 113 passed; browser publish s
 
 - Navigating to another tab and back resets the offset to 0. Expected for a tab change; a scroll offset that
   survived a tab round trip is a defensible expectation too, and it was considered and left alone.
+
+- The new line had only ever been rendered in English. The Arabic half is a different string in a different
+  direction, so it got its own test at 360: `test_the_arabic_publish_tab_asks_for_a_project_too` opens النشر
+  with a seed on disk and reads "افتح مشروعا أولا" right-aligned under the title, on one line, nav showing
+  النشر selected, and not the empty-library line (`/downloads/publish_no_project_360_ar.png`). Seen by eye in
+  that frame, not only asserted.
+- `tests/browser/test_screens.py` is 181 s as a whole file, longer than one 120 s command window. A
+  truncated run of it is a partial pass and is reported as one; a complete pass needs the file detached
+  (`setsid`) and polled, which is how the 11-test pass above was obtained (11 passed in 180.94 s).
