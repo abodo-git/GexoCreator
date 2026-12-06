@@ -373,7 +373,7 @@ def main(page: ft.Page):
                             value=st.get("host_idea", ""))
         lang = ft.Dropdown(label=L("language"), value="en" if st["lang"] == "en" else "ar", width=200,
                            options=[ft.DropdownOption("en", "English"), ft.DropdownOption("ar", "العربية")])
-        aspect = ft.Dropdown(label=L("aspect"), value="16:9", width=200, options=[ft.DropdownOption(a) for a in ("16:9", "9:16", "1:1", "4:5")])
+        aspect = ft.Dropdown(label=L("aspect"), value="16:9", width=200, options=[ft.DropdownOption(a) for a in ("16:9", "9:16", "1:1", "4:5", "2:3")])
         tone = ft.Dropdown(label=L("tone"), value="informative", width=200,
                            options=[ft.DropdownOption(k, L("tone_" + k)) for k in ("informative", "energetic", "friendly", "serious")])
         music = ft.Dropdown(label=L("music"), value="calm", width=200,

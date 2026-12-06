@@ -26,7 +26,7 @@ class Project:
     title: str = ""
     tone: str = "informative"
     voice: str = "Kore"
-    aspect: str = "16:9"           # 16:9 | 9:16 | 1:1 | 4:5
+    aspect: str = "16:9"           # 16:9 | 9:16 | 1:1 | 4:5 | 2:3
     scenes: List[Scene] = field(default_factory=list)
     video_path: str = ""
     variants: dict = field(default_factory=dict)   # aspect -> mp4 rendered at that aspect

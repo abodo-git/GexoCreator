@@ -776,10 +776,55 @@ Suite: 306 unit tests pass (55 + 135 + 57 + 40 + 19 across five runs, all of tes
 which was not run because this change touches the renderer and the aspect list, not the UI's behaviour
 beyond one dropdown option).
 
+## 2026-12-06 - 2:3, for the standard Pin
+
+2:3 is now an export aspect: `ASPECTS["2:3"] = (1000, 1500)`, in the aspect dropdown, in the publish
+ratio map, and in the aspect lists of Pinterest and X only. Pinterest's own product specs recommend a
+vertical 2:3 for Pins and give the standard Pin as 1000x1500; X's creative specs list 2:3 at 1080x1620.
+Instagram's documented range is 4:5 to 1.91:1, so 2:3 is outside it; Threads recommends 9:16 and does not
+name 2:3; Facebook and LinkedIn stay unsourced and unchanged.
+
+The cover tests that parametrise over `list(ASPECTS)` now cover five aspects, including the widow test
+(5 aspects x 3 titles x 2 languages = 30 cases) and the picture-backdrop contrast test.
+
+Measured at 2:3 (1000x1500), ink widths per line against the 0.84 x 840 px limit, margins as a fraction of
+the frame, and the title's contrast against the background beside its ink in WCAG relative luminance:
+
+    en "Fewer tools, ship early"   2 lines [815, 666]        margins L0.10 T0.38 R0.09 B0.41  contrast 15.8:1
+    en "How I stopped rewriting..." 4 lines [652, 615, 588, 710]  margins L0.15 T0.26 R0.14 B0.28  contrast 16.0:1
+    en "The quiet power of..."     4 lines [806, 520, 523, 587]                           contrast 15.9:1
+    ar "قلل الأدوات وانشر مبكرًا"  2 lines [709, 685]        margins L0.14 T0.37 R0.15 B0.40  contrast 15.8:1
+    ar long title                  3 lines [716, 346, 640]    margins L0.14 T0.31 R0.14 B0.34  contrast 15.9:1
+    ar "كيف توقفت عن..."           3 lines [727, 829, 752]    margins L0.09 T0.32 R0.09 B0.35  contrast 15.9:1
+
+No widow (every last line is at least half the widest), no ink closer than 9% to an edge, and contrast far
+above the 7:1 the cover test asks for.
+
+One thing seen by eye and then measured: the Arabic long title at 2:3 breaks 716 / 346 / 640, so the middle
+line is a short word with air on both sides of it. It is not a widow by the rule, and the balanced wrap is
+already choosing the narrowest widest line among every split that fits: the only better-looking break is two
+lines, `القوة الهادئة للنشر` over `يوم الجمعة`, and that needs 986 px at the current size against the 840 px
+limit. Measuring the font down to find where it would fit: two lines still do not fit at 0.84 of the base
+size and only fit at about 0.78, an 11% shrink for the whole cover. So the hole is the width limit and the
+word lengths, not a broken break, and I left the type size alone rather than trade it silently.
+
+Correction to my own reasoning, which the reviewer caught: I wrote that anything taller than 2:3 gets cut in
+feeds and then kept 4:5 for Pinterest. 4:5 is 0.8 and 2:3 is 0.667, so 4:5 is the wider and shorter of the
+two; 9:16 is what a 2:3 crop would cut. Keeping 4:5 was right, the sentence explaining it was wrong.
+
+Suite: 333 unit tests pass (121 + 128 + 54 + 30 across four runs, all of tests/ except tests/browser, which
+was not run because this change touches the renderer, the publish ratio map, the platform aspect lists and
+one dropdown option, not UI behaviour).
+
+Frames: `docs/frames/qa_cover_2x3.png` (English and Arabic short titles at 2:3) and
+`docs/frames/qa_cover_2x3_long.png` (the Arabic long title beside the English one). Inspected: both short
+covers set two lines with the rule under the wider line, the long covers set four and three lines with the
+rule centred on the block, the Arabic letters joined and shaped correctly, and no line touching an edge.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
-- Tests, in three parts (about 65 s, 89 s and 37 s on one core; the whole suite takes about 191 s):
-  - `python -m pytest tests/test_caption_bounds.py tests/test_cover.py tests/test_errors.py tests/test_frame_geometry.py tests/test_gemini.py tests/test_hook.py tests/test_host.py -q`
+- Tests, in three parts (about 100 s, 94 s and 52 s on one core; the whole suite takes about 250 s):
+  - `python -m pytest tests/test_caption_bounds.py tests/test_cover.py tests/test_errors.py tests/test_frame_geometry.py tests/test_gemini.py tests/test_hook.py tests/test_host.py tests/test_wrap.py -q`
   - `python -m pytest tests/test_live_client.py tests/test_music.py tests/test_publish.py tests/test_rtl_mixed.py tests/test_scheduler.py tests/test_timing.py tests/test_ui.py tests/test_widths.py -q`
   - `python -m pytest tests/test_pipeline.py -q`
 - Browser suite: `python -m pytest tests/browser -q` (about 115 s, split with `-k "not no_key_card and not no_label_overflows"` and `-k "no_key_card or no_label_overflows"`)
