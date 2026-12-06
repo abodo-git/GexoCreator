@@ -370,7 +370,10 @@ def main(page: ft.Page):
 
     def new_view():
         idea = ft.TextField(label=L("idea"), multiline=True, min_lines=3, max_lines=5,
-                            value=st.get("host_idea", ""))
+                            value=st.get("host_idea", ""), hint_text=L("idea_example"))
+        idea_hint = ft.Text(L("idea_hint"), size=12, color=ft.Colors.with_opacity(0.7, ft.Colors.ON_SURFACE))
+        # the one field the app cannot run without: say so, and say it on the button that needs it
+        idea_err = ft.Text(L("need_idea"), size=12, color=ft.Colors.RED_300, visible=False)
         lang = ft.Dropdown(label=L("language"), value="en" if st["lang"] == "en" else "ar", width=200,
                            options=[ft.DropdownOption("en", "English"), ft.DropdownOption("ar", "العربية")])
         aspect = ft.Dropdown(label=L("aspect"), value="16:9", width=200, options=[ft.DropdownOption(a) for a in ("16:9", "9:16", "1:1", "4:5", "2:3")])
@@ -393,8 +396,25 @@ def main(page: ft.Page):
         notice = ft.Column([], spacing=8, visible=False)
         btn = ft.FilledButton(L("generate"), icon=ft.Icons.AUTO_AWESOME)
 
+        def clear_idea_err(e=None):
+            if idea_err.visible:
+                idea_err.visible = False
+                try:
+                    idea_err.update()
+                except Exception:
+                    pass
+        idea.on_change = clear_idea_err
+
         def go(e):
-            if not idea.value.strip():
+            if not (idea.value or "").strip():
+                # a dead button is indistinguishable from a slow one: say what it waits for
+                idea_err.visible = True
+                try:
+                    idea_err.update()
+                    idea.focus()
+                except Exception:
+                    render()
+                snack(L("need_idea"))     # visible wherever the form was scrolled to
                 return
             if not demo.value and not config.get_secret("gemini_key"):
                 # never fall back to the stand-in backend: he would get a fake video and no warning
@@ -423,7 +443,7 @@ def main(page: ft.Page):
                              lambda prob: run_project(prob["project"], bar, status, int(nscenes.value))
                              if prob.get("project") is not None else go(None))]
             notice.visible = True
-        return ft.Column([idea, ft.Row([lang, aspect, voice], wrap=True), ft.Row([tone, nscenes], wrap=True),
+        return ft.Column([idea, idea_hint, idea_err, ft.Row([lang, aspect, voice], wrap=True), ft.Row([tone, nscenes], wrap=True),
                           ft.Row([music, music_vol], wrap=True), hook_sw, demo, btn,
                           bar, status, notice], spacing=16, scroll=ft.ScrollMode.AUTO, expand=True)
 

@@ -965,6 +965,32 @@ the rectangle back: the test fails with "the darkening has a slope jump: second 
 0.00733 down", and the test also asserts the old profile is at least 5x the new one, so it cannot pass by
 being blind.
 
+## 2026-12-06 - walking it as a first-time user: the button that did nothing
+
+Walked the app the way somebody who has never seen it would: an empty data folder, the real web
+build in Chrome, at 360x800 and at 1440x900, tapping only what the screen offers.
+
+The first place I had to guess was the form's own primary button. With the idea box empty, pressing
+Generate video did nothing at all: no message, no focus, no project on disk, the identical screen
+for the 84 seconds I waited. The handler began with a silent return when the idea was empty, and
+nothing on the form said the idea was required. A dead button and a slow button look the same to a
+person.
+
+Fixed: a hint line under the box ("One line is enough, for example: 3 tips for saving money..."),
+an inline warning plus focus on the field when Generate is pressed empty, and the same sentence as a
+snackbar lifted above the navigation bar, so it is readable at any scroll position. AR strings added.
+
+Measured: at 360 the warning is on screen after the press (inline at the top of the form, snackbar
+above the nav) and no project file is written; typing into the field clears it. At 1440 the same,
+with the button and the warning both visible without scrolling.
+
+Tests: tests/browser/test_first_run.py starts from an empty folder instead of a seeded project,
+presses the button, and fails with the screen's own text if it says nothing; a second test types an
+idea and requires the warning to go. Both fail on the old handler and pass on the new one.
+Suite after the change: 262 passed (test_ui 112, cover 59, music/rtl/scheduler/timing/widths/live 54,
+wrap/secrets 35, browser first-run 2). test_frame_geometry, test_pipeline and test_publish were not
+re-run in this pass; the diff touches no rendering code and they were green at b40bc14.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests, in three parts (about 100 s, 94 s and 52 s on one core; the whole suite takes about 250 s):
