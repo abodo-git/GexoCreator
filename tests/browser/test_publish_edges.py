@@ -1,10 +1,9 @@
 """Where the controls and the two field texts sit, measured from the rendered screen.
 
-Two of the three defects that came out of one reading of the publish screen are measured here. The third -
-the filled control on a platform row - is fixed in the app and shown in the frames, but its automated test
-could not be made to read a settled frame in this sandbox: it flips between passing and reporting no fill at
-all. It stays out of the suite until that is understood.
+Three defects came out of one reading of the publish screen:
 
+* The filled control on every platform row was "Export pack", the fallback, while "Link account" - the one
+  action that makes scheduling possible on that platform - was plain text beside it.
 * The caption field followed the caption's own script instead of the interface's, so in the Arabic screen a
   Latin caption hugged the far left of the box while its label sat at the right edge.
 * The "Publish at" field had its label at the right and its value at the left in Arabic: two edges in one
@@ -21,6 +20,63 @@ from PIL import Image
 
 from .harness import seed_project
 from .test_publish_fold import _lum, page_bg
+
+def _dominant(im, box):
+    """The colour a control's own box is mostly painted with: its fill, or the page behind a text button."""
+    x0, y0, x1, y1 = [int(v) for v in box]
+    px = im.load()
+    counts = {}
+    for x in range(max(x0, 0), min(x1, im.width)):
+        for y in range(max(y0, 0), min(y1, im.height)):
+            c = px[x, y][:3]
+            counts[c] = counts.get(c, 0) + 1
+    return max(counts, key=counts.get) if counts else None
+
+
+def _filled(im, n, pbg):
+    """(is it painted with a fill, the box's dominant colour, the pixel at its centre)."""
+    box = (n["x"] + 5, n["y"] + 5, n["x"] + n["w"] - 5, n["y"] + n["h"] - 5)
+    dom = _dominant(im, box)
+    if dom is None:
+        return None, None, None
+    cx, cy = n["x"] + n["w"] // 2, n["y"] + n["h"] // 2
+    centre = im.load()[cx, cy][:3] if 0 <= cx < im.width and 0 <= cy < im.height else None
+    return abs(_lum(dom) - _lum(pbg)) > 0.02, dom, centre
+
+
+def _content_band(a, height: int):
+    """The part of the window the scrolling content is actually painted in.
+
+    The header is fixed above it and the bottom nav is painted over it, so a row's semantics box can sit
+    inside the window while the pixels at those coordinates belong to the header or the nav.
+    """
+    rects = a.page.evaluate("""() => { const out = [];
+        document.querySelectorAll('flt-semantics').forEach(e => {
+            const s = getComputedStyle(e);
+            if (s.overflowY === 'scroll' || s.overflowY === 'auto') {
+                const r = e.getBoundingClientRect();
+                out.push({top: Math.round(r.top), bottom: Math.round(r.bottom), h: Math.round(r.height)}); } });
+        return out; }""")
+    tall = [r for r in rects if r["h"] > 100]
+    if not tall:
+        return (0, height)
+    best = max(tall, key=lambda r: r["h"])
+    return (max(best["top"], 0), min(best["bottom"], height))
+
+
+def _rows(buttons):
+    """Group a row's buttons: they share a band of the page. Rows are 70px apart at 1440 and about 135px at
+    360, and a phone row's optional line sits about 36px above its main line, so a 50px gap splits rows."""
+    rows, cur = [], []
+    for b in sorted(buttons, key=lambda n: (n["y"], n["x"])):
+        if cur and b["y"] - cur[-1]["y"] > 50:
+            rows.append(cur)
+            cur = []
+        cur.append(b)
+    if cur:
+        rows.append(cur)
+    return rows
+
 
 def _ink_span(im, box, bg):
     """First and last column holding ink inside a box, or None."""
@@ -50,6 +106,80 @@ def _settled_frame(a, tries: int = 8, gap: int = 400):
             return Image.open(io.BytesIO(cur)).convert("RGB")
         last = cur
     return Image.open(io.BytesIO(last)).convert("RGB")
+
+
+ROW_BUTTONS = ("Export pack", "Link account", "Schedule", "Direct publish")
+
+
+def _settled_frame_and_nodes(a, tries: int = 8, gap: int = 400):
+    """A frame the canvas has stopped changing, and the node tree that belongs to it.
+
+    Read the other way round - nodes first, then a frame - the two disagree by whatever the page was still
+    moving when the nodes were read, which is how a row at y=562 got measured against pixels that had already
+    slid to y=600. So: settle the frames, then read the nodes, then confirm the canvas has not moved since.
+    """
+    png = a.page.screenshot()
+    for _ in range(tries):
+        a.page.wait_for_timeout(gap)
+        nxt = a.page.screenshot()
+        if nxt == png:
+            break
+        png = nxt
+    nodes = a.nodes()
+    after = a.page.screenshot()
+    moved = after != png
+    return Image.open(io.BytesIO(after)).convert("RGB"), nodes, moved
+
+
+@pytest.mark.parametrize("w,h", [(1440, 900), (360, 800)])
+def test_the_filled_control_on_a_row_is_its_primary_path(app_factory, w, h):
+    """Which control on a row carries the fill, read from the frame and the node tree that belong together.
+
+    The first version read one frame per scroll position, nodes first, and flipped between passing and
+    reporting no fill at all on identical code. That was the node tree and the frame describing different
+    moments; it is reported here as `moved` rather than retried away.
+    """
+    a = app_factory(seed=lambda home: seed_project(home, title="Edges project", with_video=True),
+                    size={"width": w, "height": h})
+    a.click_label("Edges project")
+    a.page.wait_for_timeout(1500)
+
+    readings, moved, failures = 0, [], []
+    for f in (0.0, 0.3, 0.6, 0.9):
+        a.scroll_frac(f)
+        im, nodes, shifted = _settled_frame_and_nodes(a)
+        if shifted:
+            moved.append(f"scroll {f}")
+        pbg = page_bg(im)
+        band = _content_band(a, im.height)
+        buttons = [n for n in nodes if n["label"] in ROW_BUTTONS and n["w"] > 20 and n["h"] >= 10]
+        for row in _rows(buttons):
+            if not any(n["label"] == "Schedule" for n in row):
+                continue                        # the top or bottom of a row, cut by the viewport
+            if any(n["y"] < band[0] or n["y"] + n["h"] > band[1] or n["x"] + n["w"] > im.width
+                   for n in row):
+                # A row scrolled under the fixed header, or one the bottom nav is painted over: its box is
+                # not the pixels under it. Measured as if it were, the nav's own surface colour (32,32,32) and
+                # the page background under the header read as "no filled control" on rows that were never
+                # visible. That was the whole flake - not paint lag and not a dropped semantics node.
+                continue
+            labels = [n["label"] for n in row]
+            seen = [(n["label"],) + _filled(im, n, pbg) for n in row]
+            filled = [t[0] for t in seen if t[1]]
+            readings += 1
+            if len(filled) != 1:
+                failures.append(f"scroll {f}: a row has {len(filled)} filled controls {filled} among "
+                                f"{labels}; colours {seen}; boxes "
+                                f"{[(n['label'], n['x'], n['y'], n['w'], n['h']) for n in row]}")
+            elif "Link account" in labels and filled[0] != "Link account":
+                failures.append(f"scroll {f}: the row offers Link account but {filled[0]!r} is filled; "
+                                f"colours {seen}")
+            elif "Link account" not in labels and filled[0] != "Export pack":
+                failures.append(f"scroll {f}: a manual-only row fills {filled[0]!r}; colours {seen}")
+    print(f"{w}px: {readings} row readings; the canvas moved while the nodes were read at {moved or 'no scroll'}")
+    assert readings >= 3, f"{w}px: only {readings} whole rows were on screen to read"
+    assert not failures, ("the filled control is not the row's primary path, or the node tree and the frame "
+                          "disagree:\n" + "\n".join(failures))
 
 
 @pytest.mark.parametrize("lang,edge", [("en", "left"), ("ar", "right")])

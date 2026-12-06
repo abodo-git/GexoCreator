@@ -186,8 +186,9 @@ def test_the_publish_screen_speaks_the_ui_language(app_factory):
     a.click_label("مشروع عربي")
     a.page.wait_for_timeout(1500)
     texts = " ".join(n["label"] for n in a.nodes() if n["label"])
-    # Strings that are their own nodes. A TextField's floating label ("Post caption") is painted but not
-    # exposed as a node, which is why it is not in this list - it is visible in the frame instead.
-    for arabic in ("فتح المجلد", "تعديل المشاهد", "حزمة التصدير", "حدّد الوقت ثم اضغط جدولة بالأسفل."):
+    # Strings that are their own nodes, including the two field labels: each field is wrapped in a semantics
+    # node carrying its label, so the Arabic label is exposed to a screen reader and to this check.
+    for arabic in ("فتح المجلد", "تعديل المشاهد", "حزمة التصدير", "حدّد الوقت ثم اضغط جدولة بالأسفل.",
+                   "نص المنشور", "وقت النشر"):
         assert arabic in texts, f"{arabic!r} is not on the Arabic publish screen: {texts[:600]}"
     a.shot("/downloads/publish_ar_1440.png")
