@@ -1434,7 +1434,15 @@ test_ui + test_publish + test_widths + test_errors 113 passed; browser publish s
   screen as "the API does not work" rather than "the call never happened". And the clamp arrives as a
   `ScrollType.USER` notification, so a guard built on "the user moved it" has to distrust exactly the event
   the clamp sends; the restore therefore uses the list's own position and a quiet period rather than the
-  event type.
+  event type. Real wheel scrolling in this app reports `START`, `UPDATE` and `END` and never `USER`, so the
+  type was tried and cannot carry the guard - which is why the guard is not built on it.
+- The general form of the coroutine trap, because it will happen again in this stack: a call that raises
+  nothing and changes nothing on the screen is a missing `await` before it is anything else. `scroll_to`,
+  `page.run_task` and every other `async def` on a Flet control behave this way.
+- The confirmation is a dialog, and while it is up the page takes no wheel at all: four wheel events with the
+  pointer on the list leave the offset at 664. So the second restore cannot overwrite a scroll the user made
+  while the bar was up - the case does not arise - and the check that the list is still at its end before
+  restoring is there for the day the platform stops being modal, not because it was ever exercised.
 - The bar closing is a second flush, and it clamps again: restoring once when the message appears puts the
   list back at 664, and it is at 614 again once the bar has gone. `SnackBar.on_dismiss` is the hook for the
   second one. Measured with both: 664 before the bar, 664 while it is up, 664 after it has gone.
