@@ -458,3 +458,50 @@ def test_the_arabic_when_row_is_two_fields_and_each_holds_one_run(app_factory):
     said = a.shot("/downloads/schedule_words_ar_fields_said_360.png")
     print(f"\nArabic when row: {_box(left2)} | {_box(right2)}; ink {widths}; hints {hints}; "
           f"frames {empty_shot}, {shot} and {said}")
+
+
+def test_the_arabic_queue_row_at_1440_keeps_its_date_whole(app_factory):
+    """The wide Arabic row, which the phone tests never touch: one line, title and platform and date.
+
+    The identifier rule is the thing to hold here. The date is LTR content inside RTL flow, so it has to be
+    one isolated string whose first character is where the string starts, and it must not be split across a
+    line break. At 1440 the row is wide enough that a split would be a layout choice rather than a shortage
+    of room, which is exactly the case worth pinning.
+    """
+    a = app_factory(seed=lambda home: seed_project(home, title="Words project,", with_video=True),
+                    lang="ar", size={"width": 1440, "height": 900})
+    a.click_label("Words project")
+    a.page.wait_for_timeout(1500)
+    _, nodes, _ = _settled_frame_and_nodes(a)
+    _fill_arabic_when(a, nodes)
+    node = None
+    for f in (0.0, 0.15, 0.3, 0.45):
+        a.scroll_frac(f)
+        _, nodes, _ = _settled_frame_and_nodes(a)
+        node = next((n for n in nodes if n["label"] == AR["schedule"] and n["w"] > 20), None)
+        if node:
+            break
+    assert node, f"no {AR['schedule']!r} button; the screen says: {a.texts()[:500]}"
+    a.page.mouse.click(node["x"] + node["w"] // 2, node["y"] + node["h"] // 2)
+    a.page.wait_for_timeout(900)
+    assert a.wait_for_text(AR["said"], timeout=6), f"no Arabic snackbar; the screen says: {a.texts()[:600]}"
+
+    a.click_label(AR["projects"])
+    a.page.wait_for_timeout(1800)
+    a.scroll_frac(0.0)
+    im, nodes, moved = _settled_frame_and_nodes(a)
+    assert not moved, "the canvas was still moving when the wide Arabic row was read"
+    shot = a.shot("/downloads/schedule_words_ar_wide_1440.png")
+
+    tile = next((n for n in nodes if n["label"] and WHEN in n["label"]), None)
+    assert tile, (f"no queue row carrying the date; labels were "
+                  f"{[n['label'] for n in nodes if n['label']][:30]}")
+    assert (tile["x"], tile["w"]) == (340, 760), (
+        f"the wide Arabic row is at x={tile['x']} w={tile['w']}, not in the reading column 340/760")
+    label = tile["label"]
+    assert "\u2066" + WHEN + "\u2069" in label, (
+        f"the date is not one isolated left-to-right string: {label!r}")
+    lines = [x for x in label.split("\n") if x.strip()]
+    assert not any(x.strip() in ("2030-01-02", "09:30", "2030-01-02 09:30") and x != "\u2066" + WHEN + "\u2069"
+                   for x in lines), f"the date was split across lines: {lines}"
+    print(f"\n1440 Arabic row: {label!r} in {tile['x']}/{tile['w']}; frame {shot}")
