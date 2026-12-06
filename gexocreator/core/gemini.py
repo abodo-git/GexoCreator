@@ -22,11 +22,12 @@ class QuotaError(GeminiError):
     cap - the rate-limits page says to read your active limits in AI Studio - so the app learns the cap
     from the refusal instead of guessing at it or burning a day of quota to find it."""
 
-    def __init__(self, msg, retry_after=None, limit=None, model=""):
+    def __init__(self, msg, retry_after=None, limit=None, model="", per_day=False):
         super().__init__(msg)
         self.retry_after = retry_after
         self.limit = limit
         self.model = model
+        self.per_day = per_day      # a daily allowance that comes back at midnight Pacific, not a burst limit
 
 
 _DELAY = re.compile(r'"retryDelay"\s*:\s*"(?:(\d+)m)?(\d+(?:\.\d+)?)s"')
@@ -50,7 +51,8 @@ def _error(code, body):
         lim = _LIMIT.search(body)
         return QuotaError(f"HTTP 429: {body}", _wait(body),
                           limit=int(lim.group(1)) if lim else None,
-                          model=lim.group(2) if lim else "")
+                          model=lim.group(2) if lim else "",
+                          per_day="per day" in body.lower())
     return GeminiError(f"HTTP {code}: {body}")
 
 

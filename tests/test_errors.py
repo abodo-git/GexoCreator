@@ -37,3 +37,18 @@ def test_a_rate_limit_names_the_wait_and_an_exhausted_quota_does_not():
     assert "daily quota" in msg and "plan and billing" in msg, msg
     assert "minute" not in msg, "a minute is useless when the day is gone"
     assert "الحصة اليومية" in friendly(day, "ar")
+
+
+def test_a_quota_wait_says_when_it_comes_back_not_how_many_seconds():
+    """Requests per day reset at midnight Pacific, which is 10:00 in Cairo in December. Nobody converts
+    1550 seconds, so the message names the clock time instead."""
+    from gexocreator.core.errors import friendly, reset_local
+    from gexocreator.core.gemini import QuotaError
+
+    e = QuotaError("HTTP 429: limit: 10, model: gemini-3.8-flash-tts", 1550.0,
+                   limit=10, model="gemini-3.8-flash-tts", per_day=True)
+    assert reset_local("en"), "no reset time could be computed"
+    for lang in ("en", "ar"):
+        m = friendly(e, lang)
+        assert "1550" not in m and "{" not in m, m
+        assert ":" in m, m
