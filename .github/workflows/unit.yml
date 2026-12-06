@@ -173,7 +173,17 @@ jobs:
         # 86 passed" inside the pass while it is 87 green locally; running it alone on the same runner says
         # whether the difference is interaction between files or the environment, which are different
         # problems with different fixes. Evidence only: the per-file step owns the verdict.
+        #
+        # Non-blocking, but not silent: it used to end in `|| true`, so a red run here still showed a
+        # green tick in the job summary and nobody could tell it apart from a green one. The exit code is
+        # now printed and, when it is non-zero, annotated as a warning - visible, still not the verdict.
         if: always()
         run: |
           set -o pipefail
-          python -m pytest tests/test_ui.py -q -p no:randomly 2>&1 | tail -30 || true
+          rc=0
+          python -m pytest tests/test_ui.py -q -p no:randomly 2>&1 | tail -30 || rc=$?
+          echo "discriminator: tests/test_ui.py alone exited $rc"
+          if [ "$rc" -ne 0 ]; then
+            echo "::warning::tests/test_ui.py is red on its own (exit $rc): the cause is in that file or in the environment, not in the other files"
+          fi
+          exit 0

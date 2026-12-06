@@ -497,7 +497,15 @@ def main(page: ft.Page):
                         page.run_task(form.scroll_to, offset=0, duration=200)
                 except Exception:
                     pass
-                idea.focus()
+                try:
+                    if hasattr(page, "run_task"):
+                        # Control.focus is a coroutine in Flet 1.1.4. Calling it from this sync handler
+                        # built a coroutine and threw it away: the field never took focus and every
+                        # blank press logged "RuntimeWarning: coroutine 'FormFieldControl.focus' was
+                        # never awaited". A warning on the runner is the app saying it did nothing.
+                        page.run_task(idea.focus)
+                except Exception:
+                    pass
                 return
             if not demo.value and not config.get_secret("gemini_key"):
                 # never fall back to the stand-in backend: he would get a fake video and no warning

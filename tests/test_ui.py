@@ -34,6 +34,13 @@ class FakePage:
         self.theme = None
         self.theme_mode = None
         self.padding = 0
+        self.tasks = []          # what the app handed to the page's task runner, in order
+
+    def run_task(self, handler, *a, **k):
+        """Flet runs these on the event loop. A test cares that the app asked for a task and which one,
+        so record it and call nothing: calling a coroutine function here would build a coroutine nobody
+        awaits, which is exactly the bug one of these tests exists to catch."""
+        self.tasks.append((handler, a, k))
 
     def update(self):
         self.updates += 1
@@ -243,6 +250,36 @@ def test_blank_idea_does_not_start_a_job(page, monkeypatch):
     go(page, 1)
     click(page, button(page, "Generate video"))
     assert called == []
+
+
+def test_a_blank_press_hands_the_focus_to_the_page_instead_of_dropping_it(page, monkeypatch):
+    """The blank-idea path brings the field back into view and focuses it so he can type. In Flet 1.1.4
+    focus() is a coroutine, so calling it from a sync handler built one and threw it away: the field
+    never took focus, and every blank press logged "RuntimeWarning: coroutine 'FormFieldControl.focus'
+    was never awaited" on the runner. Two assertions, because there were two faults: the coroutine must
+    not be built when nothing will await it, and the focus must actually be asked for."""
+    import gc
+    import warnings
+
+    fake_pipeline(monkeypatch)
+    monkeypatch.setattr(app, "run_all", lambda *a, **k: None)
+    go(page, 1)
+    page.tasks.clear()
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        click(page, button(page, "Generate video"))
+        gc.collect()
+    dropped = [str(w.message) for w in caught if "never awaited" in str(w.message)]
+    assert not dropped, dropped
+    focusers = [(h, a, k) for h, a, k in page.tasks if getattr(h, "__name__", "") == "focus"]
+    assert focusers, f"the blank press never asked for focus; it asked for {[h for h, _, _ in page.tasks]}"
+    # By label, not by identity. Nothing in this harness is attached to a real page, so every control's
+    # update() raises and the blank path falls through to render(), which builds a fresh view: the control
+    # it focused belongs to the view that handled the click. An identity check against a freshly walked
+    # field would be asserting the harness's rebuild, not the fix.
+    target = focusers[0][0].__self__
+    assert isinstance(target, ft.TextField), target
+    assert target.label == "Your idea", f"focus was asked of {target.label!r}, not the idea field"
 
 
 def test_link_dialog_stores_credentials_and_flips_to_linked(page, monkeypatch):
