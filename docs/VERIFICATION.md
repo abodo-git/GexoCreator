@@ -1234,6 +1234,31 @@ test_ui + test_publish + test_widths + test_errors 113 passed; browser publish s
   `tests/test_naming.py`. The UI tests that cached a project's file stem now re-read the folder, because a
   title edit renames the file.
 
+## 2026-12-06 - the wait-or-switch card, read on pixels against a stub 429
+
+- Why it exists: the free tier allows ten requests a day on the newest voice. A twelve-line project that
+  hits the cap used to be told to wait, with no mention that the other model exists - and the switch it
+  would have taken silently produced two narrators in one video.
+- The card now says three things: which voice the switch would use, what it costs (one request per line,
+  so the number is every line re-recorded), and what that model's cap is. The cap is the number the model's
+  own 429 carried - `QuotaError.limit` / `.model`, remembered per model in settings - and when that model
+  has never refused the line says its cap is not published rather than guessing at one.
+- The wait is a clock time in the user's own zone, not a countdown: midnight Pacific converted to the
+  machine's timezone (`errors.reset_local`), with the day named when it is not today.
+- Checked on pixels at 360x800 and 1440x900 against a stub that answers every voice call with the 429 a real
+  key produced: `docs/frames/quota_switch_360.png`, `docs/frames/quota_switch_1440.png`. Both read the
+  quota sentence, the model name, "Switch: 12 requests, every line.", the cap line, and the Retry /
+  Switch voice model / Settings row.
+- Two label defects were caught by looking: "Switch to gemini-3.1-flash-tts-preview" wrapped at 360 and left
+  "preview" alone on its last line (now "Switch voice model", with the model named on its own line above,
+  and a test asserts the button is one line tall at 360), and the cost sentence wrapped so its last line was
+  the single word "wall." (now short lines that each fit one line).
+- Not covered by the line-break sweep: that sweep walks Projects, Publish, New project and Settings on a
+  seeded project; this card only appears after a quota failure, so its strings were checked by eye on the
+  two frames above, not by the pixel detector.
+- Proven offline against a stub, not against a live quota: the app has never hit a real 429 with this card
+  on screen.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests, in three parts (about 100 s, 94 s and 52 s on one core; the whole suite takes about 250 s):

@@ -8,7 +8,12 @@ ERR = {
     "en": {"nokey": "No Gemini API key yet. Add one in Settings, or turn on Demo mode to try the app without one.",
            "key": "The Gemini API key was rejected. Check it in Settings, then press Retry - the run carries on from the last finished scene.",
            "quota_wait": "Gemini is rate limiting this key. It asks for a {seconds} second wait, then press Retry - the scenes already voiced are kept.",
-           "quota_reset": "Gemini's daily limit is used up for this key. It comes back at {when} (your time), and the scenes already voiced are kept. The daily allowance is a morning thing, not a rolling one: what is left of it is gone at midnight Pacific and it all returns at {when}.",
+           "switch_cost": "Switch: {n} requests, every line.",
+           "switch_cap_known": "Its last refusal said a cap of {cap} a day.",
+           "switch_cap_unknown": "Its daily cap is not published.",
+           "switch_maybe_wall": "So it may hit the same wall.",
+           "switch_voice": "Switch voice model",
+           "quota_reset": "Gemini's daily limit for this key is used up. It comes back at {when} (your time), and the scenes already voiced are kept. The allowance is not rolling: what is left of it ends at midnight Pacific.",
            "quota": "Gemini's daily quota looks used up. Waiting will not clear it: check the plan and billing on this key, then press Retry once it resets.",
            "busy": "Gemini is overloaded right now. Press Retry in a moment - the scenes already voiced are kept.",
            "net": "Lost the connection to Gemini. Check the network, then press Retry - the scenes already voiced are kept.",
@@ -19,7 +24,14 @@ ERR = {
     "ar": {"nokey": "لا يوجد مفتاح Gemini بعد. أضفه في الإعدادات أو شغّل الوضع التجريبي لتجربة التطبيق بدونه.",
            "key": "تم رفض مفتاح Gemini. راجعه في الإعدادات ثم اضغط إعادة المحاولة، وتكمل من آخر مشهد جاهز.",
            "quota_wait": "Gemini يحدّ من سرعة الطلبات لهذا المفتاح. يطلب الانتظار {seconds} ثانية ثم اضغط إعادة المحاولة، والمشاهد التي سُجل صوتها محفوظة.",
-           "quota_reset": "الحصة اليومية لهذا المفتاح انتهت. تعود في {when} بتوقيتك، والمشاهد التي سُجل صوتها محفوظة. الحصة اليومية ليست متجددة باستمرار: ما يتبقى منها ينتهي عند منتصف الليل بتوقيت المحيط الهادئ، وتعود كاملة في {when}.",
+           "switch_known": "التحويل الكامل للمشروع إلى {model} يعيد تسجيل كل سطر: {n} طلبات. آخر مرة رفض فيها {model} قال إن حده {cap} في اليوم.",
+           "switch_unknown": "التحويل الكامل للمشروع إلى {model} يعيد تسجيل كل سطر: {n} طلبات. حده اليومي غير منشور، فقد يصطدم بنفس الحد.",
+           "switch_voice": "تحويل موديل الصوت",
+           "switch_cost": "التحويل: {n} طلبات لكل سطر.",
+           "switch_cap_known": "آخر رفض منه ذكر حدا {cap} في اليوم.",
+           "switch_cap_unknown": "حده اليومي غير منشور.",
+           "switch_maybe_wall": "فقد يصطدم بنفس الحد.",
+           "quota_reset": "الحصة اليومية لهذا المفتاح انتهت. تعود في {when} بتوقيتك، والمشاهد التي سُجل صوتها محفوظة. الحصة ليست متجددة: ما يتبقى منها ينتهي عند منتصف الليل بتوقيت المحيط الهادئ.",
            "quota": "يبدو أن الحصة اليومية لـ Gemini انتهت. الانتظار لن يحلها: راجع خطة المفتاح والفوترة، ثم اضغط إعادة المحاولة بعد تجددها.",
            "busy": "Gemini مشغول الآن. اضغط إعادة المحاولة بعد قليل، والمشاهد التي سُجل صوتها محفوظة.",
            "net": "انقطع الاتصال بـ Gemini. راجع الشبكة ثم اضغط إعادة المحاولة، والمشاهد التي سُجل صوتها محفوظة.",
@@ -90,3 +102,30 @@ def friendly(exc, lang="en") -> str:
             return ERR.get(lang, ERR["en"])["quota_reset"].format(when=when)
         msg = msg.format(seconds=int(round(exc.retry_after)))
     return msg if k != "other" else f"{msg}: {str(exc)[:160]}"
+
+
+def switch_offer(exc, scenes, pinned: str, caps=None, lang: str = "en") -> dict:
+    """What switching this project to another voice model would cost, in words, or {} when there is
+    nothing honest to offer.
+
+    Only a spent daily allowance on a pinned voice is a switch question: a per-minute burst limit is a
+    short wait, and a project with no pinned model has nothing to switch from. The request count is every
+    line, because a project-wide switch re-records all of them - that is the point of it, and it is the
+    number that decides whether the other model's cap can take it."""
+    if classify(exc) != "quota_wait" or not getattr(exc, "per_day", False) or not pinned:
+        return {}
+    from .gemini import other_tts_model
+    other = other_tts_model(pinned)
+    if not other:
+        return {}
+    n = len(scenes or [])
+    cap = (caps or {}).get(other)
+    words = ERR.get(lang, ERR["en"])
+    # Short lines, not one paragraph: at 360 a long sentence wraps and its last line can end on a single
+    # word, and the clock string inside it changes length every day. Each line here fits on one.
+    # The model name is its own line: it has no spaces, so it cannot wrap and cannot leave one word alone.
+    lines = [other, words["switch_cost"].format(n=n)]
+    lines += [words["switch_cap_known"].format(cap=cap)] if cap else [
+        words["switch_cap_unknown"], words["switch_maybe_wall"]]
+    return {"model": other, "requests": n, "cap": cap, "lines": lines, "text": " ".join(lines),
+            "button": words["switch_voice"]}

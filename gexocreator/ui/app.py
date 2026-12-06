@@ -4,7 +4,7 @@ import copy, glob, os, shutil, subprocess, sys, threading, uuid
 import flet as ft
 from ..core import config
 from ..core.i18n import t, is_rtl
-from ..core.errors import friendly
+from ..core.errors import friendly, switch_offer
 from ..core.project import Project, Scene
 from ..core.pipeline import run_all, render_variant, MissingKey
 from ..core.gemini import VOICES
@@ -386,18 +386,53 @@ def main(page: ft.Page):
             except RemoteInterrupted:
                 st["render_problem"] = {"kind": "interrupted", "text": L("interrupted"), "project": p}
             except Exception as ex:
-                st["render_problem"] = {"kind": "error", "text": friendly(ex, st["lang"]), "project": p}
+                # A spent daily allowance on a pinned voice is a choice, not just a wall: wait it out, or
+                # switch the whole project to the other model and re-record every line in one voice. The
+                # offer carries what the switch costs in requests, so it cannot be a second wall in
+                # disguise. Each model's cap is remembered from its own refusal - no published page has it.
+                caps = dict(config.load_settings().get("tts_caps") or {})
+                if getattr(ex, "limit", None) and getattr(ex, "model", ""):
+                    caps[ex.model] = ex.limit
+                    cfg = config.load_settings()
+                    cfg["tts_caps"] = caps
+                    config.save_settings(cfg)
+                st["render_problem"] = {"kind": "error", "text": friendly(ex, st["lang"]), "project": p,
+                                        "offer": switch_offer(ex, p.scenes, getattr(p, "voice_model", ""),
+                                                              caps, st["lang"])}
             render()
         threading.Thread(target=work, daemon=True).start()
 
-    def problem_card(problem, retry):
+    def switch_voice(problem, bar=None, status=None, n_scenes=None):
+        """A deliberate switch of the whole project to the other voice model, then a fresh run.
+
+        The project's pinned model changes, so the voice cache - keyed on the model that spoke - cannot
+        replay the old narrator, and every line is re-recorded in one voice."""
+        p = problem.get("project")
+        offer = problem.get("offer") or {}
+        if p is None or not offer.get("model"):
+            return
+        p.voice_model = offer["model"]
+        naming.save_project(p, OUT)
+        st["current"] = p
+        run_project(p, bar, status, n_scenes)
+
+    def problem_card(problem, retry, switch=None):
         """The failure in plain words, with a way out. Retry resumes that same project: the scenes
         it already voiced come back from the cache instead of being recorded again."""
         proj = problem.get("project")
         rows = [dir_text(problem.get("text", ""), is_rtl(st["lang"]), size=14)]
-        rows.append(ft.Row([ft.FilledButton(L("retry"), icon=ft.Icons.REFRESH, on_click=lambda e: retry(problem)),
-                            ft.TextButton(L("open_settings"), icon=ft.Icons.SETTINGS,
-                                          on_click=lambda e: (st.update(view=3), render()))], spacing=8, wrap=True))
+        offer = problem.get("offer") or {}
+        buttons = [ft.FilledButton(L("retry"), icon=ft.Icons.REFRESH, on_click=lambda e: retry(problem)),
+                   ft.TextButton(L("open_settings"), icon=ft.Icons.SETTINGS,
+                                 on_click=lambda e: (st.update(view=3), render()))]
+        if offer:
+            # the cost of the switch sits above its button, so the number is read before the tap. One short
+            # line each, because a long sentence wraps and can leave one word alone on its last line.
+            rows += [dir_text(line, is_rtl(st["lang"]), size=13) for line in offer.get("lines", [])]
+            if switch is not None:
+                buttons.insert(1, ft.OutlinedButton(offer["button"], icon=ft.Icons.SWAP_HORIZ,
+                                                    on_click=lambda e: switch(problem)))
+        rows.append(ft.Row(buttons, spacing=8, wrap=True))
         return ft.Container(content=ft.Column(rows, spacing=6), padding=12, border_radius=10,
                             bgcolor=ft.Colors.with_opacity(0.10, ft.Colors.AMBER))
 
@@ -489,7 +524,8 @@ def main(page: ft.Page):
             notice.controls = list(notice.controls) + [
                 problem_card(st["render_problem"],
                              lambda prob: run_project(prob["project"], bar, status, int(nscenes.value))
-                             if prob.get("project") is not None else go(None))]
+                             if prob.get("project") is not None else go(None),
+                             switch=lambda prob: switch_voice(prob, bar, status, int(nscenes.value)))]
             notice.visible = True
         form = ft.Column([idea, idea_note, ft.Row([lang, aspect], wrap=True), ft.Row([voice, nscenes], wrap=True),
                           tone, ft.Row([music, music_vol], wrap=True), hook_sw, demo, btn,
@@ -521,7 +557,8 @@ def main(page: ft.Page):
         if st.get("render_problem"):
             prob = st["render_problem"]
             top.append(problem_card(prob, lambda prob: run_project(prob["project"], pbar, pstatus)
-                                    if prob.get("project") is not None else None))
+                                    if prob.get("project") is not None else None,
+                                    switch=lambda prob: switch_voice(prob, pbar, pstatus)))
 
         cover = cover_src(p)
         # a poster frame is the play control everywhere else in the world: the picture plays the

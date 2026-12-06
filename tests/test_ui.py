@@ -10,6 +10,7 @@ import flet as ft
 import pytest
 
 from gexocreator.core import config
+from gexocreator.core import naming
 from gexocreator.core.project import Project, Scene
 from gexocreator.publish import manager, scheduler
 from gexocreator.publish.platforms import PLATFORMS
@@ -1289,3 +1290,42 @@ def test_editor_saves_a_scene_pause_and_old_values_snap_to_an_option(page, monke
     click(page, button(page, "Save"))
     saved = _only(tmp_path)
     assert (saved.scenes[0].pause, saved.scenes[1].pause) == (0.0, 2.0)
+
+
+def test_a_spent_daily_quota_offers_a_whole_project_switch_with_its_cost(page, monkeypatch, tmp_path):
+    """The free tier allows ten requests a day on the newest voice. A twelve-line project that hits it must
+    not be offered a switch that is a second wall: the card says how many requests the switch needs and
+    what the other model's own refusal said its cap is, and only then offers the button."""
+    from gexocreator.core import gemini
+    seen = []
+
+    def blocked(p, workdir, demo=False, progress=None, n_scenes=5):
+        seen.append(p.voice_model)
+        if len(seen) > 1:                       # the switched model answers
+            p.stage = "video"; p.video_path = os.path.join(workdir, "v.mp4")
+            open(p.video_path, "wb").write(b"x")
+            naming.save_project(p, workdir)
+            return p
+        p.voice_model = "gemini-3.8-flash-tts"
+        p.scenes = [Scene(narration=f"line {i}") for i in range(12)]
+        p.stage = "script"
+        naming.save_project(p, workdir)
+        raise gemini.QuotaError("HTTP 429: limit: 10, model: gemini-3.8-flash-tts", 1550.0,
+                                limit=10, model="gemini-3.8-flash-tts", per_day=True)
+
+    monkeypatch.setattr(app, "run_all", blocked)
+    go(page, 1)
+    field(page, "Your idea").value = "switch idea"
+    _switch(page).value = True
+    click(page, button(page, "Generate video"))
+
+    t = " ".join(texts(page))
+    assert "12 requests" in t, t                      # what the switch costs, in requests
+    assert "gemini-3.1-flash-tts-preview" in t, t     # which model it would move to
+    assert "10:00" in t, t                            # and when the daily allowance comes back
+    # 3.1 has never refused here, so its cap is unknown and the card says so instead of guessing
+    assert "not published" in t, t
+    click(page, button(page, "Switch voice model"))
+    assert len(seen) == 2, "the switch starts the run again instead of only changing a setting"
+    assert seen[1] == "gemini-3.1-flash-tts-preview", f"the re-run still used {seen[1]}"
+    assert _only(tmp_path).voice_model == "gemini-3.1-flash-tts-preview", "the switch is written to the project"

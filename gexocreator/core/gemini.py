@@ -176,6 +176,16 @@ TEXT_FALLBACKS = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash", "g
 TTS_FALLBACKS = ["gemini-3.8-flash-tts", "gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts"]
 
 
+def other_tts_model(pinned: str) -> str:
+    """The voice model a project could switch to, given the one it is pinned to.
+
+    Only a model we know how to call is offered, and never the one that just refused."""
+    for m in TTS_FALLBACKS:
+        if m != pinned:
+            return m
+    return ""
+
+
 def pick_available(names, candidates):
     """Which of the models we know how to use this key actually has, in the order we would try them."""
     have = set(names or [])
