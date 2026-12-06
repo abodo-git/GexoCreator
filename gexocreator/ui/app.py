@@ -659,7 +659,9 @@ def main(page: ft.Page):
                           ft.Row([voice_box, nscenes_box], wrap=True), tone_box,
                           ft.Row([music_box, music_vol_box], wrap=True), hook_sw, demo, btn,
                           bar, status, fb_line, notice], spacing=10, scroll=ft.ScrollMode.AUTO, expand=True)
-        return form
+        # the fourth view to agree on where the column is: the form keeps its own 410px measure inside the
+        # reading column, so its fields start on the same left edge as the caption box and the settings form
+        return reading_column(form)
 
     def publish_view():
         p = st["current"]

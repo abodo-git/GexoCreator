@@ -68,3 +68,30 @@ def test_a_project_row_sits_in_the_same_centred_column(app_factory):
     assert (row["x"], row["w"]) == (LEFT, COL), (
         f"the project row is at x={row['x']} w={row['w']}, not in the {COL}px column starting at {LEFT}")
     print(f"\n1440 projects: row x={row['x']} w={row['w']}; frame {shot}")
+
+
+def test_the_new_project_form_starts_on_the_same_left_edge(app_factory):
+    """The new-project form is the fourth view, and it has its own narrower measure.
+
+    Its fields are 410px wide inside the reading column, so the thing to hold is where they start: at the
+    column's left edge, not at the window's. At 1440 the form used to start at x=24 with the window's whole
+    width behind it.
+    """
+    a = app_factory(seed=lambda home: seed_project(home, title="Words project,", with_video=True),
+                    lang="en", size={"width": W, "height": H})
+    a.page.wait_for_timeout(2000)
+    a.click_label("New project")
+    a.page.wait_for_timeout(1500)
+    im, nodes, moved = _settled_frame_and_nodes(a)
+    assert not moved, "the canvas was still moving when the form was read"
+    shot = a.shot("/downloads/wide_new_project_1440.png")
+
+    lang = next((n for n in nodes if n["label"].startswith("Content language")), None)
+    assert lang, f"no content-language field; labels were {[n['label'] for n in nodes if n['label']][:20]}"
+    assert lang["x"] == LEFT, (
+        f"the form starts at x={lang['x']}, not on the column's left edge at {LEFT}")
+    idea = next((n for n in nodes if n["label"].startswith("One line is enough") and n["w"] < 400), None)
+    assert idea, "no idea field"
+    assert idea["x"] == LEFT, f"the idea box starts at x={idea['x']}, not {LEFT}"
+    print(f"\n1440 new project: language x={lang['x']} w={lang['w']}, idea x={idea['x']} w={idea['w']}; "
+          f"frame {shot}")
