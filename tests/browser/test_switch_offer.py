@@ -88,6 +88,7 @@ def test_the_quota_card_says_what_a_switch_costs(app_factory, stub, w, h):
     a.page.wait_for_timeout(1500)
     texts = " ".join(n["label"] for n in a.nodes() if n["label"])
     print("\nSCREEN:", texts[:1200])
+    assert "Would switch to" in texts, texts      # the id never appears bare
     assert "12 requests" in texts, texts
     assert "gemini-3.1-flash-tts-preview" in texts, texts
     assert "not published" in texts, texts          # 3.1 has never refused here, so its cap is unknown

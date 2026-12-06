@@ -8,6 +8,7 @@ ERR = {
     "en": {"nokey": "No Gemini API key yet. Add one in Settings, or turn on Demo mode to try the app without one.",
            "key": "The Gemini API key was rejected. Check it in Settings, then press Retry - the run carries on from the last finished scene.",
            "quota_wait": "Gemini is rate limiting this key. It asks for a {seconds} second wait, then press Retry - the scenes already voiced are kept.",
+           "switch_lead": "Would switch to",
            "switch_cost": "Switch: {n} requests, every line.",
            "switch_cap_known": "Its last refusal said a cap of {cap} a day.",
            "switch_cap_unknown": "Its daily cap is not published.",
@@ -27,6 +28,7 @@ ERR = {
            "switch_known": "التحويل الكامل للمشروع إلى {model} يعيد تسجيل كل سطر: {n} طلبات. آخر مرة رفض فيها {model} قال إن حده {cap} في اليوم.",
            "switch_unknown": "التحويل الكامل للمشروع إلى {model} يعيد تسجيل كل سطر: {n} طلبات. حده اليومي غير منشور، فقد يصطدم بنفس الحد.",
            "switch_voice": "تحويل موديل الصوت",
+           "switch_lead": "التحويل إلى",
            "switch_cost": "التحويل: {n} طلبات لكل سطر.",
            "switch_cap_known": "آخر رفض منه ذكر حدا {cap} في اليوم.",
            "switch_cap_unknown": "حده اليومي غير منشور.",
@@ -124,7 +126,9 @@ def switch_offer(exc, scenes, pinned: str, caps=None, lang: str = "en") -> dict:
     # Short lines, not one paragraph: at 360 a long sentence wraps and its last line can end on a single
     # word, and the clock string inside it changes length every day. Each line here fits on one.
     # The model name is its own line: it has no spaces, so it cannot wrap and cannot leave one word alone.
-    lines = [other, words["switch_cost"].format(n=n)]
+    # A bare id means nothing on its own, so it gets a lead-in. The lead and the id are separate lines
+    # because "Would switch to <id>" does not fit one line at 360 and the id would be left alone on the last.
+    lines = [words["switch_lead"], other, words["switch_cost"].format(n=n)]
     lines += [words["switch_cap_known"].format(cap=cap)] if cap else [
         words["switch_cap_unknown"], words["switch_maybe_wall"]]
     return {"model": other, "requests": n, "cap": cap, "lines": lines, "text": " ".join(lines),

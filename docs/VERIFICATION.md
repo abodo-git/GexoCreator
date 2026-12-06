@@ -1259,6 +1259,34 @@ test_ui + test_publish + test_widths + test_errors 113 passed; browser publish s
 - Proven offline against a stub, not against a live quota: the app has never hit a real 429 with this card
   on screen.
 
+## 2026-12-06 - the quota card's lead-in, the publish fold, and label contrast read off the pixels
+
+- **The model id gets a lead-in.** A bare `gemini-3.1-flash-tts-preview` only means something to someone who
+  already knows what it is. The card now reads "Would switch to" on its own line, then the id, then the cost.
+  Two lines rather than one because "Would switch to <id>" does not fit a 360px card and would leave the id
+  alone on the last line - the defect this project keeps finding. Frame: `docs/frames/quota_switch_lead_360.png`.
+- **The last platform row is not cut by the nav.** Measured at 1440x900 after scrolling to the end: the
+  Snapchat row ends at y786 and the fixed nav starts at y820, so it clears. The screen scrolls; the earlier
+  frame was the top of a long page. Pinned by `tests/browser/test_publish_fold.py::test_the_last_platform_row_clears_the_bottom_nav`.
+  Frame: `docs/frames/publish_bottom_clear_1440.png`.
+- **Label contrast, from the rendered pixels.** Every text node on the publish screen was sampled at five
+  scroll positions and two widths: the background is the most common colour in the node's own box and the ink
+  is the pixel furthest from it, with the page background excluded and a 4px inset so a filled button's rounded
+  corner is not read as ink. Lowest figures: "Manual only" 5.57, "Not linked" and "Set a time, then press
+  Schedule below." 5.64, "Export pack" 5.89, row actions 7.10-7.22, body text 15.15. **Nothing below 4.5:1**,
+  so the dim impression is not a contrast failure at either width.
+- Two labels could not be measured this way: "Post caption" and "Publish at" are TextField floating labels and
+  this build exposes no semantics node for them (the same limitation the first-run test records for the idea
+  box). They are visible in the frames; they are not in the numbers.
+- A row on a wide screen merges its status text into one container label ("Telegram channel / Not linked"), so
+  "Not linked" is measurable at 360 and not at 1440. The test prints that rather than failing on it.
+- **The publish screen is localised.** With `ui_lang: ar` the whole screen reads Arabic: محفوظ في هذا المشروع,
+  فتح المجلد, تشغيل, نص المنشور, حفظ, تعديل المشاهد, حدّد الوقت ثم اضغط جدولة بالأسفل., وقت النشر, ربط الحساب,
+  جدولة, حزمة التصدير, غير مربوط, and the nav. The English frame was an English UI language, not missing
+  strings. Platform names stay Latin because they are brand names. Frame: `docs/frames/publish_ar_1440.png`.
+- The content column is `fit(760)` and aligned to the reading edge, so at 1440 about half the window is empty in
+  both languages. Unchanged, and worth a decision rather than a silent fix.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests, in three parts (about 100 s, 94 s and 52 s on one core; the whole suite takes about 250 s):

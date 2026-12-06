@@ -142,6 +142,15 @@ class AppPage:
                 return
             last = cur
 
+    def scroll_frac(self, f: float) -> None:
+        """Put every scrolling region at a fraction of its height, so a long page can be measured in
+        steps: Flutter's semantics nodes outside the viewport are clipped and cannot be sampled."""
+        js = """(f) => { document.querySelectorAll('flt-semantics').forEach(e => {
+            const s = getComputedStyle(e);
+            if (s.overflowY === 'scroll' || s.overflowY === 'auto') e.scrollTop = f * e.scrollHeight; }); }"""
+        self.page.evaluate(js, f)
+        self.page.wait_for_timeout(700)
+
     def shot(self, path: str):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         self.page.screenshot(path=path)
