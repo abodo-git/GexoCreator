@@ -36,6 +36,14 @@ def ease(x):
     return 1 - (1 - x) ** 3
 
 
+def mix_ease(p):
+    """Smoothstep: the mix of two frames at p, symmetric about the midpoint. `ease` is a cubic ease-out,
+    which is right for something arriving (a title sliding in) and wrong for a dissolve: it is 87% done at
+    the midpoint and spends the second half travelling the last 13%, which reads as a cut and a settle."""
+    p = max(0.0, min(1.0, p))
+    return p * p * (3 - 2 * p)
+
+
 def _gradient(w, h, c1, c2):
     y = np.linspace(0, 1, h)[:, None, None]
     x = np.linspace(0, 1, w)[None, :, None]
@@ -273,22 +281,33 @@ class SceneRenderer:
         """Left edge of the bullet column: the same x for every bullet on the slide."""
         return (self.W + row_w) / 2 if self.rtl else (self.W - row_w) / 2
 
-    def frame(self, scene, t, dur, idx, accent_words=None, bars=None, progress=0.0, text_alpha=1.0):
+    def frame(self, scene, t, dur, idx, accent_words=None, bars=None, progress=0.0, text_alpha=1.0,
+              base=None, bg_only=False):
         """text_alpha scales every word on the frame (title, rule, bullets, captions) and nothing else, so a
-        transition can move the words on their own while the background crossfades."""
+        transition can move the words on their own while the background crossfades.
+
+        `base` draws this scene's overlays over an image the caller has already mixed and skips its own
+        background, and `bg_only` returns just the background and its motion - no words, bars, logo or
+        captions. Together they let a transition mix two backgrounds and then lay one scene's words on the
+        result at full strength, which no amount of text alpha can do."""
         W, H = self.W, self.H
         _, _, accent = PALETTES[scene.style % len(PALETTES)]
-        img = (scene.image_path and self._picture(scene.image_path, t, dur)) or self._bg(scene.style, t, dur)
-        lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        d = ImageDraw.Draw(lay)
-        # drifting translucent circles
-        for k in range(4):
-            r = int(min(W, H) * (0.12 + 0.05 * k))
-            cx = int(W * (0.15 + 0.22 * k) + math.sin(t * 0.7 + k * 1.7) * W * 0.04)
-            cy = int(H * (0.25 + 0.15 * ((k * 3) % 4)) + math.cos(t * 0.5 + k) * H * 0.03)
-            d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=accent + (22,))
-        self._motif(d, scene.style, t, accent)
-        img = Image.alpha_composite(img, lay)
+        if base is not None:
+            img = base.convert("RGBA")
+        else:
+            img = (scene.image_path and self._picture(scene.image_path, t, dur)) or self._bg(scene.style, t, dur)
+            lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+            d = ImageDraw.Draw(lay)
+            # drifting translucent circles
+            for k in range(4):
+                r = int(min(W, H) * (0.12 + 0.05 * k))
+                cx = int(W * (0.15 + 0.22 * k) + math.sin(t * 0.7 + k * 1.7) * W * 0.04)
+                cy = int(H * (0.25 + 0.15 * ((k * 3) % 4)) + math.cos(t * 0.5 + k) * H * 0.03)
+                d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=accent + (22,))
+            self._motif(d, scene.style, t, accent)
+            img = Image.alpha_composite(img, lay)
+        if bg_only:
+            return img.convert("RGB")
         lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         d = ImageDraw.Draw(lay)
         margin = int(W * 0.08)
@@ -518,7 +537,8 @@ def word_timing(text, start, end):
 
 
 def blend(a, b, p, kind):
-    p = ease(p)
+    """Mix two frames. `p` is the mix itself (0 = a, 1 = b); the caller eases it, because the curve that is
+    right for a background dissolve is not the curve that is right for a title arriving."""
     W, H = a.size
     if kind == "slide":
         out = Image.new("RGB", (W, H))
@@ -601,13 +621,14 @@ def _init_worker(project_dict, fps, total_s):
 
 
 def _handover(p, cut=0.5):
-    """1 before the handover, 0 after it: the words cut while the background is still crossfading.
+    """True until the handover, False at and after it: whose words are on screen.
 
-    Any fade applied to the words is multiplied by the blend's own dilution, so a "half opacity" word is
-    really at a quarter and sits there for several frames over a background that is still changing - which
-    reads as a rendering fault rather than a transition. A cut at the midpoint is invisible because the
-    background is moving at exactly that moment, and it leaves no frame with half-ghosted words."""
-    return 1.0 if p < cut else 0.0
+    Fading the words instead cannot work while the two scenes are blended as whole frames: a fade multiplies
+    the blend's own dilution, so a "half opacity" word is really at a quarter and sits there for several
+    frames over a background that is still changing, which reads as a rendering fault. The words are drawn
+    at full strength over the mixed backgrounds and cut at the midpoint, where the background is still
+    moving, so the cut is invisible."""
+    return p < cut
 
 
 def _frame_bytes(fi):
@@ -620,15 +641,25 @@ def _frame_bytes(fi):
     # the same place at half opacity for most of the transition, which reads as a glitch rather than an
     # edit. The outgoing words hold until the midpoint and are cut there, the incoming words appear at it.
     p = ts / TRANS if (i > 0 and ts < TRANS) else 1.0
-    # a slide never draws the outgoing frame, so its words cannot double: keep them at full strength and
-    # let them travel with the frame instead of popping in at the midpoint
-    incoming = 1.0 if (p >= 1.0 or sc.transition == "slide") else 1.0 - _handover(p)
-    img = r.frame(sc, min(ts, d), d, i, g["timings"][i], spectrum_bars(g["audio"][i], ts - LEAD), prog,
-                  text_alpha=incoming)
+    if i > 0 and ts < TRANS and sc.transition != "slide":
+        # the backgrounds crossfade on their own, then one scene's words are drawn on the result at full
+        # strength: the outgoing scene's until the midpoint, the incoming scene's after it
+        prev_sc = proj.scenes[i - 1]
+        bg = blend(r.frame(prev_sc, durs[i - 1], durs[i - 1], i - 1, None, None, prog, bg_only=True),
+                   r.frame(sc, min(ts, d), d, i, None, None, prog, bg_only=True),
+                   mix_ease(p), sc.transition)
+        if _handover(p):
+            img = r.frame(prev_sc, durs[i - 1], durs[i - 1], i - 1, None, None, prog, base=bg)
+        else:
+            img = r.frame(sc, min(ts, d), d, i, g["timings"][i], spectrum_bars(g["audio"][i], ts - LEAD),
+                          prog, base=bg)
+        return img.tobytes()
+    # a slide never draws the outgoing frame, so its words cannot double: both stay at full strength and
+    # travel with their frame
+    img = r.frame(sc, min(ts, d), d, i, g["timings"][i], spectrum_bars(g["audio"][i], ts - LEAD), prog)
     if i > 0 and ts < TRANS:
-        prev = r.frame(proj.scenes[i - 1], durs[i - 1], durs[i - 1], i - 1, None, None, prog,
-                       text_alpha=_handover(p))
-        img = blend(prev, img, p, sc.transition)
+        prev = r.frame(proj.scenes[i - 1], durs[i - 1], durs[i - 1], i - 1, None, None, prog)
+        img = blend(prev, img, mix_ease(p), sc.transition)
     return img.tobytes()
 
 

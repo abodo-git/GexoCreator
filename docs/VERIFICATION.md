@@ -587,6 +587,61 @@ and the outgoing words absent after it. An even-fade break was applied to `_hand
 so the net catches the defect it was written for. The first version of this test passed that break (an
 absolute pixel threshold sat above the diluted levels) - it was too loose and was replaced.
 
+## 2026-12-06 - the words are composited over the blended backgrounds, and the dissolve has its own curve
+
+The crossfade no longer blends two finished frames. `SceneRenderer.frame()` gained `base=` (draw this
+scene's overlays on an image the caller already mixed, skipping its own background) and `bg_only=` (return
+just the background and its motion, no words, bars, logo or captions). `_frame_bytes` now renders both
+backgrounds, mixes them, and then draws one scene's words on the result at full strength: the outgoing
+scene's until the midpoint, the incoming scene's after it. `blend()` no longer eases its own mix; the caller
+passes the curve.
+
+Why alpha could not do it: the mix curve was `render.ease`, a cubic ease-out, so the background was 87% of
+the way across by the midpoint. The outgoing scene therefore owned only a third of the frame at p=0.2 and
+its white words came out at a third strength, whatever their own alpha said. Measured on a two-scene 9:16
+Arabic project, opacity of each scene's title read against its own base, per frame at 30 fps:
+
+    before (words faded, background on ease):  out 1.00 0.91 0.76 0.63 0.52 0.42 0.34 0.27 0.21 0.16 0.11
+    after  (words composited, background on mix_ease):
+        p   0.00 0.06 0.11 0.17 0.22 0.28 0.33 0.39 0.44 0.50 | 0.56 0.61 0.67 0.72 0.78 0.83 0.89 1.00
+        out 0.98 0.98 0.98 0.97 0.97 0.98 0.98 0.99 1.00 1.00 | 0.09 0.06 0.04 0.02 0.02 0.00 0.00 0.00
+        in  0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 | 0.61 0.70 0.79 0.89 0.91 0.97 0.98 0.98
+
+Frames below half opacity: none on either side, against eight on the outgoing side before. The incoming
+words arrive at 0.61 and reach 0.98 by p=0.83 because the scene's own title entrance (slide up + fade in
+over 0.6 s) is still running at the cut; that is by design, not blend dilution.
+
+The cut lands on a moving background: the title-band background mean runs 31 -> 25 at the midpoint -> 15 at
+the end, still changing for several frames after the words change over. That is the case where a hard
+change of words is invisible, and it is now true of both sides of the handover.
+
+`render.mix_ease` (smoothstep) is new and is the curve the dissolve uses. `render.ease` stays as it was for
+the things it was written for: the title's entrance and the staggered bullet entrance. Measured mix off a
+background patch at five points of the transition: 0.08 0.32 0.53 0.73 0.94 against mix_ease 0.07 0.26 0.50
+0.74 0.93, and 0.47 at the midpoint, so the dissolve is symmetric instead of front-loaded. `ease` at the
+midpoint is 0.875, which is where the old curve's problem came from.
+
+Tests. `tests/test_timing.py`, 9 tests:
+- `test_a_transition_never_shows_two_scenes_of_text_at_once` now asserts the outgoing words hold above 0.9
+  of full for the whole first half and are absent after the cut, and the incoming words absent before it
+  and rising after. Breaking the code back to whole-frame blending fails the first assertion on its own
+  ("at p=0.25 the outgoing words are at 0.82 of full"), so the structural check discriminates.
+- `test_a_slide_keeps_both_scenes_words_at_full_strength` is the regression guard for the path the
+  crossfade rebuild could have broken: at the midpoint of a slide each visible half of the frame is
+  compared to the plain frame it was pasted from, measured on the titles' own ink. Breaking it by fading
+  the incoming words fails with an ink difference of 95.6. An earlier version of this test compared
+  region-wide means, which diluted a 46%-opacity title into 0.7 and passed - a mean over a whole frame is
+  not a measurement of text.
+- `test_the_crossfade_follows_the_mix_curve_between_the_two_scenes` asserts the mix against `mix_ease` and
+  that it is near half at the midpoint; it was asserting `ease` before, which locked in the wrong curve.
+
+Suite: 89 + 161 + 30 = 280 unit tests pass, in the three parts below. The browser suite was not run: this
+change touches the video renderer only, no app or UI code.
+
+Frame: `docs/frames/qa_transition_composite.png`, seven frames of one fade at p = 0.10, 0.25, 0.45, 0.50,
+0.55, 0.75, 0.90. Inspected: one title on screen at every point, at full white, no ghost of the other, the
+background moving through the whole strip.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests, in three parts (about 65 s, 89 s and 37 s on one core; the whole suite takes about 191 s):

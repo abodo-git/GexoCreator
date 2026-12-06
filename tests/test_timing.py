@@ -95,9 +95,11 @@ def test_scene_len_clamps_and_old_projects_default_to_no_pause():
     assert Scene(**{"title": "x"}).pause == 0.0
 
 
-def test_the_crossfade_follows_the_easing_curve_between_the_two_scenes(videos):
+def test_the_crossfade_follows_the_mix_curve_between_the_two_scenes(videos):
     """Alpha of the mix, read off a background patch of decoded frames: 0 at the start of the transition,
-    1 at its end, in between on render.ease (smooth), not a jump and not a straight line."""
+    1 at its end, in between on render.mix_ease (smoothstep, symmetric), not a jump and not a straight line.
+    `render.ease` is a cubic ease-out and is deliberately not the curve used here: it is 87% done at the
+    midpoint, so the second half of the transition only travels the last 13%."""
     p, path = videos["plain"]
     cut = scene_len(p.scenes[0])
     A = _patch(_frame_at(path, cut - 0.15))
@@ -109,10 +111,12 @@ def test_the_crossfade_follows_the_easing_curve_between_the_two_scenes(videos):
         x = k / 6
         f = _patch(_frame_at(path, cut + x * TRANS))
         got.append(float(np.dot(f - A, d) / np.dot(d, d)))
-        want.append(render.ease(x))
+        want.append(render.mix_ease(x))
     assert all(b >= a - 0.05 for a, b in zip(got, got[1:])), f"the mix goes backwards: {np.round(got, 2)}"
     assert max(abs(g - w) for g, w in zip(got, want)) < 0.2, f"mix {np.round(got, 2)} against the ease curve {np.round(want, 2)}"
-    assert 0.3 < got[0] < 0.6 and got[-1] > 0.85, f"mix {np.round(got, 2)}: the fade does not run from scene 0 to scene 1"
+    assert 0.02 < got[0] < 0.25 and got[-1] > 0.85, f"mix {np.round(got, 2)}: the fade does not run from scene 0 to scene 1"
+    mid = float(np.dot(_patch(_frame_at(path, cut + 0.5 * TRANS)) - A, d) / np.dot(d, d))
+    assert 0.4 < mid < 0.6, f"the mix is at {mid:.2f} halfway through the transition; a dissolve should be near half"
 
 
 def _patch(frame):
@@ -196,19 +200,67 @@ def test_a_transition_never_shows_two_scenes_of_text_at_once():
     # for a region is that region measured on the settled frame of the scene that does not own it
     floor_p = (bn0[only_p].mean() - bn0[bgm].mean()) / base_p
     floor_n = (bp0[only_n].mean() - bp0[bgm].mean()) / base_n
+    # the words are drawn over the mixed backgrounds at full strength, so their measured level is the base
+    # level: anything below it means they are being blended, which is the defect this test exists for
+    for p in (0.1, 0.25, 0.35, 0.45):
+        b = band(frame_at(1, p * render.TRANS)); bg = b[bgm].mean()
+        out = (b[only_p].mean() - bg) / base_p - floor_p
+        inn = (b[only_n].mean() - bg) / base_n - floor_n
+        assert out > 0.9, f"at p={p:.2f} the outgoing words are at {out:.2f} of full: they must hold until the cut"
+        assert inn < 0.05, f"at p={p:.2f} the incoming words are already drawn at {inn:.2f}"
     for p in (0.2, 0.35, 0.5, 0.65, 0.8):
         b = band(frame_at(1, p * render.TRANS))
         bg = b[bgm].mean()
         out = (b[only_p].mean() - bg) / base_p - floor_p
         inn = (b[only_n].mean() - bg) / base_n - floor_n
         assert min(out, inn) < 0.15, f"at p={p:.2f} both scenes' words are on screen (prev {out:.2f}, next {inn:.2f})"
-    for p in (0.25, 0.35):
-        b = band(frame_at(1, p * render.TRANS)); bg = b[bgm].mean()
-        inn = (b[only_n].mean() - bg) / base_n - floor_n
-        assert inn < 0.15, f"at p={p:.2f} the incoming words are already drawn at {inn:.2f}: the cut is not at the midpoint"
-    for p in (0.65, 0.7, 0.85):
+    # after the cut the incoming words are at full strength too, less whatever the scene's own title
+    # entrance (slide up + fade in over 0.6 s) has still to run - that is by design, not blend dilution
+    for p, floor in ((0.6, 0.55), (0.75, 0.85), (0.9, 0.95)):
         b = band(frame_at(1, p * render.TRANS)); bg = b[bgm].mean()
         out = (b[only_p].mean() - bg) / base_p - floor_p
-        assert out < 0.15, f"at p={p:.2f} the outgoing words are still drawn at {out:.2f}: the cut is not at the midpoint"
-    b = band(frame_at(1, 0.55 * render.TRANS)); bg = b[bgm].mean()
-    assert (b[only_n].mean() - bg) / base_n - floor_n > 0.3, "the incoming words are not on screen after the cut"
+        inn = (b[only_n].mean() - bg) / base_n - floor_n
+        assert inn > floor, f"at p={p:.2f} the incoming words are at {inn:.2f} of full, expected over {floor}"
+        assert out < 0.1, f"at p={p:.2f} the outgoing words are still drawn at {out:.2f}"
+
+
+def test_a_slide_keeps_both_scenes_words_at_full_strength():
+    """A slide pastes the outgoing frame travelling out and the incoming frame travelling in, so its words
+    cannot double and neither is faded. Asserted as an exact match: at the midpoint each half of the slide
+    frame equals the half of the plain frame it came from, so any alpha applied to either scene's words
+    shows up as a difference. This is the path the crossfade rebuild must not regress."""
+    from dataclasses import asdict
+    from gexocreator.core.project import Project, Scene
+    from gexocreator.video import render
+    from PIL import Image
+    proj = Project(lang="ar", aspect="9:16", scenes=[Scene(title="\u0642\u0644\u0644 \u0627\u0644\u0623\u062f\u0648\u0627\u062a", narration="\u0646\u0635 \u0623\u0648\u0644", style=0, transition="slide"),
+                                                     Scene(title="\u0627\u0646\u0634\u0631 \u0645\u0628\u0643\u0631\u064b\u0627", narration="\u0646\u0635 \u062b\u0627\u0646", style=1, transition="slide")])
+    render._init_worker(asdict(proj), 30, 20.0)
+    g = render._G; r = g["r"]; H, W = r.H, r.W
+    fi = int((g["starts"][1] + 0.5 * render.TRANS) * g["fps"])
+    ts = fi / g["fps"] - g["starts"][1]          # the frame's own scene time, not the nominal one
+    prog = (fi / g["fps"]) / g["total_s"]
+
+    def arr(im):
+        return np.asarray(im).astype(float)
+
+    def plain(i, t):
+        return arr(r.frame(proj.scenes[i], t, g["durs"][i], i, g["timings"][i] if i else None,
+                           render.spectrum_bars(g["audio"][i], t - render.LEAD) if i else None, prog))
+
+    mid = arr(Image.frombytes("RGB", (W, H), render._frame_bytes(fi)))
+    prev_plain, next_plain = plain(0, g["durs"][0]), plain(1, ts)
+    off = int(W * render.mix_ease(ts / render.TRANS))
+    assert off > W * 0.3, f"the slide only travelled {off} of {W} px at the midpoint"
+    # measured on the titles' own ink: a mean over the whole region dilutes a faded title into noise, which
+    # is how an earlier version of this test passed while the incoming words were drawn at 46% of full
+    def ink_diff(a, b):
+        m = (b.min(axis=2) > 190) | (a.min(axis=2) > 190)
+        assert m.sum() > 300, f"too little ink to compare ({m.sum()} px)"
+        return float(np.abs(a - b)[m].mean())
+
+    # the incoming frame is pasted at W-off, so its own left `off` columns are the ones that land on screen
+    d_prev = ink_diff(mid[:, :W - off], prev_plain[:, off:])
+    d_next = ink_diff(mid[:, W - off:], next_plain[:, :off])
+    assert d_prev < 5, f"the outgoing frame is not drawn as itself in a slide (ink difference {d_prev:.1f})"
+    assert d_next < 5, f"the incoming frame is not drawn as itself in a slide (ink difference {d_next:.1f})"
