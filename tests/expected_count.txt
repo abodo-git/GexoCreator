@@ -1,3 +1,4 @@
-# tests collected by the unit job (398 on 4a845ef + tests/test_ci_counts.py's 9).
+# tests collected by the unit job. 389 on 4a845ef, + tests/test_ci_counts.py's 9 = 398,
+# + test_the_reset_clock_follows_the_machines_zone_and_both_dst_seasons = 399.
 # Only moves up, or down in the same commit that removes the tests.
-398
+399

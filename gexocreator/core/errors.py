@@ -68,19 +68,30 @@ def classify(exc) -> str:
     return "other"
 
 
-def reset_local(lang="en") -> str:
+def reset_local(lang="en", now=None, tz=None) -> str:
     """When the daily allowance comes back, in this machine's own timezone.
 
     Requests per day reset at midnight Pacific, and the app runs on the user's machine, so his local
     clock is the one that matters: the refusal at 09:34 Cairo asked for 25m50s, which is exactly 10:00
-    Cairo. "Wait 1550 seconds" is a number nobody converts; "back at 10:00 tomorrow" is a fact."""
+    Cairo. "Wait 1550 seconds" is a number nobody converts; "back at 10:00 tomorrow" is a fact.
+
+    `now` and `tz` are for testing only: they pin the instant and the zone. Without them the answer
+    depends on the clock and the timezone of the machine that runs it, which is right for the app and
+    useless as an assertion. A UI test read `assert "10:00" in text`, which is Cairo in December, and
+    went red on the CI runner, which is UTC and therefore says 08:00. Neither the app nor the runner
+    was wrong; the test had baked one machine's clock into it."""
     try:
         import datetime as dt
         from zoneinfo import ZoneInfo
-        pac = dt.datetime.now(ZoneInfo("America/Los_Angeles"))
+        now = now or dt.datetime.now(dt.timezone.utc)
+        if now.tzinfo is None:
+            now = now.replace(tzinfo=dt.timezone.utc)
+        if isinstance(tz, str):
+            tz = ZoneInfo(tz)
+        pac = now.astimezone(ZoneInfo("America/Los_Angeles"))
         reset = (pac + dt.timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
-        local = reset.astimezone()
-        days = (local.date() - dt.datetime.now().astimezone().date()).days
+        local = reset.astimezone(tz)
+        days = (local.date() - now.astimezone(tz).date()).days
         when = local.strftime("%H:%M")
         if days <= 0:
             day = "today" if lang == "en" else "اليوم"

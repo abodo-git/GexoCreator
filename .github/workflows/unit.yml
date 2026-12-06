@@ -148,6 +148,26 @@ jobs:
           fi
           echo "all files green"
 
+      - name: "timezone: the fast half of the suite in a zone that is not UTC"
+        # kind: asserting
+        # On 6 Dec tests/test_ui.py asserted that the quota card said "10:00" - midnight Pacific on a
+        # Cairo clock - and went red on this runner, which is UTC and says 08:00. The app was right in
+        # both places; the test had one machine's clock baked into it, and the same assertion would also
+        # have gone red on the user's own laptop in the three weeks a year Cairo and California disagree
+        # about daylight saving. The reset time is now pinned in tests/test_errors.py against fixed
+        # instants and zones; this step is the guard against the next test that reads the machine clock.
+        # The slow ffmpeg and network files stay in the pass above: they cost four minutes and none of
+        # them renders a clock.
+        if: always()
+        run: |
+          set -o pipefail
+          TZ=Africa/Cairo python -m pytest -q -p no:randomly \
+            tests/test_caption_bounds.py tests/test_ci_counts.py tests/test_errors.py \
+            tests/test_frame_geometry.py tests/test_gemini.py tests/test_hook.py \
+            tests/test_naming.py tests/test_publish.py tests/test_rtl_mixed.py \
+            tests/test_scheduler.py tests/test_secrets.py tests/test_ui.py \
+            tests/test_widths.py tests/test_wrap.py
+
       - name: "discriminator: tests/test_ui.py on its own"
         # The full pass is not the same experiment as one file. On run 47640328824 test_ui read "1 failed,
         # 86 passed" inside the pass while it is 87 green locally; running it alone on the same runner says

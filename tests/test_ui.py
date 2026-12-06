@@ -1330,6 +1330,14 @@ def test_a_spent_daily_quota_offers_a_whole_project_switch_with_its_cost(page, m
         raise gemini.QuotaError("HTTP 429: limit: 10, model: gemini-3.8-flash-tts", 1550.0,
                                 limit=10, model="gemini-3.8-flash-tts", per_day=True)
 
+    # The reset time is rendered on the machine's own clock, so this test must not carry one machine's
+    # zone inside it. It used to read `assert "10:00" in t`, which is Cairo in December, and it went
+    # red on the CI runner, which is UTC and therefore says 08:00 - the app was right in both places and
+    # the test was measuring the runner. The conversion is pinned in tests/test_errors.py against fixed
+    # instants and zones; the question here is whether the card carries that sentence at all.
+    from gexocreator.core import errors as _errors
+    monkeypatch.setattr(_errors, "reset_local", lambda lang="en": "10:00 tomorrow")
+
     monkeypatch.setattr(app, "run_all", blocked)
     go(page, 1)
     field(page, "Your idea").value = "switch idea"
@@ -1339,7 +1347,8 @@ def test_a_spent_daily_quota_offers_a_whole_project_switch_with_its_cost(page, m
     t = " ".join(texts(page))
     assert "12 requests" in t, t                      # what the switch costs, in requests
     assert "gemini-3.1-flash-tts-preview" in t, t     # which model it would move to
-    assert "10:00" in t, t                            # and when the daily allowance comes back
+    assert "comes back at 10:00 tomorrow" in t, t     # and when the daily allowance comes back
+    assert "1550" not in t, t                         # a wait in seconds is not a time a person can use
     # 3.1 has never refused here, so its cap is unknown and the card says so instead of guessing
     assert "not published" in t, t
     click(page, button(page, "Switch voice model"))
