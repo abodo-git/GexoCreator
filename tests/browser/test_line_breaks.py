@@ -1,93 +1,121 @@
 """No line of text ends on a single word, on any screen, at any width.
 
-A last line holding one word is the defect this app keeps producing: it appeared in the cover text,
-then in the idea warning, then in a dialog title one commit after the warning's test was written.
-That test covered one string on one screen, which is why the class came back. This one measures the
-pixels: for every text node with more than one line of ink, the last line's ink is split into runs at
-the word gaps, and a single run means a single word.
+The defect came back three times: the cover text, the idea warning, then a dialog title one commit
+after the warning got its own test. That test covered one string on one screen, so the class survived
+it. This one measures the rendered page for every text node at two widths.
 
-It is a measurement of the rendered page, not of the source strings, so it holds for both languages
-and for any string added later.
+The rules and the pixel measurement live in linecheck.py, and they are pinned by the fixtures below:
+strings that must be caught, boxes that must not be, and the two node shapes that tell a text node
+from a container. A heuristic that is not held to named cases drifts; these cases are the threshold.
+Every case below is a shape this app really rendered: the two caught strings are the cover text and
+the dialog title as they broke, and the containers are the Settings body at 1440.
 """
-from PIL import Image
 import io
 
 import pytest
+from PIL import Image
 
 from .harness import seed_project
+from .linecheck import band, bands_in_image, ends_on_one_word, is_text_node
 
 WIDTHS = ((360, 800), (1440, 900))
-WORD_GAP = 3          # pixels between words at 12-16px type; letters sit closer than this
+
+# name, label, bands, expected
+FIXTURES = [
+    ("warning that split its last word off", "Type your idea first, e.g. 3 tips for saving money.",
+     [band(0, 14, 5), band(20, 34, 1)], True),
+    ("dialog title that split its last word off", "Could not open it here",
+     [band(0, 18, 4), band(24, 42, 1)], True),
+    ("nav tab: icon above a one-word label", "Projects",
+     [band(0, 20, 1), band(26, 40, 1)], False),
+    ("field: floating label above its hint", "One line is enough, e.g. 3 tips for saving money.",
+     [band(0, 14, 8), band(40, 54, 6)], False),
+    ("a paragraph of two full lines", "a full line of text that wraps here",
+     [band(0, 14, 6), band(20, 34, 5)], False),
+    ("a single line", "Publish at", [band(0, 14, 2)], False),
+    # Not a false positive of the rules, and not text either: the Settings body node at 1440, measured.
+    # It has no aria-label, its textContent is two buttons joined with no separator, and its eight bands
+    # are rows of the layout. The rules alone call this one word, which is why is_text_node exists.
+    ("settings body: two buttons joined by a container", "SaveTest key",
+     [band(0, 48, 1), band(64, 112, 1), band(128, 160, 4), band(176, 224, 1),
+      band(240, 288, 1), band(304, 352, 1), band(368, 416, 1), band(432, 480, 1)], True),
+]
+
+# The node shapes, all measured: a container has text-carrying children, a text node has none. Whether
+# the string arrives as an aria-label (the nav tabs) or as textContent (the empty-idea warning) makes no
+# difference, which is the point: the first version of this filter looked at aria-label and threw away
+# the warning the whole test exists for.
+NODE_CASES = [
+    ("settings body, two buttons joined", {"leaf": False, "label": "SaveTest key"}, False),
+    ("the page root", {"leaf": False, "label": "GexoCreatorSaveTest key"}, False),
+    ("the empty-idea warning", {"leaf": True, "aria": "",
+                                "label": "Type your idea first, e.g. 3 tips for saving money."}, True),
+    ("the Projects tab", {"leaf": True, "aria": "Projects", "label": "Projects"}, True),
+]
+
+
+@pytest.mark.parametrize("name,node,expected", NODE_CASES, ids=[c[0] for c in NODE_CASES])
+def test_a_container_is_not_a_text_node(name, node, expected):
+    assert is_text_node(node) is expected
+
+
+@pytest.mark.parametrize("name,label,bands,expected", FIXTURES, ids=[f[0] for f in FIXTURES])
+def test_the_detector_gets_the_named_cases_right(name, label, bands, expected):
+    assert ends_on_one_word(label, bands) is expected
 
 
 def _text_nodes(a):
-    return [n for n in a.nodes() if n["label"] and n["w"] > 20 and n["h"] > 10]
+    return [n for n in a.nodes() if is_text_node(n) and n["w"] > 20 and n["h"] > 10]
 
 
-def _stub_lines(png, nodes):
-    """[(label, lines, last_line_runs, last_width, widest)] for every node with two or more lines."""
-    im = Image.open(io.BytesIO(png)).convert("RGB")
+def _measure(a, tag, w):
+    """One screenshot, every text node's ink, and the labels that end on a single word."""
+    im = Image.open(io.BytesIO(a.page.screenshot())).convert("RGB")
     px = im.load()
-    out = []
-    for n in nodes:
+    measured, problems = 0, []
+    for n in _text_nodes(a):
         x0, y0 = max(n["x"], 0), max(n["y"], 0)
         x1, y1 = min(n["x"] + n["w"], im.width), min(n["y"] + n["h"], im.height)
         if x1 - x0 < 20 or y1 - y0 < 10:
             continue
-        rows = []
-        for y in range(y0, y1):
-            ink = [x for x in range(x0, x1) if sum(px[x, y]) > 150]
-            rows.append(len(ink) > 0)
-        bands = []
-        y = 0
-        while y < len(rows):
-            if rows[y]:
-                s = y
-                while y < len(rows) and rows[y]:
-                    y += 1
-                bands.append((s, y))
-            else:
-                y += 1
-        bands = [b for b in bands if b[1] - b[0] >= 4]
-        if len(bands) < 2:
-            continue
-        widths = []
-        for (s, e) in bands:
-            cols = [x for x in range(x0, x1)
-                    if any(sum(px[x, yy]) > 150 for yy in range(y0 + s, y0 + e))]
-            widths.append((cols[0], cols[-1]) if cols else (0, 0))
-        s, e = bands[-1]
-        cols = [x for x in range(x0, x1) if any(sum(px[x, yy]) > 150 for yy in range(y0 + s, y0 + e))]
-        runs = 1
-        for i in range(1, len(cols)):
-            if cols[i] - cols[i - 1] > WORD_GAP:
-                runs += 1
-        last_w = (cols[-1] - cols[0] + 1) if cols else 0
-        widest = max((b - a + 1) for a, b in widths) if widths else 0
-        out.append((n["label"], len(bands), runs, last_w, widest))
-    return out
+        measured += 1
+        if ends_on_one_word(n["label"], bands_in_image(px, x0, y0, x1, y1)):
+            problems.append(f"{w}px {tag}: {n['label'][:44]!r} ends its last line on one word")
+    print(f"{w}px {tag}: {measured} text nodes measured")
+    return measured, problems
 
 
-@pytest.mark.skip(reason="not trustworthy yet: the semantics box of a nav tab holds its icon above "
-                         "its label, and a field's box holds the label above its hint, so both read "
-                         "as a two-line block whose last line is one word. Needs a text-line detector "
-                         "that knows a block from a stack before it can fail on the real defect.")
 @pytest.mark.parametrize("w,h", WIDTHS)
 def test_no_line_ends_on_a_single_word(app_factory, w, h):
-    problems = []
-    if True:
-        a = app_factory(seed=lambda home: seed_project(home, title="Line break project", with_video=True),
-                        size={"width": w, "height": h})
-        for screen in ("Projects", "Publish", "New project", "Settings"):
-            if screen != "Projects":
-                if screen == "Publish":
-                    a.click_label("Line break project")
-                else:
-                    a.click_label(screen, exact=True)
-                a.page.wait_for_timeout(1200)
-            png = a.page.screenshot()
-            for label, lines, runs, last_w, widest in _stub_lines(png, _text_nodes(a)):
-                if runs == 1 and widest and last_w < 0.9 * widest:
-                    problems.append(f"{w}px {screen}: {label[:40]!r} ends its last line on one word "
-                                    f"({last_w}px against {widest}px)")
+    a = app_factory(seed=lambda home: seed_project(home, title="Line break project", with_video=True),
+                    size={"width": w, "height": h})
+    problems, seen = [], []
+
+    def look(tag):
+        measured, found = _measure(a, tag, w)
+        seen.append((tag, measured))
+        problems.extend(found)
+
+    look("Projects")
+    a.click_label("Line break project")
+    a.page.wait_for_timeout(1200)
+    look("Publish")
+    a.click_label("New project", exact=True)
+    a.page.wait_for_timeout(1200)
+    look("New project")
+    # The string that broke first time round, measured live instead of only as a fixture: an empty idea
+    # and Generate puts the warning on the screen.
+    a.click_label("Generate video")
+    a.page.wait_for_timeout(1500)
+    look("New project, empty idea")
+    assert any("Type your idea" in n["label"] for n in _text_nodes(a)), (
+        f"{w}px: the empty-idea warning is not on the screen, so this sweep did not measure the string "
+        "that broke the first time")
+    a.click_label("Settings", exact=True)
+    a.page.wait_for_timeout(1200)
+    look("Settings")
+
     assert not problems, "a line ends on a single word:\n" + "\n".join(problems)
+    # A sweep that measured almost no text would pass this test by seeing nothing.
+    total = sum(c for _, c in seen)
+    assert total >= 20, f"{w}px measured only {total} text nodes across {seen}"

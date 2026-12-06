@@ -50,7 +50,10 @@ class AppPage:
         """Every semantics node, with the box the browser really gave it."""
         js = """(role) => Array.from(document.querySelectorAll('flt-semantics' + (role ? '[role="' + role + '"]' : '')))
                  .map(e => { const r = e.getBoundingClientRect();
-                             return {role: e.getAttribute('role') || '', label: (e.getAttribute('aria-label') || e.textContent || '').trim(),
+                             return {role: e.getAttribute('role') || '', aria: (e.getAttribute('aria-label') || '').trim(),
+                                     leaf: !Array.from(e.querySelectorAll('flt-semantics'))
+                                             .some(c => ((c.getAttribute('aria-label') || c.textContent || '').trim())),
+                                     label: (e.getAttribute('aria-label') || e.textContent || '').trim(),
                                      x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height),
                                      parent: (() => { const p = e.parentElement && e.parentElement.closest('flt-semantics');
                                                       if (!p) return null; const q = p.getBoundingClientRect();

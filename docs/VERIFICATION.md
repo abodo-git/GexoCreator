@@ -1140,6 +1140,29 @@ Tests: three test_ui fakes for the opener had to learn that it now calls subproc
 the exit code; they filter to xdg-open so a cover render's ffmpeg call does not look like one.
 test_ui + test_publish + test_widths + test_errors 113 passed; browser publish screens 2 passed.
 
+## 2026-12-06 - every line of text at two widths, and the canvas fact the check rests on
+
+- Why pixels. Flet paints text on a canvas: every semantics node in this app has **zero** DOM text nodes
+  (measured on "Play the video", "Projects", "New project", "Publish", "Settings": 0 text nodes and 0
+  Range rects each), the string lives in aria-label or in textContent, so a Range over a node spans
+  nothing and `getClientRects` returns nothing. UI text can only be checked by measuring ink.
+- What a text node is here: a **leaf** semantics node. A container has text-carrying children and its
+  textContent is their labels joined with no separator. Measured on Settings at 1440: the body node has
+  no aria-label, its textContent reads 'SaveTest key' (two buttons), its box is 1392x705 and it holds 8
+  ink bands whose last is a single run, so the line rules alone call that a one-word last line. The leaf
+  test is what excludes it. The empty-idea warning is the other shape and is real text: 268x17 at 360,
+  no aria-label, its text in textContent.
+- The sweep (`tests/browser/test_line_breaks.py`): Projects, Publish, New project, the empty-idea
+  warning (pressed, then measured), Settings, at 360x800 and 1440x900. 57 text nodes measured at 360 and
+  62 at 1440; no line ends on a single word. The sweep asserts the warning string is on the screen, so it
+  cannot pass by measuring nothing.
+- Pinned by fixtures, not by a threshold: the two strings that really broke (the idea warning, the
+  "Could not open it here" dialog title) must be caught, and five boxes must not be flagged, including
+  the two that made the first version cry wolf on every screen and the Settings container above.
+- Re-broken on purpose: the warning lengthened, the 360 sweep failed with
+  `360px New project, empty idea: 'Type your idea first, e.g. 3 tips for saving' ends its last line on
+  one word`, then reverted.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests, in three parts (about 100 s, 94 s and 52 s on one core; the whole suite takes about 250 s):
