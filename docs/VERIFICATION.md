@@ -521,6 +521,18 @@ Test: `test_the_bullet_dot_is_centred_on_the_first_line_in_both_languages` over 
 
 The layout's bullet tuple is unchanged - the dot's y lives in a parallel `dot_y` list - because my first attempt added a sixth element and broke five pipeline tests that unpack it.
 
+## 2026-12-06 Visual QA: transitions, extremes, cover
+
+A real 4-scene 9:16 Arabic render (hook, calm music, a 1.5 s pause on scene 2), frames pulled from the encoded mp4 at the exact boundaries of all three cuts (-0.05 s, +0.30 s, +0.65 s). The crossfade blends both scenes' text, so at its midpoint both titles are at about 50%; nothing clips and nothing overlaps outside the blend. `docs/frames/qa_transitions.png`.
+
+One scare worth recording: a white-pixel sweep across the first cut (7.40 to 8.40 s) dipped to 2419 at 7.85 s, which looked like a blank moment. It was my threshold (>190) missing text drawn at 70% alpha during the blend, not a blank frame. Measured rather than assumed.
+
+Extremes: longest Arabic title (8 words) with three long bullets, shortest (one word, one bullet) and a long English title, at 9:16, 16:9 and 1:1. Nothing clips, overlaps or leaves the margins, and the title gives up size before the bullets do, as intended. `docs/frames/qa_extremes.png`.
+
+Cover: the 9:16 cover of the same project, title in three centred lines with the accent rule under its ink, inside the margins. No defect. `docs/frames/qa_cover_916.png`.
+
+Class check after the bullet-dot fix: every remaining `size * k` in `render.py` and `cover.py` is a gap, a line advance, a radius or a dot size, not a placement of ink from the em box. The title block already measured its ink with `text_bbox`. The dot was the only one.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`
