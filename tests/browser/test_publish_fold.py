@@ -23,9 +23,10 @@ from .linecheck import is_text_node
 # The labels the report called dim, by their exact strings, plus the ones a row merges into its container.
 WATCHED = ["Saved in this project", "Set a time, then press Schedule below.", "Not linked"]
 
-# "Post caption" and "Publish at" are floating labels of a TextField. This build exposes no semantics node
-# for a field label (the same limitation the first-run test records for the idea box), so they are measured
-# from the field's own DOM rect instead: the box the label floats over, grown upward to hold it.
+# "Post caption" and "Publish at" are floating labels of a TextField. Flet paints them above the field's box
+# and exposes no node for them, so the app now wraps each field in a Semantics node that carries the label -
+# without it a screen reader reads an unlabelled text box. The label itself is still painted in the strip
+# above that node's box, which is where this measures it.
 FIELD_LABELS = ["Post caption", "Publish at"]
 
 
@@ -45,27 +46,6 @@ def page_bg(im):
             c = px[x, y][:3]
             counts[c] = counts.get(c, 0) + 1
     return max(counts, key=counts.get)
-
-
-def dimmest(im, box, min_glyph=12, skip=None):
-    """The lowest-contrast glyph colour in a box: the dimmest text drawn there."""
-    x0, y0, x1, y1 = box
-    px = im.load()
-    counts = {}
-    for x in range(x0, x1):
-        for y in range(y0, y1):
-            c = px[x, y][:3]
-            counts[c] = counts.get(c, 0) + 1
-    if not counts:
-        return None
-    bg = max(counts, key=counts.get)
-    cands = [(c, v) for c, v in counts.items()
-             if abs(_lum(c) - _lum(bg)) > 0.02 and v >= min_glyph and c != skip]
-    if not cands:
-        return None
-    worst = min(cands, key=lambda cv: abs(_lum(cv[0]) - _lum(bg)))
-    a, b = _lum(worst[0]), _lum(bg)
-    return round((max(a, b) + 0.05) / (min(a, b) + 0.05), 2), worst[0], bg
 
 
 def measure(im, box, min_glyph=12, skip=None):
@@ -138,26 +118,25 @@ def test_every_label_on_the_publish_screen_is_legible(app_factory, w, h):
 
     for label, (ratio, ink, bg, f) in sorted(worst.items(), key=lambda kv: kv[1][0])[:8]:
         print(f"{w}px dimmest first: {ratio:5.2f}:1 at {f} {label!r} (ink {ink} on {bg})")
-    # the two field labels, from the field's own box
-    for box in a.page.evaluate("""() => Array.from(document.querySelectorAll('input,textarea'))
-                                        .map(e => { const r = e.getBoundingClientRect();
-                                                    return {x: Math.round(r.x), y: Math.round(r.y),
-                                                            w: Math.round(r.width), h: Math.round(r.height)}; })"""):
-        if box["w"] < 40 or box["h"] < 10:
-            continue
-        a.scroll_frac(0.5)
-        im = Image.open(io.BytesIO(a.page.screenshot())).convert("RGB")
-        b = (max(box["x"], 0), max(box["y"] - 26, 0),
-             min(box["x"] + box["w"], im.width), min(box["y"] + box["h"], im.height))
-        if b[2] - b[0] < 6 or b[3] - b[1] < 6:
-            continue
-        got = dimmest(im, b, skip=page_bg(im))
-        if not got:
-            continue
+    # The two field labels. Each field is wrapped in a semantics node carrying its label, so the label is
+    # exposed to a screen reader and has a box to measure. The label is painted in the strip above that box.
+    a.scroll_frac(0.0)
+    a.page.wait_for_timeout(600)
+    im = Image.open(io.BytesIO(a.page.screenshot())).convert("RGB")
+    pbg = page_bg(im)
+    for lbl in FIELD_LABELS:
+        got = [n for n in a.nodes() if n["label"] == lbl and n["w"] > 40]
+        assert got, (f"{w}px: no semantics node carries the field label {lbl!r}, so a screen reader reads that "
+                     f"field as an unlabelled box")
+        n = got[0]
+        strip = (n["x"] + 2, max(n["y"] - 26, 0), n["x"] + n["w"] - 2, max(n["y"] - 2, 1))
+        assert strip[3] - strip[1] > 8, f"{w}px: {lbl!r} sits too near the top of the screen to measure"
+        got = measure(im, strip, skip=pbg)
+        assert got, f"{w}px: nothing is painted in the strip above {lbl!r}, so its label was not measured"
         ratio, ink, bg = got
-        print(f"{w}px field box {box['w']}x{box['h']}: dimmest ink {ratio}:1 ({ink} on {bg})")
+        print(f"{w}px field label {lbl!r}: {ratio}:1 (ink {ink} on {bg}), field box {n['w']}x{n['h']}")
         if ratio < 4.5:
-            problems.append(f"{w}px a field's label box reads {ratio}:1 (ink {ink} on {bg})")
+            problems.append(f"{w}px the field label {lbl!r} reads {ratio}:1 (ink {ink} on {bg})")
 
     # A row on a wide screen merges its status text into one container label, so a watched string can be on
     # screen without being a node of its own. That is reported, not measured: a container's dimmest pixel is

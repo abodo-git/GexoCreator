@@ -579,9 +579,15 @@ def main(page: ft.Page):
                     ft.Row([ft.TextButton(L("play"), icon=ft.Icons.PLAY_ARROW, on_click=lambda e: open_target(p.video_path)),
                             ft.TextButton(L("open_folder"), icon=ft.Icons.FOLDER_OPEN,
                                           on_click=lambda e: open_target(p.video_path, folder=True))], spacing=8, wrap=True)]
-        cap_rtl = text_rtl(p.caption_text, is_rtl(st["lang"]))
+        # The field follows the interface's direction, not the caption's own script. In the Arabic screen the
+        # floating label sits at the column's right edge; letting the text follow the caption left a Latin
+        # caption hugging the far left of the box, an inch away from its own label.
+        cap_rtl = is_rtl(st["lang"])
         cap = ft.TextField(label=L("caption"), value=p.caption_text, multiline=True, min_lines=2, max_lines=4, width=fit(760),
                            rtl=cap_rtl, text_align=ft.TextAlign.RIGHT if cap_rtl else ft.TextAlign.LEFT)
+        # Flet paints a field's floating label onto its canvas and exposes no semantics node for it, so a
+        # screen reader reads this box as unlabelled. The wrapper is the node the label needs.
+        cap_box = ft.Semantics(label=L("caption"), textfield=True, content=cap)
 
         def save_caption(e):
             p.caption_text = (cap.value or "").strip()
@@ -591,7 +597,7 @@ def main(page: ft.Page):
                 snack(friendly(ex, st["lang"])); return
             snack(L("done"))
 
-        info_col += [ft.Row([cap, ft.TextButton(L("save"), icon=ft.Icons.SAVE, on_click=save_caption)], spacing=8, wrap=True)]
+        info_col += [ft.Row([cap_box, ft.TextButton(L("save"), icon=ft.Icons.SAVE, on_click=save_caption)], spacing=8, wrap=True)]
         if p.variants:
             # extra renders of the same project, kept under it instead of becoming new projects.
             # below the caption box: the field's floating label draws above its top edge.
@@ -600,9 +606,14 @@ def main(page: ft.Page):
         info = ft.Column(info_col, spacing=2, horizontal_alignment=ft.CrossAxisAlignment.START)
         # rtl=False keeps the date readable when the app language is Arabic
         # the leading LRM keeps the date in reading order inside an RTL page
+        # One edge for the label and the value: in Arabic both sit at the field's right, so the field is rtl
+        # there. The leading LRM still keeps the date itself in reading order inside a right-to-left line.
+        when_rtl = is_rtl(st["lang"])
         when = ft.TextField(label=L("when"), hint_text="\u200e" + L("when_hint"),
                             value="\u200e" + (datetime.datetime.now() + datetime.timedelta(hours=1)).strftime("%Y-%m-%d %H:%M"),
-                            width=fit(320), text_align=ft.TextAlign.LEFT)
+                            width=fit(320), rtl=when_rtl,
+                            text_align=ft.TextAlign.RIGHT if when_rtl else ft.TextAlign.LEFT)
+        when_box = ft.Semantics(label=L("when"), textfield=True, content=when)
         def cut_note(pid):
             """Say it on the row, before the user posts, when this platform will shorten the caption."""
             cf = publish_export.caption_fit(pid, p.caption_text or p.title, p.hashtags)
@@ -686,14 +697,19 @@ def main(page: ft.Page):
             variant_btn = ([ft.FilledTonalButton(L("render_for").format(aspect=target, platform=plat.name),
                                                 icon=ft.Icons.ASPECT_RATIO, on_click=do_variant)]
                            if target and not has_variant and p.aspect not in plat.aspects else [])
-            # Every row ends with the same two controls in the same places: Schedule, then the
-            # publish or export action. The optional actions (render a variant, link the account)
-            # go on their own line above that pair, so scanning eleven rows never means hunting
-            # for where the main button moved to, and no row wraps into a different arrangement.
-            pair = [ft.TextButton(L("schedule"), icon=ft.Icons.SCHEDULE, on_click=sched),
-                    ft.FilledTonalButton(L("direct") if linked else L("export"), on_click=act)]
-            extras = variant_btn + ([ft.TextButton(L("link"), on_click=link_dlg)]
-                                    if plat.mode == "direct" and not linked else [])
+            # Every row ends with the same two controls in the same places: Schedule, then the filled one.
+            # The filled control is the row's primary path, which on an unlinked direct-publish platform is
+            # linking the account: that is what turns this row from "can only export" into "can publish".
+            # Exporting stays on the row as a plain text button, the fallback it is. The optional actions
+            # (render a variant, export) go on their own line above that pair, so scanning eleven rows never
+            # means hunting for where the main button moved to.
+            if plat.mode == "direct" and not linked:
+                filled = ft.FilledTonalButton(L("link"), on_click=link_dlg)
+                extras = variant_btn + [ft.TextButton(L("export"), on_click=act)]
+            else:
+                filled = ft.FilledTonalButton(L("direct") if linked else L("export"), on_click=act)
+                extras = variant_btn
+            pair = [ft.TextButton(L("schedule"), icon=ft.Icons.SCHEDULE, on_click=sched), filled]
             trail = extras + pair
             # the status says what this row can do right now: an unlinked direct-publish platform
             # can only export, so promising "Direct publish" beside an Export button is a lie
@@ -758,7 +774,7 @@ def main(page: ft.Page):
         # the whole screen scrolls as one column: with the header fixed and only the platform list scrolling,
         # a phone left the list about 280px (193px of scroll viewport) under a 540px header
         # the time field belongs to the Schedule button on each row, so it sits with them and says so
-        sched_box = ft.Column([ft.Text(L("when_help"), size=12, color=ft.Colors.OUTLINE), when], spacing=4, tight=True)
+        sched_box = ft.Column([ft.Text(L("when_help"), size=12, color=ft.Colors.OUTLINE), when_box], spacing=4, tight=True)
         # one content column with a ceiling: the notice, the caption and the platform rows all
         # share one width, so a row's name and its buttons stay inside a single reading column
         inner = ft.Column([head] + top + [info, when_row, sched_box] + rows, spacing=6, tight=True)
