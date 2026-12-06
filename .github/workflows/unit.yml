@@ -13,7 +13,13 @@
 #   1. Every run step sets `pipefail`. A pipeline's exit status is its last command's, so
 #      `ffmpeg -version | head -1` is green whether or not ffmpeg exists - which is exactly how the first run
 #      reported its ffmpeg check passing while eleven tests failed with "ffmpeg not found on PATH".
-#   2. Evidence steps run `if: always()`. A red run that also reports how many tests were collected is worth
+#   2. A step is either asserting or enumerating, and the two want different shell settings.
+#      An asserting step (install, ffmpeg, the foundation) wants `set -e` and `pipefail`: the first failure
+#      should stop everything. An enumerating step (the per-file loop) must attempt and report every item,
+#      where a failure is data rather than a reason to stop - there `set -e` aborts at the first red file and
+#      silently loses every file after it, which is exactly what run 47640125555 did: one file printed, then
+#      the step exited 1. Each step below says which kind it is.
+#   3. Evidence steps run `if: always()`. A red run that also reports how many tests were collected is worth
 #      far more than a red run that stopped at the first failing step and said nothing about the foundation.
 #      The foundation is checked first, so the log reads in the order a person debugs it.
 name: unit
@@ -39,12 +45,14 @@ jobs:
           python-version: "3.10"
 
       - name: install
+        # kind: asserting - a half-installed environment should stop the job, not be reported and continued
         run: |
           set -o pipefail
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
       - name: "foundation: every file collected, and the test count has not shrunk"
+        # kind: asserting - if the foundation is broken there is nothing to measure
         # Two different failures. A file that did not run at all is caught by name; a file that ran and
         # collected nothing - a module-level skip, a renamed class, a test moved inside an `if` - is caught by
         # the count. tests/expected_count.txt is the number collected on df589ae; it only moves up, or it moves
@@ -63,7 +71,14 @@ jobs:
           # not end with "tests collected". Matching the end of the line read -1 and failed the ratchet on a
           # suite that had collected all 389: a bug in this check, not in the suite.
           counted = [l for l in out.splitlines() if re.match(r"^\d+ tests? collected", l.strip())]
-          n = int(counted[0].split()[0]) if counted else -1
+          if not counted:
+              # Its own failure, not a sentinel. -1 compared against 389 reports "the suite shrank", which is
+              # the wrong diagnosis: the parser could not read pytest's output at all, and a future change to
+              # that format should say so instead of looking like deleted tests.
+              print("could not read the collected count from pytest output; last lines were:")
+              print("\n".join(out.splitlines()[-5:]))
+              sys.exit(1)
+          n = int(counted[0].split()[0])
           want = int([l for l in open("tests/expected_count.txt", encoding="utf-8")
                       if l.strip() and not l.startswith("#")][0].split()[0])
           print(f"{len(on_disk)} test files on disk, {len(on_disk) - len(missing)} collected")
@@ -79,6 +94,7 @@ jobs:
           PY
 
       - name: install ffmpeg
+        # kind: asserting
         # The runner image does not carry ffmpeg. Eleven tests need it and every one of them failed with
         # "ffmpeg not found on PATH" on the first run of this job.
         run: |
@@ -89,6 +105,7 @@ jobs:
           ffmpeg -version | head -1
 
       - name: every test file in tests/, one pass, one line of counts each
+        # kind: enumerating - every file must be attempted and reported, so a red file must not stop the loop
         # Per file, not one pytest over the tree, so the log carries "file: N passed, M failed, K skipped" for
         # every file and the next read is a comparison instead of a fresh interpretation. A file that reports
         # nothing at all is a failure too: that is what a module-level skip or a broken import looks like.
