@@ -691,17 +691,17 @@ def test_dashboard_lists_scheduled_posts_and_cancels_them(page, monkeypatch):
     field(page, "Publish at").value = "2030-01-02 09:30"
     click(page, button(page, "Schedule"))              # first row is the Telegram channel
     go(page, 0)
-    assert has_text(page, "Scheduled posts")
+    assert has_text(page, "Scheduled")
     assert has_text(page, "Fake title") and has_text(page, "Telegram channel")
     assert has_text(page, "2030-01-02 09:30")
     click(page, by_tooltip(page, "Cancel"))
     assert scheduler.load() == []
-    assert not has_text(page, "Scheduled posts")
+    assert not has_text(page, "Scheduled")
     assert "Canceled" in snack_text(page)
 
 
 def test_no_queue_section_when_nothing_is_scheduled(page):
-    assert not has_text(page, "Scheduled posts")
+    assert not has_text(page, "Scheduled")
 
 
 def test_caption_can_be_edited_and_is_saved(page, monkeypatch, tmp_path):
@@ -1419,3 +1419,14 @@ def test_a_fallback_is_said_on_screen_while_it_happens(page, monkeypatch, tmp_pa
     t = seen[0]
     assert "gemini-3.8-flash" in t and "gemini-3.6-flash" in t, t
     assert "busy right now" in t, t          # the reason; the Arabic wording is pinned in test_errors
+
+
+def test_scheduling_on_a_row_with_no_account_promises_a_reminder(page, monkeypatch):
+    """Telegram is unlinked here, so at that time the app can only export the pack. Saying "Scheduled" is a
+    promise to post that it cannot keep."""
+    make_project(page, monkeypatch)
+    go(page, 2)
+    click(page, button(page, "Schedule"))
+    said = snack_text(page)
+    assert "reminder to export and post by hand" in said, said
+    assert "Scheduled" not in said, said

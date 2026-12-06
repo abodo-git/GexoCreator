@@ -26,8 +26,12 @@ def _save(items):
 
 def add(project_json: str, platform_id: str, when: datetime.datetime):
     items = load()
+    # What the user was told when he pressed Schedule, and what actually happened, are two fields even when
+    # they agree: months later the record has to answer "did we promise this man a post?". On a platform
+    # with no account the app can only export the pack and remind him to post it by hand.
     it = {"id": uuid.uuid4().hex[:8], "project": project_json, "platform": platform_id,
-          "when": when.isoformat(timespec="seconds"), "status": "pending", "result": ""}
+          "when": when.isoformat(timespec="seconds"), "status": "pending", "result": "",
+          "promised": "post" if manager.is_linked(platform_id) else "remind", "happened": ""}
     items.append(it); _save(items)
     return it
 
@@ -44,10 +48,19 @@ def run_due(out_dir: str, now: datetime.datetime | None = None):
             continue
         try:
             p = Project.load(it["project"])
+            # decided now, not when it was scheduled: an account linked or removed in between changes what
+            # the app can do, and the record says what it did.
+            linked = manager.is_linked(it["platform"])
             r = manager.publish(p, it["platform"], naming.export_dir(p, out_dir))
             it["status"], it["result"] = r["status"], str(r["detail"])
+            if r["status"] == "posted":
+                it["happened"] = "posted"
+            elif not linked:
+                it["happened"] = "reminded"       # exported, and he posts it by hand
+            else:
+                it["happened"] = "exported"       # linked, and the post fell back to a pack
         except Exception as e:
-            it["status"], it["result"] = "failed", str(e)[:200]
+            it["status"], it["result"], it["happened"] = "failed", str(e)[:200], "failed"
         done.append(it)
     if done:
         _save(items)

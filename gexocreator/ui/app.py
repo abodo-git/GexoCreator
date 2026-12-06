@@ -275,10 +275,15 @@ def main(page: ft.Page):
             ui_rtl = is_rtl(st["lang"])
             rows.append(ft.ListTile(title=ft.Row([dir_text(title, ui_rtl), ft.Text("·"), dir_text(name, ui_rtl)],
                                                 spacing=6, tight=True),
-                                    subtitle=dir_text(when, ui_rtl), dense=True,
+                                    # the date and what was promised are two Texts: one line holding both
+                                    # would put the date's isolates around the words as well
+                                    subtitle=ft.Row([dir_text(when, ui_rtl), ft.Text("·"),
+                                                     dir_text(L("kind_post" if it.get("promised") == "post"
+                                                                else "kind_remind"), ui_rtl)],
+                                                    spacing=6, tight=True), dense=True,
                                     leading=ft.Icon(ft.Icons.SCHEDULE),
                                     trailing=ft.IconButton(ft.Icons.CLOSE, tooltip=L("cancel"), on_click=cancel)))
-        return ft.Column([ft.Text(f"{L('scheduled_posts')} · {len(items)}", weight=ft.FontWeight.BOLD)] + rows,
+        return ft.Column([ft.Text(f"{L('scheduled_queue')} · {len(items)}", weight=ft.FontWeight.BOLD)] + rows,
                          spacing=0, tight=True)
 
     def projects_view():
@@ -712,9 +717,12 @@ def main(page: ft.Page):
                     w = datetime.datetime.strptime(clean_when(when.value), "%Y-%m-%d %H:%M")
                 except ValueError:
                     snack(L("bad_time")); return
-                scheduler.add(naming.project_file(p, OUT), pid, w)
+                it = scheduler.add(naming.project_file(p, OUT), pid, w)
                 ui_rtl = is_rtl(st["lang"])
-                snack(f"{isolate(PLATFORMS[pid].name, ui_rtl)}: {L('scheduled')} {isolate(f'{w:%Y-%m-%d %H:%M}', ui_rtl)}")
+                # a platform with no account cannot be posted to: at that time the app exports the pack and
+                # the reminder says so. "Scheduled" there promised a post it was never going to make.
+                said = L("kind_post") if it.get("promised") == "post" else L("kind_remind")
+                snack(f"{isolate(PLATFORMS[pid].name, ui_rtl)}: {said} {isolate(f'{w:%Y-%m-%d %H:%M}', ui_rtl)}")
             linked = manager.is_linked(pid)
             def act(e, pid=pid):
                 # a failed export or post must say why, not crash the handler
@@ -1105,8 +1113,10 @@ def main(page: ft.Page):
         while True:
             time.sleep(60)
             try:
-                if scheduler.run_due(OUT):
-                    snack(L("done"))
+                done = scheduler.run_due(OUT)
+                if done:
+                    # say what happened, not just that something did: an export still needs him to post it
+                    snack(L("reminded") if done[-1].get("happened") == "reminded" else L("done"))
             except Exception:
                 pass
     if not os.environ.get("GEXO_NO_TICKER"):   # tests drive the app without the background poller
