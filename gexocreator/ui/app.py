@@ -239,6 +239,16 @@ def main(page: ft.Page):
     def wide_screen():
         return (getattr(page, "width", None) or 0) >= 700
 
+    def reading_column(content):
+        """One content column, centred, at the reading measure.
+
+        760 is roughly the line length a caption should be read at, and every view shares it: a project row
+        stretched across 1392px of a desktop window is the same unfinished look the project view had before
+        its column was centred.
+        """
+        return ft.Column([ft.Container(content=content, width=fit(760), expand=True)], spacing=0, expand=True,
+                         horizontal_alignment=ft.CrossAxisAlignment.CENTER)
+
     NAV_H = 80      # the bottom navigation bar: a snackbar that ignores it lands on the icons
 
     def snack(msg):
@@ -320,7 +330,8 @@ def main(page: ft.Page):
         ps, bad = list_projects_with_errors()
         queue = scheduled_section()
         if not ps and not bad:
-            return ft.Column([queue, ft.Text(L("no_projects"), size=18)], alignment=ft.MainAxisAlignment.CENTER, expand=True)
+            return reading_column(ft.Column([queue, ft.Text(L("no_projects"), size=18)],
+                                            alignment=ft.MainAxisAlignment.CENTER, expand=True))
         def ask_delete(p):
             def yes(ev):
                 page.pop_dialog()
@@ -376,7 +387,7 @@ def main(page: ft.Page):
                                     subtitle=ft.Text(dots(os.path.basename(f), L("broken_hint"))),
                                     leading=ft.Icon(ft.Icons.WARNING_AMBER),
                                     trailing=ft.IconButton(ft.Icons.DELETE_OUTLINE, tooltip=L("delete"), on_click=drop)))
-        return ft.Column([queue, ft.ListView(rows, expand=True)], spacing=6, expand=True)
+        return reading_column(ft.Column([queue, ft.ListView(rows, expand=True)], spacing=6, expand=True))
 
     def run_project(p, bar=None, status=None, n_scenes=None, fb=None):
         """Run a project from the stage it reached. Finished scenes are on disk and in the voice
@@ -999,10 +1010,10 @@ def main(page: ft.Page):
                       "text_model": tmodel.value.strip(), "tts_model": ttsmodel.value.strip()})
             config.save_settings(s)
             st["lang"] = ui.value; render(); snack(L("done"))
-        return ft.Column([ui, key, ft.Row([ft.FilledButton(L("save"), on_click=save),
+        return reading_column(ft.Column([ui, key, ft.Row([ft.FilledButton(L("save"), on_click=save),
                                            ft.TextButton(L("test_key"), icon=ft.Icons.KEY, on_click=test_key)], spacing=8),
                           tmodel, ttsmodel, models_box, logo, host, htok],
-                         spacing=16, scroll=ft.ScrollMode.AUTO, expand=True)
+                         spacing=16, scroll=ft.ScrollMode.AUTO, expand=True))
 
     def edit_view():
         p = st["current"]

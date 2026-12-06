@@ -47,3 +47,24 @@ def test_the_column_is_centred_at_1440_and_the_rows_span_it_edge_to_edge(app_fac
     assert row["x"] == LEFT, f"the row starts at {row['x']}, not at the column's edge {LEFT}"
     print(f"\n1440: column x={cap['x']} w={cap['w']}, row x={row['x']} w={row['w']}, "
           f"last button ends {slack}px inside the right edge; frame {shot}")
+
+
+def test_a_project_row_sits_in_the_same_centred_column(app_factory):
+    """The projects list shares the reading measure.
+
+    A project row stretched across the window - 1392px of it at 1440 - was the same unfinished look the
+    project view had before its column was centred, and the two views have to agree on where the column is:
+    a row whose title starts somewhere other than the caption box's left edge reads as a different app.
+    """
+    a = app_factory(seed=lambda home: seed_project(home, title="Words project,", with_video=True),
+                    lang="en", size={"width": W, "height": H})
+    a.page.wait_for_timeout(2500)
+    im, nodes, moved = _settled_frame_and_nodes(a)
+    assert not moved, "the canvas was still moving when the project row was read"
+    shot = a.shot("/downloads/wide_projects_1440.png")
+
+    row = next((n for n in nodes if n["label"].startswith("More")), None)
+    assert row, f"no project row; labels were {[n['label'] for n in nodes if n['label']][:20]}"
+    assert (row["x"], row["w"]) == (LEFT, COL), (
+        f"the project row is at x={row['x']} w={row['w']}, not in the {COL}px column starting at {LEFT}")
+    print(f"\n1440 projects: row x={row['x']} w={row['w']}; frame {shot}")
