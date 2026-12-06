@@ -212,7 +212,10 @@ jobs:
       GEXO_NO_TICKER: "1"
       # the browser tests keep a frame of every screen they measure, and they name it under /downloads,
       # which exists on one box and nowhere else. Its first run went red on six files for that alone.
-      GEXO_TEST_SHOTS: ${{ runner.temp }}/shots
+      # github.workspace, not runner.temp: the runner context is not available in a job-level env, and a
+      # workflow that uses one is rejected whole - the run shows "failure" with zero jobs and nothing to
+      # read, which is how this cost two pushes.
+      GEXO_TEST_SHOTS: ${{ github.workspace }}/browser-shots
     steps:
       - uses: actions/checkout@v4
 
@@ -286,7 +289,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: browser-frames
-          path: ${{ runner.temp }}/shots
+          path: browser-shots
           if-no-files-found: warn
 
       - name: "plant: the run-view test goes red when the app stops painting"
