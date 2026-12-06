@@ -198,3 +198,94 @@ jobs:
             echo "::warning::tests/test_ui.py is red on its own (exit $rc): the cause is in that file or in the environment, not in the other files"
           fi
           exit 0
+
+  browser:
+    # The same app in a real browser, on every push. These tests are the only proof anywhere that the
+    # update() path works: Flet paints to a canvas, so a control's value can change in Python and the
+    # screen never show it. They lived on one machine until now, which is how a suite rots - and the
+    # plant in tests/browser/plant_update.py only means something if the run that must go red is a run
+    # that happens without anyone remembering to arm it.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GEXO_X264_PRESET: ultrafast
+      GEXO_NO_TICKER: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: install
+        # kind: asserting
+        run: |
+          set -o pipefail
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          # test-only, so it is here and not in requirements.txt: the unit job does not need a browser
+          pip install playwright
+
+      - name: install ffmpeg and chromium
+        # kind: asserting
+        # ffmpeg is not on the runner image and the seeded projects in these tests have videos; chromium
+        # comes from playwright so the version is pinned to the client that drives it
+        run: |
+          set -o pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          python -m playwright install --with-deps chromium
+          chrome="$(python -c "from playwright.sync_api import sync_playwright as s; print(s().start().chromium.executable_path)")"
+          test -x "$chrome"
+          echo "GEXO_TEST_CHROME=$chrome" >> "$GITHUB_ENV"
+          echo "chrome: $chrome"
+
+      - name: every browser file in tests/browser/, one pass, one line of counts each
+        # kind: enumerating - every file is attempted and reported, so a red file cannot hide the ones after it
+        # A skip is a failure here. The harness skips when Playwright or Chrome is missing, which is right on
+        # a laptop and a lie on a runner: it would report a green job that measured nothing.
+        run: |
+          set -o pipefail
+          : > browser.log
+          bad=""
+          for f in tests/browser/test_*.py; do
+            out="$(python -m pytest "$f" -q -p no:randomly 2>&1 || true)"
+            line="$(printf '%s\n' "$out" | tail -1)"
+            [ -z "$line" ] && line="NO RESULT LINE"
+            echo "$f: $line" | tee -a browser.log
+            case "$line" in
+              *failed*|*error*|*skipped*|"NO RESULT LINE")
+                bad="$bad $f"
+                echo "--- why $f did not pass (last 40 lines):"
+                printf '%s\n' "$out" | tail -40
+                ;;
+            esac
+          done
+          echo "--- totals"
+          totals_ok=1
+          python tools/ci_counts.py browser.log || totals_ok=0
+          if [ -n "$bad" ]; then
+            echo "RED:$bad"
+            exit 1
+          fi
+          if [ "$totals_ok" -ne 1 ]; then
+            echo "the totals line counts failures even though every file's last line looked green"
+            exit 1
+          fi
+          echo "every browser file ran and passed"
+
+      - name: "plant: the run-view test goes red when the app stops painting"
+        # kind: asserting
+        # The plant makes page.update() raise while a moving progress bar is on screen. This step arms it and
+        # requires the run-view test to FAIL: if that test passes with the paint broken, it was never reading
+        # the screen. test_a_run_that_never_paints_is_red_for_the_test_above is the in-suite control and runs
+        # in the pass above; this is the other direction, on the real test.
+        if: always()
+        run: |
+          set -o pipefail
+          if GEXO_PLANT_ME=1 python -m pytest tests/browser/test_changes_show.py -q -p no:randomly \
+               -k "run_view and not never_paints" 2>&1 | tail -15; then
+            echo "::error::the planted run passed: the plant did not arm, so the run-view test proves nothing"
+            exit 1
+          fi
+          echo "planted run red, as it must be"
