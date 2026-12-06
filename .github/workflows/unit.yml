@@ -35,8 +35,21 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: install ffmpeg
+        # The runner image does not carry ffmpeg. Eleven tests need it and every one of them failed with
+        # "ffmpeg not found on PATH" on the first run of this job.
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
+
       - name: ffmpeg is present (the render tests need it, and a missing one reads as a test failure)
-        run: ffmpeg -version | head -1
+        # No pipe into head: `ffmpeg -version | head -1` exits with head's status, so it passes when ffmpeg is
+        # missing. That is how the first run reported this step green while eleven tests could not find the
+        # binary - a check that cannot fail on the defect it was written for.
+        run: |
+          set -o pipefail
+          ffmpeg -version | head -1
+          which ffmpeg
 
       - name: every test file in tests/, one pass, one line of counts each
         # Per file, not one pytest over the tree, so the log carries "file: N passed, M failed, K skipped" for
