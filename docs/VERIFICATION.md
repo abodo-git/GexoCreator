@@ -1099,6 +1099,27 @@ Tests: the schedule control is a labelled button now, so four test_ui lookups mo
 by_tooltip("Schedule") to button(page, "Schedule"). test_ui + test_publish + test_widths 110 passed,
 browser publish screens 2 passed.
 
+## 2026-12-06 - the poster frame plays, and the hash leaves the screen
+
+The video row was printing the file's name, which is a content hash (af1764f2.mp4). A hash is an
+internal identity and does not belong on the screen: the row now reads "Saved in this project", and
+the project title is already the heading above the thumbnail, so it is not repeated there either.
+
+The poster frame is now the play control, which is what a picture of a video means everywhere else.
+Tapping it calls the same opener the Play button uses, and the image carries the label "Play the
+video" for a screen reader. The Play button stays because it is the keyboard-focusable affordance.
+
+Proven the tap is wired, not just drawn: after a click at the centre of the picture, the app's log
+holds seven xdg-open lines. That is also the next defect, in the web build: open_target runs the
+opener on the machine serving the app, so a headless host fails every browser attempt and the user
+sees nothing at all, with no message. Playing the video in the browser needs a route that serves the
+file; that is a chunk of its own, not a tweak.
+
+The stand-in notice is untouched, deliberately: it is what makes demo mode honest.
+
+Tests: test_ui + test_publish + test_widths 110 passed; browser publish screens 2 passed, with the
+cover-image test now looking for the play label it is given.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests, in three parts (about 100 s, 94 s and 52 s on one core; the whole suite takes about 250 s):

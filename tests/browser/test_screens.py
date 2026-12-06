@@ -193,7 +193,8 @@ def test_publish_shows_the_cover_image_inside_the_viewport(app_factory):
     a = app_factory(seed=lambda home: seed_project(home, title="Cover project", with_video=True))
     a.click_label("Cover project")
     a.page.wait_for_timeout(1200)
-    imgs = [n for n in a.nodes() if "Cover image" in n["label"]]
+    # the cover is the play control now, so it is labelled as one for a screen reader
+    imgs = [n for n in a.nodes() if "Play the video" in n["label"]]
     assert imgs, f"no cover image on the publish screen; labels: {[n['label'][:30] for n in a.nodes()][:12]}"
     n = imgs[0]
     assert n["w"] >= 120 and n["h"] >= 60, f"the cover is {n['w']}x{n['h']}: too small to read as a picture"

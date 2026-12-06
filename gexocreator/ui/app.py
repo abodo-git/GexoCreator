@@ -491,12 +491,16 @@ def main(page: ft.Page):
                                     if prob.get("project") is not None else None))
 
         cover = cover_src(p)
-        cover_row = ([ft.Image(src=cover, width=fit(180), fit=ft.BoxFit.CONTAIN, border_radius=8, semantics_label=L("cover"))] if cover else [])
-        # a file path is a debugging detail, not something a person keeps; the name and the fact
-        # that the project owns the file are what matter, with the two actions beside them
-        vid_name = os.path.basename(p.video_path or "") or L("no_video")
+        # a poster frame is the play control everywhere else in the world: the picture plays the
+        # video, and the text button stays for keyboard focus and screen readers
+        cover_row = ([ft.GestureDetector(
+                        content=ft.Image(src=cover, width=fit(180), fit=ft.BoxFit.CONTAIN, border_radius=8,
+                                         semantics_label=L("play_video")),
+                        on_tap=lambda e: open_target(p.video_path))] if cover else [])
+        # a file path is a debugging detail and the file name is a content hash, so neither reaches
+        # the screen: the project owns the video and the heading above already names it
         info_col = [ft.Text(L("video"))] + cover_row + [
-                    ft.Text(L("video_kept").format(name=vid_name), size=13),
+                    ft.Text(L("video_kept"), size=13),
                     ft.Row([ft.TextButton(L("play"), icon=ft.Icons.PLAY_ARROW, on_click=lambda e: open_target(p.video_path)),
                             ft.TextButton(L("open_folder"), icon=ft.Icons.FOLDER_OPEN,
                                           on_click=lambda e: open_target(p.video_path, folder=True))], spacing=8, wrap=True)]
