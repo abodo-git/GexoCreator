@@ -1572,3 +1572,23 @@ test_ui + test_publish + test_widths + test_errors 113 passed; browser publish s
   call or a seeded state the suite never builds, and five are sentences beside a control that is itself
   asserted. The allowlist in the code is the count of record. The comparison
   is exact equality, so when an allowlisted string does get covered the test fails and the entry is pruned.
+
+## 2026-12-07 - the silent class: every Flet call that is a coroutine in this version
+
+- Two of these had already been found the hard way (`scroll_to`, `Clipboard.set`). This is the sweep for the
+  rest. The app was scanned for calls into every Flet method that is a coroutine in 1.1.4, and each site was
+  read for a wrapper:
+  - `page.pop_dialog`, `page.show_dialog`, `page.update`, `page.run_task` - the only four `page.*` methods the
+    app calls, and all four are **sync** in this version (checked against `ft.Page`, not assumed).
+  - `col.scroll_to` (the scroll restore) - awaited inside its own task. Correct.
+  - `form.scroll_to` (the new-project form) and `idea.focus` - both through `page.run_task`. Correct.
+  - `clip.set` (the copy button) - `page.run_task`, fixed earlier tonight. Correct.
+  - **`page.launch_url` handed to `open_path` as a plain callable - wrong, and fixed here.** It is a coroutine,
+    so on Android/iOS the call returned a coroutine nobody ran: no launch, no exception, and therefore no
+    "could not open it" dialog either. A tap on Open folder did nothing at all, on the one platform where the
+    file is otherwise unreachable. There is now a `launcher(page)` wrapper that schedules it, and
+    `tests/test_open_path.py` holds both the fixed shape and the broken one - the broken one asserts that
+    passing the coroutine straight through schedules nothing and warns "never awaited", so the defect cannot
+    quietly come back.
+- Nothing else in the app calls a Flet coroutine: 49 async method names were scanned across every module, and
+  the only hits were the five sites above.

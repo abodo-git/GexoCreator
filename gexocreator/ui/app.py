@@ -131,6 +131,18 @@ def clean_when(text: str) -> str:
     return " ".join((text or "").translate(_BIDI).split())
 
 
+def launcher(page):
+    """The Android/iOS opener, scheduled the way this Flet version needs it.
+
+    Page.launch_url is a coroutine here, so handing it to open_path as a plain callable drops it: no
+    exception, no launch, and no failure dialog either, because nothing raised. The wrapper below runs
+    it on the page's task runner, which is the only way it happens at all.
+    """
+    def open_url(url):
+        page.run_task(page.launch_url, url)
+    return open_url
+
+
 def open_path(path, opener=None):
     """Open a file or folder in the OS default app. Raises FileNotFoundError when it is gone."""
     if not path or not os.path.exists(path):
@@ -378,7 +390,7 @@ def main(page: ft.Page):
     def open_target(path, folder=False, missing_key="no_video"):
         target = os.path.dirname(path) if folder else path
         try:
-            open_path(target, opener=getattr(page, "launch_url", None))
+            open_path(target, opener=launcher(page) if hasattr(page, "launch_url") else None)
         except FileNotFoundError:
             snack(L(missing_key))
         except Exception as ex:
