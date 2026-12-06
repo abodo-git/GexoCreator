@@ -4,6 +4,11 @@ A row cut by the footer in a frame is only a defect if scrolling cannot bring it
 ends under the navigation bar, the last platform stays half-hidden at every window height and the buttons on
 it cannot be pressed. This scrolls to the end, then reads the last row's bottom edge and its lowest ink
 against the navigation bar's top edge, both from the frame.
+
+The trailing space under the last row in the scroll content is load-bearing. Measured while planting this
+check: with the footer made to overlay the body and left at its normal height, the row still cleared by 14px,
+so it is that space and not the layout that keeps the row off the footer. Someone tidying a stray spacer out
+of the content would remove the thing this check quietly relies on, and the 8px line is only a backstop.
 """
 from .harness import seed_project
 from .test_publish_edges import _lum, _settled_frame_and_nodes
