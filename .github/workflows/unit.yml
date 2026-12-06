@@ -6,8 +6,8 @@
 # and the slow files (cover, host, live_client, music, pipeline, timing - the ffmpeg and network ones) do not
 # fit in that with the rest.
 #
-# The rule this enforces: a suite is green only when every file in it has run in the same pass. A partial
-# pass is a partial pass, never summarised as green.
+# The rule this enforces: a suite is green only when every file in it has run in the same pass, and every
+# file's counts are in the log. A partial pass is a partial pass, never summarised as green.
 name: unit
 
 on:
@@ -38,16 +38,33 @@ jobs:
       - name: ffmpeg is present (the render tests need it, and a missing one reads as a test failure)
         run: ffmpeg -version | head -1
 
-      - name: every test file in tests/, in one pass
+      - name: every test file in tests/, one pass, one line of counts each
+        # Per file, not one pytest over the tree, so the log carries "file: N passed, M failed, K skipped" for
+        # every file and the next read is a comparison instead of a fresh interpretation. A file that reports
+        # nothing at all is a failure too: that is what a module-level skip or a broken import looks like.
         run: |
           set -o pipefail
-          python -m pytest tests --ignore=tests/browser -q -p no:randomly --durations=10 2>&1 | tee unit.log
-          echo "--- files that ran:"
-          grep -c '^tests/' unit.log || true
+          : > unit.log
+          bad=""
+          for f in tests/test_*.py; do
+            line="$(python -m pytest "$f" -q -p no:randomly 2>&1 | tail -1)"
+            [ -z "$line" ] && line="NO RESULT LINE"
+            echo "$f: $line" | tee -a unit.log
+            case "$line" in
+              *failed*|*error*|"NO RESULT LINE") bad="$bad $f" ;;
+            esac
+          done
+          if [ -n "$bad" ]; then
+            echo "RED:$bad"
+            exit 1
+          fi
+          echo "all files green"
 
-      - name: no file was skipped without being named
-        # A suite that collects fewer files than exist is the failure this job is here to catch, so it is
-        # asserted rather than assumed: every tests/test_*.py on disk must appear in pytest's collection.
+      - name: every file collected, and the test count has not shrunk
+        # Two different failures. A file that did not run at all is caught by name; a file that ran and
+        # collected nothing - a module-level skip, a renamed class, a test moved inside an `if` - is caught by
+        # the count. tests/expected_count.txt is the number collected on the first green run; it only moves up,
+        # or it moves deliberately with a new number in the same commit that adds the tests.
         run: |
           python - <<'PY'
           import glob, subprocess, sys
@@ -56,8 +73,18 @@ jobs:
                                 "--collect-only", "-q", "-p", "no:randomly"],
                                capture_output=True, text=True).stdout
           missing = [f for f in on_disk if f not in out]
+          counted = [l for l in out.splitlines() if l.strip().endswith("tests collected")]
+          n = int(counted[0].split()[0]) if counted else -1
+          want = int([l for l in open("tests/expected_count.txt", encoding="utf-8")
+                      if l.strip() and not l.startswith("#")][0].split()[0])
           print(f"{len(on_disk)} test files on disk, {len(on_disk) - len(missing)} collected")
+          print(f"{n} tests collected, baseline {want}")
           if missing:
               print("NOT COLLECTED: " + ", ".join(missing))
+              sys.exit(1)
+          if n < want:
+              print(f"the suite collected {n} tests and the baseline is {want}: a file ran but collected "
+                    f"nothing, or tests were deleted. Either fix it or lower the baseline in the commit that "
+                    f"removes them.")
               sys.exit(1)
           PY
