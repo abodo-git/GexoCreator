@@ -163,3 +163,58 @@ def test_every_refusal_is_kept_and_travels_on_the_error(monkeypatch):
     assert {a["model"] for a in attempts} == {"gemini-3.8-flash", "gemini-3.6-flash"}
     assert all("busy" in a["reason"] for a in attempts), attempts
     assert e.value.attempts == attempts                                    # the failure carries them
+
+
+def test_a_slow_model_is_recorded_as_slow_not_as_a_network_fault(monkeypatch):
+    """Measured 2026-12-06: the same script call that answered in seconds did not answer in 55 s under
+    load, twice. A timeout is not a broken connection: it is a busy model, and the fallback must say so,
+    or the attempts record tells the user to check his network when the model was simply slow."""
+    import urllib.request
+
+    def slow(req, timeout=None):
+        raise TimeoutError("The read operation timed out")
+
+    monkeypatch.setattr(gemini.urllib.request, "urlopen", slow)
+    with pytest.raises(gemini.GeminiError) as e:
+        gemini._post("gemini-3.8-flash", "k", {"contents": []}, timeout=20)
+    msg = str(e.value)
+    assert "timed out after 20s" in msg and "gemini-3.8-flash" in msg, msg
+    assert not msg.startswith("network:"), msg
+    assert any(x in msg for x in gemini.RETRYABLE), "a timeout must still fall back to the next model"
+
+
+def test_a_timeout_on_the_first_model_is_kept_in_the_attempts_with_its_reason(monkeypatch):
+    """End to end through script(): 3.8 times out, 3.6 answers, and last_usage says which and why."""
+    import urllib.request
+
+    class _Resp:
+        def __init__(self, body):
+            self.body = json.dumps(body).encode()
+
+        def read(self):
+            return self.body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    reply = {"candidates": [{"content": {"parts": [{"text": json.dumps({
+        "title": "t", "caption": "c", "hashtags": [],
+        "scenes": [{"title": "s", "narration": "n", "bullets": []}]})}]}}],
+        "usageMetadata": {"candidatesTokenCount": 5}}
+
+    def fake_urlopen(req, timeout=None):
+        if "gemini-3.8-flash:" in req.full_url:
+            raise TimeoutError("The read operation timed out")
+        return _Resp(reply)
+
+    monkeypatch.setattr(gemini.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(gemini, "_COOL", {})
+    b = gemini.GeminiBackend("k", text_model="gemini-3.8-flash")
+    b._live = (["gemini-3.8-flash", "gemini-3.6-flash"], ["gemini-3.8-flash-tts"])
+    b.script("idea", "en", "warm", n_scenes=1)
+    assert b.last_usage["model"] == "gemini-3.6-flash", b.last_usage
+    att = b.last_usage["attempts"]
+    assert att[0]["model"] == "gemini-3.8-flash" and "timed out after 20s" in att[0]["reason"], att

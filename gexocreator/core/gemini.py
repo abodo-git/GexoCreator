@@ -57,6 +57,14 @@ def _error(code, body):
 
 
 def _post(model: str, key: str, body: dict, timeout: int = 20) -> dict:
+    """One call, with a timeout that is deliberately short.
+
+    Measured 2026-12-06: a default script call on gemini-3.8-flash bills around 765 thinking tokens and
+    answered inside a few seconds once; a few minutes later, under load, it did not answer at all in
+    55 s on two attempts. So 20 s is short for this model when it is busy, and a timeout here is not a
+    fault: it is the signal to try the next model, which is why "timed out" is in RETRYABLE. The reason
+    is reported as a timeout rather than as a network error, because those are different problems and
+    the user's next action differs: wait for a busy model, or check the connection."""
     req = urllib.request.Request(
         f"{BASE}{model}:generateContent", data=json.dumps(body).encode(),
         headers={"Content-Type": "application/json", "x-goog-api-key": key})
@@ -65,7 +73,11 @@ def _post(model: str, key: str, body: dict, timeout: int = 20) -> dict:
             return json.loads(r.read())
     except urllib.error.HTTPError as e:
         raise _error(e.code, e.read()[:600].decode("utf-8", "replace"))
+    except TimeoutError as e:  # socket.timeout is an OSError, not a URLError, so this needs its own arm
+        raise GeminiError(f"timed out after {timeout}s on {model}: {e}")
     except urllib.error.URLError as e:
+        if isinstance(getattr(e, "reason", None), TimeoutError):
+            raise GeminiError(f"timed out after {timeout}s on {model}: {e.reason}")
         raise GeminiError(f"network: {e.reason}")
 
 
