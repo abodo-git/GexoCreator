@@ -1,6 +1,6 @@
 """Flet app. Views: projects, new project, publish, settings. AR/EN with RTL."""
 from __future__ import annotations
-import copy, glob, os, shutil, subprocess, sys, threading, uuid
+import asyncio, copy, glob, os, shutil, subprocess, sys, threading, uuid
 import flet as ft
 from ..core import config
 from ..core.i18n import t, is_rtl
@@ -253,6 +253,58 @@ def main(page: ft.Page):
     BTN_GAP = 12    # the gap between buttons that belong to one row: one number, so it cannot drift
     SNACK_MAX_W = 560   # a message, not an alert bar: past this a one-line confirmation reads as a stripe
 
+    SCROLL_GUARD_MS = 350   # how long after the list last moved a restore keeps its hands off
+    RESTORE_AFTER = 1.2     # the relayout settles by about 0.6s, so the restore waits past it
+
+    # A workaround, not the design. A flush of the page while a long list is at its end clamps the offset
+    # 50px short and nothing puts it back: measured at 1440 on the publish list, 664 -> 614, with a bare
+    # page.update() and nothing drawn, so it is not the confirmation bar and not the overlay. An exact
+    # itemExtent is not available (the list is a Column with scroll=AUTO, no estimated extent) and a stable
+    # key on the scrolling Column was tried and did not help; both are recorded in docs/VERIFICATION.md.
+    #
+    # It is scoped to the end of the list on purpose, because that is the only place the clamp was measured:
+    # mid-list a flush leaves the offset alone (616 stays 616). So the app remembers whether the list was at
+    # its end, and puts it back there; it never writes an offset back over a list the user is part-way down.
+    scroll_state = {"pixels": None, "max": None, "moved_at": 0.0, "col": None, "at_end": False}
+
+    def on_list_scroll(e):
+        """Remember where the list is, whether it is at its end, and when it last moved."""
+        px = getattr(e, "pixels", None)
+        if px is None:
+            return
+        top = getattr(e, "max_scroll_extent", None)
+        scroll_state["pixels"] = px
+        scroll_state["moved_at"] = time.monotonic()
+        if top is not None:
+            scroll_state["max"] = top
+            scroll_state["at_end"] = px >= top - 2
+
+    def keep_scroll_position():
+        """Put the list back at its end after a flush, unless it was not there or the user is moving it.
+
+        Yanking somebody's view while their thumb is moving is worse than the jump this is fixing, so any
+        scroll inside SCROLL_GUARD_MS drops the restore entirely. The target is the end of the list rather
+        than a remembered number: the extent is intact (664 is still reachable), so the end is the honest
+        target and it cannot drift.
+        """
+        col = scroll_state["col"]
+        if col is None or not scroll_state["at_end"]:
+            return
+
+        async def later():
+            await asyncio.sleep(RESTORE_AFTER)
+            if (time.monotonic() - scroll_state["moved_at"]) * 1000 < SCROLL_GUARD_MS:
+                return
+            try:
+                await col.scroll_to(offset=-1)      # Flet: a negative offset is measured from the end
+            except Exception:
+                pass
+
+        try:
+            page.run_task(later)
+        except Exception:
+            pass
+
     def snack(msg):
         """A snackbar lifted above the navigation bar, and capped so it reads as a message.
 
@@ -272,7 +324,9 @@ def main(page: ft.Page):
                 kw["margin"] = margin(inset, 0, inset, NAV_H)
             except TypeError:
                 kw["margin"] = margin(left=inset, right=inset, top=0, bottom=NAV_H)
+        kw["on_dismiss"] = lambda e: keep_scroll_position()
         page.show_dialog(ft.SnackBar(ft.Text(msg), **kw))
+        keep_scroll_position()
 
     def open_target(path, folder=False, missing_key="no_video"):
         target = os.path.dirname(path) if folder else path
@@ -969,9 +1023,13 @@ def main(page: ft.Page):
         # at, so it stays. What looked unfinished at 1440 was the column pinned to the left with 656px of
         # nothing beside it, so the column is centred in whatever window it is in. On a phone it already
         # fills the width, so this changes nothing there.
-        return ft.Column([ft.Container(content=inner, width=fit(760))], spacing=0,
-                         scroll=ft.ScrollMode.AUTO, expand=True,
-                         horizontal_alignment=ft.CrossAxisAlignment.CENTER)
+        scroller = ft.Column([ft.Container(content=inner, width=fit(760))], spacing=0,
+                             scroll=ft.ScrollMode.AUTO, expand=True,
+                             horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                             on_scroll=on_list_scroll, scroll_interval=100)
+        # a fresh list starts at an offset nobody knows, so it must not inherit the last view's
+        scroll_state["col"], scroll_state["pixels"] = scroller, None
+        return scroller
 
     def settings_view():
         stg = config.load_settings()

@@ -1420,5 +1420,28 @@ test_ui + test_publish + test_widths + test_errors 113 passed; browser publish s
   rounding in the layout rather than the bar's paint. Taking the bar out of layout makes the question moot.
 - While the bar is up the page reports no overflowing scroller at all, so `clientHeight` and `scrollHeight` do
   not merely fail to show this defect - they stop describing the thing being measured.
+- **Fixed as a workaround, not as the design.** `snack()` remembers whether the publish list is at its end
+  and, after the flush, puts it back there. The two honest causes were tried first and both were eliminated
+  by measurement: an exact extent (`itemExtent`) is not available because the list is a `Column` with
+  `scroll=AUTO`, which builds every child, and a stable key on the scrolling Column was added and the offset
+  still went 664 -> 614. What was left is a workaround, and it is labelled one here and in the commit.
+- Why the target is the end of the list rather than the remembered number: the extent is intact, so the end
+  is the honest target and cannot drift, and the clamp was only ever measured at the end (mid-list 616 stays
+  616). A restore that wrote an offset back over a list the user was part-way down would be worse than the
+  jump it fixes, so it never runs unless the list was at its end.
+- Two traps found while building it, both of which cost a run each. `scroll_to` is a coroutine in Flet 1.1.4:
+  calling it without awaiting returns a coroutine that never runs and raises nothing, which reads on the
+  screen as "the API does not work" rather than "the call never happened". And the clamp arrives as a
+  `ScrollType.USER` notification, so a guard built on "the user moved it" has to distrust exactly the event
+  the clamp sends; the restore therefore uses the list's own position and a quiet period rather than the
+  event type.
+- The bar closing is a second flush, and it clamps again: restoring once when the message appears puts the
+  list back at 664, and it is at 614 again once the bar has gone. `SnackBar.on_dismiss` is the hook for the
+  second one. Measured with both: 664 before the bar, 664 while it is up, 664 after it has gone.
+- The guard on the fix, measured: scrolled to a fraction of the list, pressing Schedule leaves the offset at
+  616 -> 614, which is Flutter rounding the same position, and it does not send the list to its end. The
+  width tests are unchanged by any of this: 560 centred at 1440 (x=440..999), window minus 24 at 360
+  (x=12..347), both clear of the navigation bar.
+
 - Navigating to another tab and back resets the offset to 0. Expected for a tab change; a scroll offset that
   survived a tab round trip is a defensible expectation too, and it was considered and left alone.
