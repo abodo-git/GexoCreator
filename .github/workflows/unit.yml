@@ -133,12 +133,11 @@ jobs:
             esac
           done
           echo "--- totals"
-          # Counted from the same lines the loop printed, so the summary cannot disagree with the files above
-          # it. The previous version summed the first number on each line and printed "passed 303, failed 0"
-          # with a red file sitting in the log - a summary that could not report a failure. Commas stripped
-          # first because pytest writes "1 failed, 86 passed".
+          # The parser is a file with tests (tools/ci_counts.py, tests/test_ci_counts.py), not a shell
+          # expression: the shell version printed "passed 303, failed 0" beside a red file. It exits non-zero
+          # when it counts a failure, so a totals line that disagrees with the files above it cannot pass.
           totals_ok=1
-          tr -d ',' < unit.log | awk '{ for (i = 2; i <= NF; i++) { if ($i == "passed") p += $(i-1); if ($i == "failed") f += $(i-1); if ($i == "skipped") s += $(i-1) } } END { printf "passed %d, failed %d, skipped %d\n", p, f, s; exit (f > 0) }' || totals_ok=0
+          python tools/ci_counts.py unit.log || totals_ok=0
           if [ -n "$bad" ]; then
             echo "RED:$bad"
             exit 1
@@ -148,3 +147,13 @@ jobs:
             exit 1
           fi
           echo "all files green"
+
+      - name: "discriminator: tests/test_ui.py on its own"
+        # The full pass is not the same experiment as one file. On run 47640328824 test_ui read "1 failed,
+        # 86 passed" inside the pass while it is 87 green locally; running it alone on the same runner says
+        # whether the difference is interaction between files or the environment, which are different
+        # problems with different fixes. Evidence only: the per-file step owns the verdict.
+        if: always()
+        run: |
+          set -o pipefail
+          python -m pytest tests/test_ui.py -q -p no:randomly 2>&1 | tail -30 || true
