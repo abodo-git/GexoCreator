@@ -8,6 +8,14 @@
 #
 # The rule this enforces: a suite is green only when every file in it has run in the same pass, and every
 # file's counts are in the log. A partial pass is a partial pass, never summarised as green.
+#
+# Two rules about the job itself, both learned the hard way on the first two runs:
+#   1. Every run step sets `pipefail`. A pipeline's exit status is its last command's, so
+#      `ffmpeg -version | head -1` is green whether or not ffmpeg exists - which is exactly how the first run
+#      reported its ffmpeg check passing while eleven tests failed with "ffmpeg not found on PATH".
+#   2. Evidence steps run `if: always()`. A red run that also reports how many tests were collected is worth
+#      far more than a red run that stopped at the first failing step and said nothing about the foundation.
+#      The foundation is checked first, so the log reads in the order a person debugs it.
 name: unit
 
 on:
@@ -32,53 +40,18 @@ jobs:
 
       - name: install
         run: |
+          set -o pipefail
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: install ffmpeg
-        # The runner image does not carry ffmpeg. Eleven tests need it and every one of them failed with
-        # "ffmpeg not found on PATH" on the first run of this job.
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends ffmpeg
-
-      - name: ffmpeg is present (the render tests need it, and a missing one reads as a test failure)
-        # No pipe into head: `ffmpeg -version | head -1` exits with head's status, so it passes when ffmpeg is
-        # missing. That is how the first run reported this step green while eleven tests could not find the
-        # binary - a check that cannot fail on the defect it was written for.
-        run: |
-          set -o pipefail
-          ffmpeg -version | head -1
-          which ffmpeg
-
-      - name: every test file in tests/, one pass, one line of counts each
-        # Per file, not one pytest over the tree, so the log carries "file: N passed, M failed, K skipped" for
-        # every file and the next read is a comparison instead of a fresh interpretation. A file that reports
-        # nothing at all is a failure too: that is what a module-level skip or a broken import looks like.
-        run: |
-          set -o pipefail
-          : > unit.log
-          bad=""
-          for f in tests/test_*.py; do
-            line="$(python -m pytest "$f" -q -p no:randomly 2>&1 | tail -1)"
-            [ -z "$line" ] && line="NO RESULT LINE"
-            echo "$f: $line" | tee -a unit.log
-            case "$line" in
-              *failed*|*error*|"NO RESULT LINE") bad="$bad $f" ;;
-            esac
-          done
-          if [ -n "$bad" ]; then
-            echo "RED:$bad"
-            exit 1
-          fi
-          echo "all files green"
-
-      - name: every file collected, and the test count has not shrunk
+      - name: the foundation: every file collected, and the test count has not shrunk
         # Two different failures. A file that did not run at all is caught by name; a file that ran and
         # collected nothing - a module-level skip, a renamed class, a test moved inside an `if` - is caught by
-        # the count. tests/expected_count.txt is the number collected on the first green run; it only moves up,
-        # or it moves deliberately with a new number in the same commit that adds the tests.
+        # the count. tests/expected_count.txt is the number collected on df589ae; it only moves up, or it moves
+        # deliberately with a new number in the same commit that adds the tests.
+        if: always()
         run: |
+          set -o pipefail
           python - <<'PY'
           import glob, subprocess, sys
           on_disk = sorted(glob.glob("tests/test_*.py"))
@@ -101,3 +74,38 @@ jobs:
                     f"removes them.")
               sys.exit(1)
           PY
+
+      - name: install ffmpeg
+        # The runner image does not carry ffmpeg. Eleven tests need it and every one of them failed with
+        # "ffmpeg not found on PATH" on the first run of this job.
+        run: |
+          set -o pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          which ffmpeg
+          ffmpeg -version | head -1
+
+      - name: every test file in tests/, one pass, one line of counts each
+        # Per file, not one pytest over the tree, so the log carries "file: N passed, M failed, K skipped" for
+        # every file and the next read is a comparison instead of a fresh interpretation. A file that reports
+        # nothing at all is a failure too: that is what a module-level skip or a broken import looks like.
+        if: always()
+        run: |
+          set -o pipefail
+          : > unit.log
+          bad=""
+          for f in tests/test_*.py; do
+            line="$(python -m pytest "$f" -q -p no:randomly 2>&1 | tail -1)"
+            [ -z "$line" ] && line="NO RESULT LINE"
+            echo "$f: $line" | tee -a unit.log
+            case "$line" in
+              *failed*|*error*|"NO RESULT LINE") bad="$bad $f" ;;
+            esac
+          done
+          echo "--- totals"
+          awk -F': ' '{print $2}' unit.log | sed 's/ in .*//' | awk '{p+=$1; for(i=1;i<=NF;i++){if($i=="failed")f+=$(i-1); if($i=="skipped")s+=$(i-1)}} END {printf "passed %d, failed %d, skipped %d\n", p, f, s}'
+          if [ -n "$bad" ]; then
+            echo "RED:$bad"
+            exit 1
+          fi
+          echo "all files green"
