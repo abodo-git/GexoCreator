@@ -93,3 +93,58 @@ def test_the_greedy_break_is_the_one_that_would_fail(tmp_path):
     _, lines = r._lines(title, int(min(W, H) * 0.14), "bold", max_w, 4)
     lw = [w for _, w in lines]
     assert len(lw) == 1 or lw[-1] >= 0.5 * max(lw), f"balanced gave widths {lw}"
+
+
+# ---------- a line may not end on a word that is bound to the next one
+
+from gexocreator.video.render import SceneRenderer, ASPECTS, bound_break   # noqa: E402
+
+
+@pytest.mark.parametrize("words,rtl,expected", [
+    (["يوم", "الجمعة"], True, True),          # idafa: a bare noun plus a definite one is one phrase
+    (["للنشر", "يوم"], True, False),
+    (["في", "البيت"], True, True),            # a preposition carries nothing on its own
+    (["و", "لكن"], True, True),               # nor a single-letter particle
+    (["القوة", "الهادئة"], True, False),
+    (["power", "of"], False, False),          # a line may end on "power"
+    (["of", "shipping"], False, True),        # it may not end on "of"
+    (["shipping", "on"], False, False),
+    (["on", "Fridays"], False, True),
+])
+def test_a_line_may_not_end_on_a_bound_word(words, rtl, expected):
+    assert bound_break(words, 1, rtl) is expected
+
+
+@pytest.mark.parametrize("aspect", list(ASPECTS))
+@pytest.mark.parametrize("lang,titles", [("en", EN), ("ar", AR)])
+def test_no_cover_title_breaks_a_phrase(aspect, lang, titles):
+    """The rule the rag must obey: whatever split wins, no line ends on a word the next line needs.
+    Checked on the lines the renderer actually chose, because the words carry the meaning."""
+    for title in titles:
+        W, H = ASPECTS[aspect]
+        r = SceneRenderer(W, H, lang)
+        _, lines = r._lines(title, int(min(W, H) * 0.14), "bold", int(W * 0.84), 4)
+        words = title.split()
+        seen = 0
+        for shaped, _width in lines[:-1]:
+            seen += len(shaped.split())
+            assert not bound_break(words, seen, r.rtl), (
+                f"{lang} {aspect} {title!r}: the break ends on {words[seen-1]!r}, which the next line needs "
+                f"(lines: {[x for _, x in lines]})")
+
+
+def test_the_case_that_was_wrong_at_2_3():
+    """It read القوة الهادئة / للنشر يوم / الجمعة: 'للنشر يوم' says nothing on its own. The phrase
+    يوم الجمعة has to stay in one line."""
+    title = "القوة الهادئة للنشر يوم الجمعة"
+    W, H = ASPECTS["2:3"]
+    r = SceneRenderer(W, H, "ar")
+    _, lines = r._lines(title, int(min(W, H) * 0.14), "bold", int(W * 0.84), 4)
+    counts = [len(shaped.split()) for shaped, _w in lines]
+    assert sum(counts) == len(title.split()), f"the lines lost or gained words: {counts}"
+    cuts, acc = [], 0
+    for c in counts[:-1]:
+        acc += c
+        cuts.append(acc)
+    # "يوم" is the fourth word: a cut there is the break that read as nonsense
+    assert 4 not in cuts, f"يوم is still split from الجمعة, line word counts {counts}"

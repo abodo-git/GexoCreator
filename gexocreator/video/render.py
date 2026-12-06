@@ -21,6 +21,38 @@ FUNCTION_WORDS = {
            "ذلك", "تلك", "التي", "الذي", "كان", "كانت", "هو", "هي", "ما", "لا", "أن", "إن",
            "يجب", "ينبغي", "يمكن", "سوف", "لم", "لن"},
 }
+# A line may not end on a word that is bound to the word after it: the break turns one phrase into two
+# half-phrases. "القوة الهادئة" / "للنشر يوم" / "الجمعة" is not an ugly rag, it is wrong - "للنشر يوم" on its
+# own says nothing. Same rule in both languages, because it is the same mistake.
+BOUND_EN = set("of the a an and or to in for with on at by from as but nor than that which".split())
+BOUND_AR = {"في", "من", "إلى", "على", "عن", "مع", "و", "أو", "ثم", "لكن", "بل", "لا", "ما", "أن", "إن",
+            "قد", "لم", "لن", "هذا", "هذه", "ذلك", "تلك", "التي", "الذي", "كل", "بين", "عند"}
+AR_ARTICLE = "ال"
+
+
+def _bare(word: str) -> str:
+    return word.strip('"\'»)”,،.؟!?:;()[]«').lower()
+
+
+def bound_break(words, i: int, rtl: bool) -> bool:
+    """True when a line may not end between words[i-1] and words[i].
+
+    Arabic adds two rules the parent sentence needs: a word that is a preposition, a conjunction or a
+    single-letter particle carries nothing on its own, and a bare noun followed by a definite one is one
+    construct (idafa) - "يوم" + "الجمعة" is a single phrase and splitting it is an error, not a preference.
+    """
+    if i <= 0 or i >= len(words):
+        return False
+    a, b = _bare(words[i - 1]), _bare(words[i])
+    if not a or not b:
+        return False
+    if not rtl:
+        return a in BOUND_EN
+    if len(a) == 1 or a in BOUND_AR:
+        return True
+    return not a.startswith(AR_ARTICLE) and b.startswith(AR_ARTICLE)
+
+
 FPS = 24
 LEAD, TAIL, TRANS = 0.35, 0.5, 0.6
 DUCK = 0.5          # the bed's gain under narration (about -6 dB)
@@ -178,8 +210,10 @@ class SceneRenderer:
         no opinion about a short line in the middle: the Arabic long title at 2:3 came out 716 / 346 / 640,
         a stub of a word floating between air on both sides, which reads worse in Arabic than in Latin
         because the eye is following a joined line. A split whose last line is under half the widest is
-        still rejected as a widow, and the fewest lines that fit max_w still win. Word-pair widths are
-        computed once. Returns (lines, widest) or (None, widest) when even the evenest split is too wide."""
+        still rejected as a widow, and the fewest lines that fit max_w still win. A break that would end a
+        line on a word the next line needs (bound_break) is refused across every line count, because that is
+        wrong rather than ugly. Word-pair widths are computed once. Returns (lines, widest) or
+        (None, widest) when even the evenest split is too wide."""
         n = len(words)
         if n > 14:
             return None, 0.0                # too many splits to enumerate; the caller falls back to greedy
@@ -187,7 +221,7 @@ class SceneRenderer:
         for i in range(n):
             for j in range(i + 1, n + 1):
                 Wd[i][j] = f.getlength(shape(" ".join(words[i:j]), self.rtl))
-        fit, any_ = {}, {}
+        fit, unb, any_ = {}, {}, {}     # splits that fit: phrase-safe, and all of them (fit = the fallback)
         for mask in range(1 << (n - 1)):
             cuts = [0] + [j + 1 for j in range(n - 1) if mask >> j & 1] + [n]
             k = len(cuts) - 1
@@ -196,21 +230,30 @@ class SceneRenderer:
             widths = [Wd[cuts[i]][cuts[i + 1]] for i in range(k)]
             widest, thinnest = max(widths), min(widths)
             widow = k > 1 and widths[-1] < 0.5 * widest
-            rough = (1 if widow else 0, round(widest))
-            if k not in any_ or rough < any_[k][0]:
-                any_[k] = (rough, cuts, widest)
+            bound = any(bound_break(words, c, self.rtl) for c in cuts[1:-1])
+            rough = (1 if (bound or widow) else 0, round(widest))
+            if k not in fit or rough < fit[k][0]:
+                fit[k] = (rough, cuts, widest)
             if widest <= max_w:            # the best-looking break among those that actually fit
-                # a short line in the middle is a hole in the block, so it is rejected before any
-                # question of spread: 716 / 346 / 640 read badly however even the other two lines are
+                # a short line in the middle is a hole in the block, so it is scored below a widow:
+                # 716 / 346 / 640 read badly however even the other two lines are
                 stub = k > 2 and min(widths[1:-1]) < 0.6 * widest
                 score = (1 if widow else 0, 1 if stub else 0, round(widest - thinnest), round(widest))
-                if k not in fit or score < fit[k][0]:
-                    fit[k] = (score, cuts, widest)
-        for k in range(1, min(max_lines, n) + 1):
-            if k in fit:
-                cuts = fit[k][1]
-                return [" ".join(words[cuts[i]:cuts[i + 1]]) for i in range(k)], fit[k][2]
-        narrowest = min((v[2] for v in any_.values()), default=0.0)
+                if k not in any_ or score < any_[k][0]:
+                    any_[k] = (score, cuts, widest)
+                if not bound and (k not in unb or score < unb[k][0]):
+                    unb[k] = (score, cuts, widest)
+        # A break that splits a phrase is wrong, not ugly, so it is a gate across every line count: the
+        # fewest lines win among the phrase-safe splits, and only a title with no phrase-safe split at all
+        # falls back to one that splits a phrase.
+        for table in (unb, any_):
+            for k in range(1, min(max_lines, n) + 1):
+                if k in table:
+                    cuts = table[k][1]
+                    return [" ".join(words[cuts[i]:cuts[i + 1]]) for i in range(k)], table[k][2]
+        # nothing fits: hand back the narrowest widest line over every split, phrase-safe or not, so the
+        # caller's shrink step has a number to shrink against instead of dropping to greedy at full size
+        narrowest = min((v[2] for v in fit.values()), default=0.0)
         return None, narrowest
 
     def _lines(self, text, size, weight, max_w, max_lines):

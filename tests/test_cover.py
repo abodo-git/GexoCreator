@@ -135,3 +135,15 @@ def test_the_title_holds_contrast_over_a_real_photograph(tmp_path, aspect, lang,
     ratio = 1.05 / (worst + 0.05)
     assert ratio >= 7.0, (f"{lang} {aspect}: worst local background beside the title has luminance "
                           f"{worst:.3f}, contrast {ratio:.1f}:1 (want 7)")
+
+
+@pytest.mark.parametrize("blank", ["", "   ", "\t\n"])
+@pytest.mark.parametrize("aspect", ["16:9", "9:16"])
+def test_a_blank_title_still_renders_a_cover(tmp_path, blank, aspect):
+    """A field somebody can blank is a field somebody will blank: render_cover used to raise on
+    rows.min() when the title was empty."""
+    p = Project(title=blank, lang="en", aspect=aspect, scenes=[Scene(style=0)])
+    out = render_cover(p, str(tmp_path / "blank.png"))
+    a = np.asarray(Image.open(out).convert("RGB"))
+    assert a.shape[:2] == (ASPECTS[aspect][1], ASPECTS[aspect][0])
+    assert a.std() > 2, "the frame is a flat colour, not a cover"
