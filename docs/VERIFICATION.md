@@ -991,6 +991,31 @@ Suite after the change: 262 passed (test_ui 112, cover 59, music/rtl/scheduler/t
 wrap/secrets 35, browser first-run 2). test_frame_geometry, test_pipeline and test_publish were not
 re-run in this pass; the diff touches no rendering code and they were green at b40bc14.
 
+## 2026-12-06 - one message beside the field, and a form that fits a 360px phone
+
+Follow-up to the block above, on the review that the fix said the same sentence twice.
+
+At 1440 the warning was on the screen twice: inline beside the field and again in the snackbar at the
+bottom. At 360 it was worse: the snackbar sat on top of the Generate button the message tells you to
+press, while the field it named was above the fold. Two copies is clutter, and a message covering the
+control it names is a worse defect than the one it was fixing.
+
+Now: one line under the idea box does both jobs, grey while it is telling you what to type and red
+when it is telling you why nothing happened. No snackbar. On an empty press the form scrolls back to
+the field and the cursor lands in it. The phone layout puts two controls to a row, and the long
+"Informative" label keeps a 200px box because at 150 it was clipped to "Informativ" by its own frame.
+
+Measured at 360x800, after pressing Generate on an empty form: idea field y 81-159, warning line
+y 161-195, Generate button y 539-571, viewport 800, no scroller (the form fits, scrollHeight equals
+clientHeight), and a hit test at the button's centre lands on the button itself. At 1440x900 the same
+three are on screen with the button at y 522-554. Both widths: no project file written.
+
+Tests: tests/browser/test_first_run.py gained a 360x800 test that asserts the field, the warning and
+the button are each fully inside the viewport, that the warning box does not overlap the button box,
+and that a hit test at the button's centre lands on the button, which is the check that catches a
+snackbar or a bar drawn over the control it names. Browser screens 8 passed, first-run 3 passed,
+test_ui plus test_widths 88 passed.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests, in three parts (about 100 s, 94 s and 52 s on one core; the whole suite takes about 250 s):
