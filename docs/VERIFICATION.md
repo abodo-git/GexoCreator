@@ -1024,6 +1024,30 @@ and that a hit test at the button's centre lands on the button, which is the che
 snackbar or a bar drawn over the control it names. Browser screens 8 passed, first-run 3 passed,
 test_ui plus test_widths 88 passed.
 
+## 2026-12-06 - the next walk: what the clock does
+
+Kept walking past the fixed form, in demo mode, 360x800: typed an idea, pressed Generate, watched
+the render (progress 11 to 84 percent in about 45 seconds, then the project screen).
+
+The next place I had to guess was the publish screen. A time field sits under the caption reading
+"Publish at 2026-12-06 10:05", and nothing on the screen says what it belongs to or whether anything
+is already scheduled. The control that uses it was a bare clock icon, repeated down eleven platform
+rows with no label, and the field sat on the same row as "Edit scenes", so it read as belonging to
+that instead.
+
+Fixed, no behaviour change: the clock is a labelled Schedule button on every row, and the time field
+now sits directly above the platform list under one line of its own ("Set a time, then press Schedule
+below."). Both languages.
+
+Measured on the 360 frame: each platform row reads name, status, then Schedule and Export pack as
+words. The help line is one line at 360; its first draft wrapped and left "want." alone on the second
+line, which is the same single-word break the warning line had, so it was shortened.
+
+Still visible on that screen and not fixed: a row says "Not linked · Direct publish" in its status
+while its only actions are Link account and Export pack, which is the next walk's first stop.
+
+Tests after the change: test_publish 22 passed, browser screens (publish) 2 passed, first-run 3 passed.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests, in three parts (about 100 s, 94 s and 52 s on one core; the whole suite takes about 250 s):

@@ -604,7 +604,8 @@ def main(page: ft.Page):
             variant_btn = ([ft.FilledTonalButton(L("render_for").format(aspect=target, platform=plat.name),
                                                 icon=ft.Icons.ASPECT_RATIO, on_click=do_variant)]
                            if target and not has_variant and p.aspect not in plat.aspects else [])
-            trail = variant_btn + [ft.IconButton(ft.Icons.SCHEDULE, tooltip=L("schedule"), on_click=sched),
+            # a bare clock icon repeated down a list says nothing; the word does
+            trail = variant_btn + [ft.TextButton(L("schedule"), icon=ft.Icons.SCHEDULE, on_click=sched),
                      ft.FilledTonalButton(L("direct") if linked else L("export"), on_click=act)]
             if plat.mode == "direct" and not linked:
                 trail.insert(0, ft.TextButton(L("link"), on_click=link_dlg))
@@ -657,11 +658,13 @@ def main(page: ft.Page):
             threading.Thread(target=work, daemon=True).start()
 
         host_btn = [ft.TextButton(L("rerender_host"), icon=ft.Icons.CLOUD_UPLOAD, on_click=rerender_host)] if host_url else []
-        when_row = ft.Container(ft.Row([ft.TextButton(L("edit"), icon=ft.Icons.EDIT, on_click=to_edit), when] + host_btn, wrap=True),
+        when_row = ft.Container(ft.Row([ft.TextButton(L("edit"), icon=ft.Icons.EDIT, on_click=to_edit)] + host_btn, wrap=True),
                                 padding=ft.Padding(0, 16, 0, 0))
         # the whole screen scrolls as one column: with the header fixed and only the platform list scrolling,
         # a phone left the list about 280px (193px of scroll viewport) under a 540px header
-        return ft.Column([head] + top + [info, when_row] + rows, spacing=6, scroll=ft.ScrollMode.AUTO, expand=True)
+        # the time field belongs to the Schedule button on each row, so it sits with them and says so
+        sched_box = ft.Column([ft.Text(L("when_help"), size=12, color=ft.Colors.OUTLINE), when], spacing=4, tight=True)
+        return ft.Column([head] + top + [info, when_row, sched_box] + rows, spacing=6, scroll=ft.ScrollMode.AUTO, expand=True)
 
     def settings_view():
         stg = config.load_settings()
