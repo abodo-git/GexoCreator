@@ -1,0 +1,63 @@
+# The whole unit suite, in one pass, on every push.
+#
+# Why this exists: on 6 Dec the suite was red on a tree that had already been pushed - two tests asserted
+# behaviour that had just been changed, so they went red on the fix and would have gone green on the defect.
+# Nobody saw it because the suite had not been run in one pass: the local box caps a single command at 120s
+# and the slow files (cover, host, live_client, music, pipeline, timing - the ffmpeg and network ones) do not
+# fit in that with the rest.
+#
+# The rule this enforces: a suite is green only when every file in it has run in the same pass. A partial
+# pass is a partial pass, never summarised as green.
+name: unit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GEXO_X264_PRESET: ultrafast
+      GEXO_NO_TICKER: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: ffmpeg is present (the render tests need it, and a missing one reads as a test failure)
+        run: ffmpeg -version | head -1
+
+      - name: every test file in tests/, in one pass
+        run: |
+          set -o pipefail
+          python -m pytest tests --ignore=tests/browser -q -p no:randomly --durations=10 2>&1 | tee unit.log
+          echo "--- files that ran:"
+          grep -c '^tests/' unit.log || true
+
+      - name: no file was skipped without being named
+        # A suite that collects fewer files than exist is the failure this job is here to catch, so it is
+        # asserted rather than assumed: every tests/test_*.py on disk must appear in pytest's collection.
+        run: |
+          python - <<'PY'
+          import glob, subprocess, sys
+          on_disk = sorted(glob.glob("tests/test_*.py"))
+          out = subprocess.run([sys.executable, "-m", "pytest", "tests", "--ignore=tests/browser",
+                                "--collect-only", "-q", "-p", "no:randomly"],
+                               capture_output=True, text=True).stdout
+          missing = [f for f in on_disk if f not in out]
+          print(f"{len(on_disk)} test files on disk, {len(on_disk) - len(missing)} collected")
+          if missing:
+              print("NOT COLLECTED: " + ", ".join(missing))
+              sys.exit(1)
+          PY
