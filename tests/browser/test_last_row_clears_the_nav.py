@@ -10,7 +10,7 @@ check: with the footer made to overlay the body and left at its normal height, t
 so it is that space and not the layout that keeps the row off the footer. Someone tidying a stray spacer out
 of the content would remove the thing this check quietly relies on, and the 8px line is only a backstop.
 """
-from .harness import seed_project
+from .harness import TITLE_WITH_TRAILING_COMMA, seed_project
 from .test_publish_edges import _lum, _settled_frame_and_nodes
 
 W, H = 1440, 900
@@ -29,7 +29,7 @@ def _ink_bottom(im, box, bg):
 
 
 def test_the_last_platform_row_scrolls_clear_of_the_navigation_bar(app_factory):
-    a = app_factory(seed=lambda home: seed_project(home, title="Words project,", with_video=True),
+    a = app_factory(seed=lambda home: seed_project(home, title=TITLE_WITH_TRAILING_COMMA, with_video=True),
                     lang="en", size={"width": W, "height": H})
     a.click_label("Words project")
     a.page.wait_for_timeout(1800)

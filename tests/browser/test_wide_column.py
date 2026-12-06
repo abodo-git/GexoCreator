@@ -7,7 +7,7 @@ nothing beside it, and the platform rows were inset from the caption box above t
 content padding - a name starting 15px right of the caption's edge and buttons stopping 24px short of its
 right edge.
 """
-from .harness import seed_project
+from .harness import TITLE_WITH_TRAILING_COMMA, seed_project
 from .test_publish_edges import _settled_frame_and_nodes
 
 W, H = 1440, 900
@@ -16,7 +16,7 @@ LEFT = (W - COL) // 2          # where a centred 760 column starts in a 1440 win
 
 
 def test_the_column_is_centred_at_1440_and_the_rows_span_it_edge_to_edge(app_factory):
-    a = app_factory(seed=lambda home: seed_project(home, title="Words project,", with_video=True),
+    a = app_factory(seed=lambda home: seed_project(home, title=TITLE_WITH_TRAILING_COMMA, with_video=True),
                     lang="en", size={"width": W, "height": H})
     a.click_label("Words project")
     a.page.wait_for_timeout(1800)
@@ -56,7 +56,7 @@ def test_a_project_row_sits_in_the_same_centred_column(app_factory):
     project view had before its column was centred, and the two views have to agree on where the column is:
     a row whose title starts somewhere other than the caption box's left edge reads as a different app.
     """
-    a = app_factory(seed=lambda home: seed_project(home, title="Words project,", with_video=True),
+    a = app_factory(seed=lambda home: seed_project(home, title=TITLE_WITH_TRAILING_COMMA, with_video=True),
                     lang="en", size={"width": W, "height": H})
     a.page.wait_for_timeout(2500)
     im, nodes, moved = _settled_frame_and_nodes(a)
@@ -77,7 +77,7 @@ def test_the_new_project_form_starts_on_the_same_left_edge(app_factory):
     column's left edge, not at the window's. At 1440 the form used to start at x=24 with the window's whole
     width behind it.
     """
-    a = app_factory(seed=lambda home: seed_project(home, title="Words project,", with_video=True),
+    a = app_factory(seed=lambda home: seed_project(home, title=TITLE_WITH_TRAILING_COMMA, with_video=True),
                     lang="en", size={"width": W, "height": H})
     a.page.wait_for_timeout(2000)
     a.click_label("New project")
@@ -118,7 +118,7 @@ def test_the_new_project_form_starts_on_the_same_left_edge(app_factory):
 def test_the_edit_scenes_view_is_in_the_column_too(app_factory):
     """The fifth view. Its scene fields are sized for about 720px, so inside the 760 column they fit; the
     thing to hold is that the column starts where every other view's does."""
-    a = app_factory(seed=lambda home: seed_project(home, title="Words project,", with_video=True),
+    a = app_factory(seed=lambda home: seed_project(home, title=TITLE_WITH_TRAILING_COMMA, with_video=True),
                     lang="en", size={"width": W, "height": H})
     a.page.wait_for_timeout(1800)
     a.click_label("Words project")

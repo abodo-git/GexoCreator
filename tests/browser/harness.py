@@ -6,6 +6,17 @@ and what a tap does. The unit tests stop at the widget tree, and every browser-l
 project has had was invisible there.
 
 A machine without Playwright or Chrome skips them instead of failing, so `pytest` still runs.
+
+Two habits live in this file because both cost a round trip to learn.
+
+Every frame keeps a caption beside it - `<frame>.png.txt` - saying which test took it and what it proves.
+A frame is evidence, and evidence with no caption is read by whoever happens to open it: a reviewer read a
+pale bar in one of these frames as a stray overlay and asked for it to be fixed, when it was the app's own
+confirmation and the frame was the proof that the sentence was on the screen.
+
+And when a frame shows something unexpected, the first question is whether the app drew it or the capture
+did. Take the frame twice: once right after the action, once a few seconds later. A snackbar is gone by the
+second frame; a layout defect is in both. That is one probe, and it settles what an argument cannot.
 """
 from __future__ import annotations
 import json, os, socket, subprocess, sys, tempfile, time
@@ -165,8 +176,12 @@ class AppPage:
         except Exception:
             pass
 
-    def shot(self, path: str):
-        """A picture of the screen, with the pointer parked so no tooltip is in it.
+    def shot(self, path: str, proves: str = ""):
+        """A picture of the screen, with the pointer parked so no tooltip is in it, and a caption beside it.
+
+        `proves` is what this frame is evidence of - the assertion it belongs to, in a sentence. The caption
+        goes next to the frame as `<frame>.png.txt` with the test that took it, so a frame can be read later
+        without the test beside it.
 
         The tests name their frames under /downloads, which exists on the box they were written on and
         nowhere else: on the runner that path raised PermissionError inside a test that was otherwise
@@ -181,7 +196,22 @@ class AppPage:
         out = os.path.join(root, os.path.basename(path))
         self.park_pointer()
         self.page.screenshot(path=out)
+        test = os.environ.get("PYTEST_CURRENT_TEST", "").replace(" (call)", "") or "not under pytest"
+        with open(out + ".txt", "w", encoding="utf-8") as cap:
+            cap.write(f"frame: {os.path.basename(out)}\n")
+            cap.write(f"test: {test}\n")
+            cap.write(f"proves: {proves or 'what its test asserts'}\n")
         return out
+
+
+# A project title that ends in punctuation, on purpose.
+#
+# Two review rounds went on the trailing comma in the Arabic queue row, because a fixture title ending in a
+# comma reads in a frame like a separator the row added. It is not: the row prints the title verbatim inside
+# one isolate, so the comma is part of the name and stays where the user typed it - pulling it out would
+# move it to the other side of the line in right-to-left flow. Keeping a title with punctuation in the seed
+# holds that rule; the name below is what says the comma is deliberate, so nobody has to measure it again.
+TITLE_WITH_TRAILING_COMMA = "Words project,"
 
 
 def seed_project(home: str, **over) -> str:

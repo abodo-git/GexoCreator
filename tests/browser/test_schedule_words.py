@@ -15,7 +15,7 @@ the cancel button and off the 360px screen edge, which is why the row has a word
 import json
 import os
 
-from .harness import seed_project
+from .harness import TITLE_WITH_TRAILING_COMMA, seed_project
 from .test_publish_edges import _lum, _rows, _settled_frame_and_nodes
 from .test_publish_fold import page_bg
 
@@ -140,7 +140,7 @@ def test_the_stranded_dot_rule_reads_a_dot_and_a_comma_differently():
 
 
 def test_the_reminder_wording_is_on_the_screen_at_360_and_fits_its_row(app_factory):
-    a = app_factory(seed=lambda home: seed_project(home, title="Words project,", with_video=True),
+    a = app_factory(seed=lambda home: seed_project(home, title=TITLE_WITH_TRAILING_COMMA, with_video=True),
                     size={"width": W, "height": 800})
     a.click_label("Words project")
     a.page.wait_for_timeout(1500)
@@ -164,7 +164,7 @@ def test_the_reminder_wording_is_on_the_screen_at_360_and_fits_its_row(app_facto
     a.page.wait_for_timeout(900)
     assert a.wait_for_text(KIND, timeout=6), (
         f"the snackbar did not say {KIND!r}; the screen says: {a.texts()[:600]}")
-    shot = a.shot(SHOT)
+    shot = a.shot(SHOT, proves="the confirmation sentence is on the screen, in the bar above the navigation bar")
 
     a.click_label("Projects")
     a.page.wait_for_timeout(1800)
@@ -291,7 +291,7 @@ def test_the_arabic_phone_row_keeps_its_order_and_its_date(app_factory):
     aside name and its suffix inside out. Three things are read here: the lines keep their order top to
     bottom, the date is the isolated left-to-right string it should be, and every line still clears the
     cancel button."""
-    a = app_factory(seed=lambda home: seed_project(home, title="Words project,", with_video=True),
+    a = app_factory(seed=lambda home: seed_project(home, title=TITLE_WITH_TRAILING_COMMA, with_video=True),
                     lang="ar", size={"width": W, "height": 800})
     a.click_label("Words project")
     a.page.wait_for_timeout(1500)
@@ -311,7 +311,7 @@ def test_the_arabic_phone_row_keeps_its_order_and_its_date(app_factory):
     a.page.wait_for_timeout(900)
     assert a.wait_for_text(AR["said"], timeout=6), (
         f"the Arabic snackbar did not say {AR['said']!r}; the screen says: {a.texts()[:600]}")
-    said = a.shot("/downloads/schedule_words_ar_360.png")
+    said = a.shot("/downloads/schedule_words_ar_360.png", proves="the Arabic confirmation sentence is on the screen, in the bar above the navigation bar")
 
     a.click_label(AR["projects"])
     a.page.wait_for_timeout(1800)
@@ -358,7 +358,7 @@ def test_the_arabic_when_row_is_two_fields_and_each_holds_one_run(app_factory):
     typed into the right-hand box and the time into the left, Schedule is pressed, and the screen has to
     answer with that date - the only reading of the row that can produce it.
     """
-    a = app_factory(seed=lambda home: seed_project(home, title="Words project,", with_video=True),
+    a = app_factory(seed=lambda home: seed_project(home, title=TITLE_WITH_TRAILING_COMMA, with_video=True),
                     lang="ar", size={"width": W, "height": 800})
     a.click_label("Words project")
     a.page.wait_for_timeout(1500)
@@ -455,7 +455,7 @@ def test_the_arabic_when_row_is_two_fields_and_each_holds_one_run(app_factory):
         f"the screen says: {a.texts()[:600]}")
     assert a.has_text(AR_DATE), (
         f"the snackbar does not carry the date that was typed into the right-hand box: {a.texts()[:600]}")
-    said = a.shot("/downloads/schedule_words_ar_fields_said_360.png")
+    said = a.shot("/downloads/schedule_words_ar_fields_said_360.png", proves="the confirmation names the date typed into the right-hand field, in the bar above the navigation bar")
     print(f"\nArabic when row: {_box(left2)} | {_box(right2)}; ink {widths}; hints {hints}; "
           f"frames {empty_shot}, {shot} and {said}")
 
@@ -468,7 +468,7 @@ def test_the_arabic_queue_row_at_1440_keeps_its_date_whole(app_factory):
     line break. At 1440 the row is wide enough that a split would be a layout choice rather than a shortage
     of room, which is exactly the case worth pinning.
     """
-    a = app_factory(seed=lambda home: seed_project(home, title="Words project,", with_video=True),
+    a = app_factory(seed=lambda home: seed_project(home, title=TITLE_WITH_TRAILING_COMMA, with_video=True),
                     lang="ar", size={"width": 1440, "height": 900})
     a.click_label("Words project")
     a.page.wait_for_timeout(1500)
