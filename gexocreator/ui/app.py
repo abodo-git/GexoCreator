@@ -463,6 +463,9 @@ def main(page: ft.Page):
                             bgcolor=ft.Colors.with_opacity(0.10, ft.Colors.AMBER))
 
     def new_view():
+        # One number for the width of everything in this form: the idea box, the two-column rows and the
+        # progress bar. The idea box used to take its own intrinsic width and the bar had none, so the bar
+        # ran 461px wider than the fields it reports on and every element had its own right edge.
         idea = ft.TextField(label=L("idea"), multiline=True, min_lines=2, max_lines=4,
                             value=st.get("host_idea", ""), hint_text=L("idea_example"))
         # one line under the box, always the same line: what to type, or why nothing happened
@@ -474,6 +477,8 @@ def main(page: ft.Page):
                 return 200
             return max(150, (avail - 12) // 2)
         w2 = pair_w()
+        form_w = fit(2 * w2 + 10)     # both columns plus the row spacing: the form's own width
+        idea.width = form_w
         lang = ft.Dropdown(label=L("language"), value="en" if st["lang"] == "en" else "ar", width=w2,
                            options=[ft.DropdownOption("en", "English"), ft.DropdownOption("ar", "العربية")])
         aspect = ft.Dropdown(label=L("aspect"), value="16:9", width=w2, options=[ft.DropdownOption(a) for a in ("16:9", "9:16", "1:1", "4:5", "2:3")])
@@ -493,7 +498,7 @@ def main(page: ft.Page):
                          on_change=lambda e: st.update(demo=bool(e.control.value)))
         hook_sw = ft.Switch(label=L("hook_first"), value=bool(st.get("hook_first", True)),
                             on_change=lambda e: st.update(hook_first=bool(e.control.value)))
-        bar = ft.ProgressBar(value=0, visible=False, width=fit(760))
+        bar = ft.ProgressBar(value=0, visible=False, width=form_w)
         status = ft.Text("")
         # Two Texts, not one with a newline: a single Text is one bidi paragraph, and the ids would be
         # laid out as part of the Arabic sentence above them. Split, each line is its own paragraph and
@@ -1003,7 +1008,7 @@ def main(page: ft.Page):
                                  ft.IconButton(ft.Icons.DELETE_OUTLINE, tooltip=L("delete_scene"),
                                                disabled=len(p.scenes) <= 1,
                                                on_click=lambda e, i=i: del_scene(i))], spacing=4))
-        bar = ft.ProgressBar(value=0, visible=False, width=fit(760))
+        bar = ft.ProgressBar(value=0, visible=False, width=fit(720))   # the narration box's width: the bar reports on it
         status = ft.Text("")
         btn = ft.FilledButton(L("rerender"), icon=ft.Icons.REFRESH)
         add_btn = ft.TextButton(L("add_scene"), icon=ft.Icons.ADD, on_click=add_scene)

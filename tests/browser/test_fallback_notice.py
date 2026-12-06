@@ -26,6 +26,35 @@ def _idea_box(a):
     return box
 
 
+def _field_box(a):
+    """The idea field's own box, read off the screen instead of written into the test. Flet 1.1.4 puts
+    no semantics node of its own on a multiline field's label, but the textarea it mounts for typing sits
+    inside the control's box, so the parent element is the field."""
+    js = """() => { const t = document.querySelector('textarea');
+                      if (!t || !t.parentElement) return null;
+                      const r = t.parentElement.getBoundingClientRect();
+                      return {x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height)}; }"""
+    box = a.page.evaluate(js)
+    assert box, f"no idea field on the new-project screen: {a.texts()[:300]}"
+    return box
+
+
+def _bar_matches_field(a, width):
+    """The bar reports on the form, so its width is the form column's width and the two share an edge.
+    Both numbers are read here, so a change that widens the form carries the bar with it and a change
+    that widens only one of them is red."""
+    bars = [n for n in a.nodes() if n["role"] == "progressbar"]
+    assert bars, "no progress bar in the semantics tree: " + str(sorted({n["role"] for n in a.nodes()}))
+    bar = max(bars, key=lambda b: b["w"])
+    field = _field_box(a)
+    assert abs(bar["w"] - field["w"]) <= 1, (
+        f"at {width} the bar is {bar['w']}px wide and the field it reports on is {field['w']}px: {bar} vs {field}")
+    assert abs((bar["x"] + bar["w"]) - (field["x"] + field["w"])) <= 1, (
+        f"at {width} the bar and the field do not share an edge: bar {bar['x']}..{bar['x'] + bar['w']}, "
+        f"field {field['x']}..{field['x'] + field['w']}")
+    return bar, field
+
+
 def _start_a_run_that_falls_back(app_factory, size, lang="ar"):
     stub = Stub()
     stub.scripts = [(503, BUSY), GOOD]
@@ -69,6 +98,7 @@ def test_the_swap_is_said_on_screen_with_the_two_ids_readable(app_factory):
     # the bar and the label are two numbers on one visual, so the label says both and the bar is the
     # whole run's: 17% of the video stage is about 72% of the work, which is what the bar draws
     assert "من العمل" in a.texts(), "the label does not say which number the bar is: " + a.texts()[:300]
+    _bar_matches_field(a, 360)
     a.shot("/downloads/fallback_notice_360.png")
 
 
@@ -80,8 +110,8 @@ def test_the_swap_is_said_on_screen_at_desktop_width_too(app_factory):
     assert 0 <= node["x"] and node["x"] + node["w"] <= 1440, f"the ids run off the screen at 1440: {node}"
     # the bar used to have no width cap while every field beside it was capped at 760, so at 1440 it
     # spanned the window and read as unrelated to the form. It is capped like everything else now.
-    bars = [n for n in a.nodes() if n["role"] == "progressbar"]
-    assert bars, "no progress bar in the semantics tree: " + str(sorted({n['role'] for n in a.nodes()}))
-    widest = max(b["w"] for b in bars)
-    assert widest <= 780, f"the bar is {widest}px wide at 1440 while the form is capped at 760: {bars}"
+    # the bar has to be the width of the fields it reports on, not merely capped: the requirement is
+    # alignment, so the test reads the field's width off the screen and compares rather than asserting a
+    # number of its own. A future change that widens the form carries the bar with it.
+    _bar_matches_field(a, 1440)
     a.shot("/downloads/fallback_notice_1440.png")
