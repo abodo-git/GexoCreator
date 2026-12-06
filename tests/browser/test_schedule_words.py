@@ -268,6 +268,16 @@ def _replace_field(a, node, text):
     a.page.wait_for_timeout(400)
 
 
+def _clear_field(a, node):
+    """Empty a box the way a person would: click it, go to the end, delete what is there."""
+    a.page.mouse.click(node["x"] + node["w"] // 2, node["y"] + node["h"] // 2)
+    a.page.wait_for_timeout(600)
+    a.page.keyboard.press("End")
+    for _ in range(24):
+        a.page.keyboard.press("Backspace")
+    a.page.wait_for_timeout(400)
+
+
 def _fill_arabic_when(a, nodes):
     """Type the date into the right-hand box and the time into the left one. Returns the two boxes."""
     left, right = _when_boxes(nodes)
@@ -354,7 +364,37 @@ def test_the_arabic_when_row_is_two_fields_and_each_holds_one_run(app_factory):
     a.page.wait_for_timeout(1500)
 
     _, nodes, _ = _settled_frame_and_nodes(a)
-    left, right = _fill_arabic_when(a, nodes)
+    left, right = _when_boxes(nodes)
+    assert right["w"] > left["w"], (
+        f"the date box has to be the wider one before anything is typed: {_box(left)} {_box(right)}")
+
+    # the empty boxes first: a hint only shows once a person has cleared the value, and a hint that sits
+    # somewhere other than where the value will sit is a defect that the filled state hides
+    _clear_field(a, right)
+    _clear_field(a, left)
+    lbl = next((n for n in nodes if n["label"] == AR["when"] and n["h"] < 30), None)
+    assert lbl, "no label above the two fields"
+    a.page.mouse.click(lbl["x"] + lbl["w"] // 2, lbl["y"] + lbl["h"] // 2)
+    a.page.wait_for_timeout(500)
+    im0, nodes0, moved0 = _settled_frame_and_nodes(a)
+    assert not moved0, "the canvas was still moving when the empty boxes were read"
+    left0, right0 = _when_boxes(nodes0)
+    assert (left0["y"], left0["h"]) == (left["y"], left["h"]), (
+        f"the time box changed size when it was emptied: {_box(left)} became {_box(left0)}")
+    assert (right0["y"], right0["h"]) == (right["y"], right["h"]), (
+        f"the date box changed size when it was emptied: {_box(right)} became {_box(right0)}")
+    empty_shot = a.shot("/downloads/schedule_words_ar_fields_empty_360.png")
+    bg0 = page_bg(im0)
+    hints = {}
+    for name, n in (("time", left0), ("date", right0)):
+        x0, x1 = n["x"] + 6, n["x"] + n["w"] - 6
+        bands = _bands(im0, (n["x"], n["y"] + 6, n["x"] + n["w"], n["y"] + n["h"] - 6), x0, x1, bg0)
+        assert len(bands) == 1, f"the empty {name} box shows {len(bands)} lines: {bands}"
+        cols = _cols(im0, bands[0], x0, x1, bg0)
+        assert cols, f"the empty {name} box shows no hint at all: {_box(n)}"
+        hints[name] = cols[-1]
+
+    left, right = _fill_arabic_when(a, nodes0)
 
     # click the label above the boxes to take the focus out of the field: a blinking caret changes the
     # frame every half second, and a frame that never settles cannot be measured
@@ -389,6 +429,11 @@ def test_the_arabic_when_row_is_two_fields_and_each_holds_one_run(app_factory):
         cols = _cols(im, bands[0], x0, x1, bg)
         assert cols, f"the {name} box {_box(n)} is empty"
         widths[name] = cols[-1] - cols[0] + 1
+        # the hint has to sit where the value sits. Not at a fixed distance from the box's edge: the field
+        # has its own inner padding, so the honest comparison is the hint against the value in the same box
+        assert abs(hints[name] - cols[-1]) <= 4, (
+            f"the {name} hint ends at {hints[name]}px but its value ends at {cols[-1]}px, so the hint does "
+            f"not sit where the value does: {_box(n)}")
     assert widths["date"] > widths["time"] * 1.5, (
         f"the boxes do not hold a date and a time: ink is {widths}, so the right-hand box is not the "
         f"ten-character one")
@@ -409,4 +454,5 @@ def test_the_arabic_when_row_is_two_fields_and_each_holds_one_run(app_factory):
     assert a.has_text(AR_DATE), (
         f"the snackbar does not carry the date that was typed into the right-hand box: {a.texts()[:600]}")
     said = a.shot("/downloads/schedule_words_ar_fields_said_360.png")
-    print(f"\nArabic when row: {_box(left2)} | {_box(right2)}; ink {widths}; frames {shot} and {said}")
+    print(f"\nArabic when row: {_box(left2)} | {_box(right2)}; ink {widths}; hints {hints}; "
+          f"frames {empty_shot}, {shot} and {said}")
