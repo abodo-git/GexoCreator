@@ -6,3 +6,4 @@ projects/
 *.key
 .env
 tests/browser/failures/
+.units-state.json

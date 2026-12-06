@@ -1592,3 +1592,16 @@ test_ui + test_publish + test_widths + test_errors 113 passed; browser publish s
     quietly come back.
 - Nothing else in the app calls a Flet coroutine: 49 async method names were scanned across every module, and
   the only hits were the five sites above.
+
+## 2026-12-07 - the unit suite, sharded so a full pass can actually be watched ending
+
+- The whole unit suite takes several minutes here, longer than one command window, so "the full suite is
+  green" was never a claim anyone could watch being earned - and a suite nobody watches finish hides a
+  failure behind a timeout sooner or later. `tools/units.py` runs it a shard at a time: files grouped so each
+  group's measured cost lands under 80 s, each group's result recorded against the commit it ran on, and one
+  combined line printed when the last shard of that commit is green ("430 passed ... across 5 shards on
+  <head> ... the whole suite, every shard, same tree").
+- A shard counts only for the commit it ran on, so changing the tree makes the shards stale and the claim
+  honest. `run --budget N` spends one window on as many shards as fit and says which are still to come; a
+  partial run prints "N of M shards green ... NOT a full pass" and exits non-zero, so it cannot be mistaken
+  for the real thing.
