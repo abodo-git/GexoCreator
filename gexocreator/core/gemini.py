@@ -188,10 +188,27 @@ class GeminiBackend:
         self.key = key.strip()
         self.text_models = ([text_model] if text_model else []) + [m for m in TEXT_FALLBACKS if m != text_model]
         self.tts_models = ([tts_model] if tts_model else []) + [m for m in TTS_FALLBACKS if m != tts_model]
+        self._live = None      # the two lists reconciled against what this key really has, resolved once
+
+    def _models(self) -> tuple:
+        """What this key actually offers, asked once per backend.
+
+        The hardcoded lists are a seed, not a claim: a name Google retires would otherwise cost a 404 on
+        every call, forever, and a name we have never heard of could never be used. If the listing itself
+        fails (a proxy, a network blip) we keep the seed rather than refusing to work."""
+        if self._live is None:
+            try:
+                names = list_models(self.key)
+            except (GeminiError, OSError):
+                names = []
+            self._live = (pick_available(names, self.text_models) or self.text_models,
+                          pick_available(names, self.tts_models) or self.tts_models)
+        return self._live
 
     def script(self, idea: str, lang: str, tone: str, n_scenes: int = 5, hook: bool = False, note: str = "") -> dict:
         prompt = build_script_prompt(idea, lang, tone, n_scenes, hook, note)
-        r = _first_ok(self.text_models, lambda m: _post(m, self.key, {
+        text_models, _ = self._models()
+        r = _first_ok(text_models, lambda m: _post(m, self.key, {
             "contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {"responseMimeType": "application/json"}}))
         try:
@@ -201,7 +218,8 @@ class GeminiBackend:
             raise GeminiError(f"bad script response: {e}")
 
     def tts(self, text: str, voice: str, out_wav: str) -> float:
-        r = _first_ok(self.tts_models, lambda m: _post(m, self.key, {
+        _, tts_models = self._models()
+        r = _first_ok(tts_models, lambda m: _post(m, self.key, {
             "contents": [{"parts": [{"text": text}]}],
             "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": {
                 "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}}}}))

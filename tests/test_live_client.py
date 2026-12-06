@@ -61,6 +61,12 @@ class Stub:
         self.scripts = [GOOD]      # popped in order; a tuple (code, body) is returned as an HTTP error
         self.calls = []
         self.audio = None          # (bytes, mime) for the TTS answer; None means raw 24 kHz PCM
+        self.models = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite",
+                       "gemini-3.1-flash-lite", "gemini-flash-latest", "gemini-3.8-flash-tts",
+                       "gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts"]
+        self.list_code = 200
+        self.list_calls = 0
+        self.fail_text = ""        # a TTS request whose text contains this answers 429 until it is cleared
 
 
 def _make_server(stub):
@@ -68,12 +74,23 @@ def _make_server(stub):
         def log_message(self, *a):
             pass
 
+        def do_GET(self):          # listModels, which the backend asks for once
+            stub.list_calls += 1
+            if stub.list_code != 200:
+                return self._send(stub.list_code, {"error": {"code": stub.list_code, "message": "listing refused"}})
+            self._send(200, {"models": [{"name": "models/" + n} for n in stub.models]})
+
         def do_POST(self):
             n = int(self.headers.get("Content-Length", 0))
             body = json.loads(self.rfile.read(n) or b"{}")
             stub.calls.append({"path": self.path, "key": self.headers.get("x-goog-api-key"), "body": body})
             gc = body.get("generationConfig") or {}
             if gc.get("responseModalities"):
+                text = body["contents"][0]["parts"][0]["text"]
+                if stub.fail_text and stub.fail_text in text:
+                    return self._send(429, {"error": {"code": 429, "message": "quota",
+                                                      "details": [{"@type": "type.googleapis.com/google.rpc.RetryInfo",
+                                                                   "retryDelay": "30s"}]}})
                 data, mime = stub.audio or (_pcm(), "audio/L16;codec=pcm;rate=24000")
                 out = {"candidates": [{"content": {"parts": [
                     {"inlineData": {"mimeType": mime, "data": base64.b64encode(data).decode()}}]}}]}
@@ -98,10 +115,19 @@ def _make_server(stub):
 
 
 @pytest.fixture
+def fast_retry(monkeypatch):
+    """The real retry loop, without its backoff sleeps."""
+    real = gemini._first_ok
+    monkeypatch.setattr(gemini, "_first_ok",
+                        lambda models, call, rounds=3, sleep=None: real(models, call, rounds, sleep=lambda s: None))
+
+
+@pytest.fixture
 def stub(monkeypatch):
     s = Stub()
     srv = _make_server(s)
     monkeypatch.setattr(gemini, "BASE", f"http://127.0.0.1:{srv.server_address[1]}/v1beta/models/")
+    monkeypatch.setattr(gemini, "MODELS_URL", f"http://127.0.0.1:{srv.server_address[1]}/v1beta/models")
     gemini._COOL.clear()
     yield s
     srv.shutdown()
@@ -262,3 +288,87 @@ def test_a_stereo_wav_is_mixed_down_to_one_channel(stub, tmp_path):
     with wave.open(out) as w:
         assert w.getnchannels() == 1 and w.getsampwidth() == 2
     assert abs(dur - VOICED) < 0.05, f"duration {dur:.2f}s against {VOICED:.2f}s"
+
+
+def test_the_model_list_comes_from_the_key_when_it_can_be_asked(stub):
+    """The hardcoded list is a seed: a key that has 3.6 but not 3.8 must not spend a 404 on 3.8 first."""
+    stub.models = ["gemini-3.6-flash", "gemini-3.8-flash-tts"]
+    GeminiBackend("k").script("x", "en", "informative", 2)
+    assert len(stub.calls) == 1, f"{len(stub.calls)} generate calls; the key's own list was not used"
+    assert "gemini-3.6-flash" in stub.calls[0]["path"], stub.calls[0]["path"]
+
+
+def test_a_listing_that_fails_falls_back_to_the_seed_list(stub):
+    stub.list_code = 500
+    GeminiBackend("k").script("x", "en", "informative", 2)
+    assert "gemini-3.8-flash" in stub.calls[0]["path"], stub.calls[0]["path"]
+
+
+def test_the_listing_is_asked_for_once_per_backend(stub):
+    b = GeminiBackend("k")
+    b.script("x", "en", "informative", 2)
+    b.script("y", "en", "informative", 2)
+    assert stub.list_calls == 1, f"listModels was asked {stub.list_calls} times"
+
+
+def _tts_texts(stub):
+    return [c["body"]["contents"][0]["parts"][0]["text"] for c in stub.calls
+            if (c["body"].get("generationConfig") or {}).get("responseModalities")]
+
+
+def _voiced(seq, narration):
+    return sum(1 for t in seq if t == narration)
+
+
+@pytest.fixture
+def app_backend(monkeypatch):
+    """get_backend() as the app calls it, pointed at the stub's key."""
+    from gexocreator.core import config
+    monkeypatch.setattr(config, "get_secret", lambda k: "test-key" if k == "gemini_key" else None)
+    monkeypatch.setattr(config, "load_settings", lambda: {})
+
+
+def test_a_quota_failure_mid_run_then_retry_resumes_without_re_voicing(stub, tmp_path, fast_retry, app_backend, monkeypatch):
+    """The thing that happened to him tonight. Scene 1 voices, scene 2 hits a 429, the run stops with the
+    quota message; Retry on the saved project must not pay for scene 1 again."""
+    from gexocreator.core.pipeline import run_all
+    monkeypatch.setenv("GEXO_X264_PRESET", "ultrafast")
+    stub.scripts = [GOOD]
+    p = Project(idea="السرعة", lang="ar", aspect="9:16")
+    p.hook_first = False
+    s0, s1 = GOOD["scenes"][0]["narration"], GOOD["scenes"][1]["narration"]
+    stub.fail_text = s1[:18]
+    with pytest.raises(gemini.QuotaError):
+        run_all(p, str(tmp_path), demo=False, n_scenes=2)
+    first = _tts_texts(stub)
+    assert _voiced(first, s0) == 1, f"scene 1 was voiced {_voiced(first, s0)} times before the failure"
+    assert _voiced(first, s1) >= 1, "scene 2 never reached the API"
+
+    stub.fail_text = ""
+    p2 = Project.load(str(tmp_path / f"{p.id}.json"))       # the app's resume path: the file on disk
+    assert p2.stage == "script" and p2.scenes[0].audio_path and not p2.scenes[1].audio_path
+    run_all(p2, str(tmp_path), demo=False, n_scenes=2)
+    second = _tts_texts(stub)[len(first):]
+    assert _voiced(second, s0) == 0, f"the retry voiced scene 1 again {_voiced(second, s0)} times"
+    assert _voiced(second, s1) == 1, f"scene 2 was voiced {_voiced(second, s1)} times on the retry"
+    assert os.path.getsize(p2.video_path) > 10000, "the retry produced no video"
+
+
+def test_without_the_voice_cache_the_retry_does_pay_again(stub, tmp_path, fast_retry, app_backend):
+    """The control for the test above: it is the cache that saves the re-billing, not luck."""
+    import shutil
+    from gexocreator.core.pipeline import CACHE, stage_script, stage_voice
+    b = GeminiBackend("test-key")
+    p = Project(idea="السرعة", lang="ar")
+    p.hook_first = False
+    stage_script(p, b, 2)
+    s0, s1 = GOOD["scenes"][0]["narration"], GOOD["scenes"][1]["narration"]
+    stub.fail_text = s1[:18]
+    with pytest.raises(gemini.QuotaError):
+        stage_voice(p, b, str(tmp_path))
+    stub.fail_text = ""
+    shutil.rmtree(os.path.join(str(tmp_path), CACHE), ignore_errors=True)
+    before = len(_tts_texts(stub))
+    stage_voice(p, b, str(tmp_path))
+    again = _tts_texts(stub)[before:]
+    assert _voiced(again, s0) == 1, "with no cache scene 1 should be voiced again; this is the cost of losing it"

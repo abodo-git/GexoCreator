@@ -475,6 +475,19 @@ Fixed: `decode_audio()` reads the container when there is one (fmt chunk for rat
 
 Still not proven: Gemini's real wording and voice, a key whose account has no TTS model, and streaming output (unused here).
 
+## 2026-12-06 Quota mid-run, then Retry: resumes, does not re-bill. And the model list is asked for
+
+Measured through `run_all` with `get_backend()` as the app calls it, against the stub, with the 429 body Google documents (`details[].retryDelay`). Two scenes; the second answers 429 until the test clears it.
+
+- First run: scene 1 voiced once, scene 2 refused, the run stops with `QuotaError` and the wait sentence. The project file on disk has scene 1's audio and `stage: script`.
+- Retry, loaded back from that file (the app's resume path): scene 1 is sent to the API 0 times, scene 2 once, and the video renders. So Retry does not re-bill a scene that already voiced.
+- Control: with `voice-cache` deleted before the retry, scene 1 is voiced again (1 call). The saving is the cache, not luck, and deleting that folder is what costs a re-voice.
+- Breaks, each seen to fail: cache lookup disabled on retry ("the retry voiced scene 1 again 1 times"); the key's own model list ignored (3.8 tried when the key has only 3.6, and listModels asked 0 times).
+
+Model list: `GeminiBackend` now asks `listModels` once per backend and reconciles the hardcoded lists against it (`pick_available`), so a retired or renamed model is dropped by the app instead of costing a 404 on every call. A listing that fails falls back to the seed list rather than refusing to work. Tests: the key's list wins, a failing listing falls back, the listing is asked once per backend.
+
+17 tests in `test_live_client.py`, 234 in the unit suite, all pass.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`
