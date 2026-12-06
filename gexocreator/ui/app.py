@@ -470,8 +470,13 @@ def main(page: ft.Page):
                 except OSError:
                     pass
                 render(); snack(L("deleted"))
+            # the app names files from the project's title, so a long title means a long file name, and a
+            # 52-character name at 360 wrapped to three lines and pushed the row to four. Shortened in the
+            # middle, which still says which file it is: the start and the end both survive.
+            name = os.path.basename(f)
+            short = name if len(name) <= 30 else name[:18] + "\u2026" + name[-11:]
             rows.append(ft.ListTile(title=ft.Text(L("broken_project")),
-                                    subtitle=ft.Text(dots(os.path.basename(f), L("broken_hint"))),
+                                    subtitle=ft.Text(dots(short, L("broken_hint"))),
                                     leading=ft.Icon(ft.Icons.WARNING_AMBER),
                                     trailing=ft.IconButton(ft.Icons.DELETE_OUTLINE, tooltip=L("delete"), on_click=drop)))
         return reading_column(ft.Column([queue, ft.ListView(rows, expand=True)], spacing=6, expand=True))

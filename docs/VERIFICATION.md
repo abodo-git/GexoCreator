@@ -1520,3 +1520,20 @@ test_ui + test_publish + test_widths + test_errors 113 passed; browser publish s
 - Seen by eye, not only asserted: at 1440 the line sits at y~404 in the page middle, inside the column at
   its left edge, exactly where the Projects empty state puts its own; at 360 in Arabic it is right-aligned
   at the column's right edge in the page middle. Neither is clipped.
+
+## 2026-12-07 - the unreadable-project row, rendered for the first time
+
+- The row that says a project file would not load had never been on a screen. It is the only way out of a
+  damaged save, because the project it belongs to cannot be opened, so it got a browser test: a damaged file
+  beside a good one, at 360 in Arabic and at 1440 in English (`/downloads/broken_project_ar360.png`,
+  `/downloads/broken_project_en1440.png`). The row was there, inside the viewport and inside the reading
+  column, and its delete button was reachable.
+- What the frame showed that the assertion did not: the app names project files from their titles, so a long
+  title is a long file name, and a 52-character name at 360 wrapped across three lines and turned the row
+  into a paragraph. The name is now shortened in the middle (`name[:18] + "…" + name[-11:]`), which keeps the
+  start and the end - enough to know which file is about to be deleted - and the row is at most one line
+  taller than the same row with a short name.
+- Two honest limits on that test. The height comparison is a guard, not the defect check: it passes on the
+  old build too. The assertion that fails on the old build is the one that the long name is shortened, and
+  both widths fail it there. And the shortening is a display decision, not a data one: the file on disk is
+  untouched, and deleting the row deletes the whole file.
