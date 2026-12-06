@@ -1391,6 +1391,15 @@ test_ui + test_publish + test_widths + test_errors 113 passed; browser publish s
   while mid-list stays at 616. Two things were learned from it: the clamp is not caused by the page-wide
   flush specifically, and a control-level update from the timer that hides the bar does not reach the client
   at all - the bar stayed on the screen - so that path is not usable as it stands.
+- A trap in that host pattern, worth a line because it is otherwise the obvious way to do this: the timer that
+  hides the bar sets `visible = False` and calls `host.update()`, and the bar stayed on the screen in both
+  positions. A control-level update issued from that background thread does not reach the client, so anything
+  built on a mount-once host has to flush from the UI thread or not at all.
+- The list is not a lazy builder: the publish view is a `Column` with `scroll=ft.ScrollMode.AUTO`, which is a
+  single scroll view over a built column, so Flutter has no estimate of the maximum to get wrong and there is
+  no `itemExtent` to set. That rules out the estimated-extent explanation for this page as it stands; the
+  remaining candidates are a viewport that changes for one frame during the relayout, and the position being
+  clamped by Flutter's own relayout bookkeeping.
 - So the fix is not the bar and not the flush granularity. The remaining measured options are to stop the
   clamp from happening (something that keeps the extent exact during a relayout) or to save the offset
   around a flush and restore it, which is a workaround and would be named as one.
