@@ -5,6 +5,9 @@ STRINGS = {
         "publish": "Publish", "settings": "Settings", "idea": "Your idea", "language": "Content language",
         "idea_hint": "One line is enough, e.g. 3 tips for saving money.", "idea_example": "e.g. 3 tips for saving money", "need_idea": "Type your idea first, e.g. 3 tips for saving money.",
         "of_work": "of the work", "kind_post": "post", "kind_remind": "reminder to export and post by hand",
+        # the queue row's own word: the full sentence does not fit beside a date on a 360px phone, where it
+        # ran under the cancel button and off the screen edge
+        "kind_remind_row": "reminder",
         "reminded": "Exported - post it by hand", "scheduled_queue": "Scheduled", "generate": "Generate video", "script": "Script", "voice": "Voice", "video": "Video", "video_kept": "Saved in this project", "play_video": "Play the video", "manual_only": "Manual only",
         "api_key": "Gemini API key", "save": "Save", "ui_language": "App language", "aspect": "Aspect ratio",
         "tone": "Tone", "cover": "Cover image", "pause_after": "Pause after scene", "secs": "s", "hook_first": "Hook first (open with a one-line hook)", "music": "Music", "music_calm": "Calm", "music_upbeat": "Upbeat", "music_off": "No music", "music_vol": "Music volume", "vol_low": "Low", "vol_normal": "Normal", "vol_loud": "Loud", "scenes": "Scenes", "add_scene": "Add scene", "delete_scene": "Delete scene", "delete_scene_confirm": "Remove this scene from the video?", "last_scene": "Keep at least one scene.", "tone_informative": "Informative", "tone_energetic": "Energetic", "tone_friendly": "Friendly", "tone_serious": "Serious", "broken_project": "Unreadable project", "broken_hint": "the file is damaged, delete it", "stage": "Stage", "ready": "Ready", "working": "Working...", "open": "Open",
@@ -19,6 +22,7 @@ STRINGS = {
         "publish": "النشر", "settings": "الإعدادات", "idea": "فكرتك", "language": "لغة المحتوى",
         "idea_hint": "سطر واحد يكفي، مثال: 3 نصائح لتوفير المال.", "idea_example": "مثال: 3 نصائح لتوفير المال", "need_idea": "اكتب فكرتك أولاً، مثال: 3 نصائح لتوفير المال.",
         "of_work": "من العمل", "kind_post": "نشر", "kind_remind": "تذكير للتصدير والنشر يدويًا",
+        "kind_remind_row": "تذكير",
         "reminded": "تم التصدير - انشره يدويًا", "scheduled_queue": "مجدول", "generate": "إنشاء الفيديو", "script": "السيناريو", "voice": "الصوت", "video": "الفيديو", "video_kept": "محفوظ في هذا المشروع", "play_video": "تشغيل الفيديو", "manual_only": "يدوي فقط",
         "api_key": "مفتاح Gemini API", "save": "حفظ", "ui_language": "لغة التطبيق", "aspect": "أبعاد الفيديو",
         "tone": "الأسلوب", "cover": "صورة الغلاف", "pause_after": "وقفة بعد المشهد", "secs": "ث", "hook_first": "ابدأ بجملة جاذبة (هوك)", "music": "الموسيقى", "music_calm": "هادئة", "music_upbeat": "حماسية", "music_off": "بدون موسيقى", "music_vol": "مستوى الموسيقى", "vol_low": "منخفض", "vol_normal": "عادي", "vol_loud": "عالٍ", "scenes": "عدد المشاهد", "add_scene": "إضافة مشهد", "delete_scene": "حذف المشهد", "delete_scene_confirm": "إزالة هذا المشهد من الفيديو؟", "last_scene": "اترك مشهدا واحدا على الأقل.", "tone_informative": "معلوماتي", "tone_energetic": "حماسي", "tone_friendly": "ودود", "tone_serious": "رسمي", "broken_project": "مشروع غير مقروء", "broken_hint": "الملف تالف، يمكنك حذفه", "stage": "المرحلة", "ready": "جاهز", "working": "جارٍ العمل...", "open": "فتح",

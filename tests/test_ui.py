@@ -1430,3 +1430,23 @@ def test_scheduling_on_a_row_with_no_account_promises_a_reminder(page, monkeypat
     said = snack_text(page)
     assert "reminder to export and post by hand" in said, said
     assert "Scheduled" not in said, said
+
+
+def test_the_queue_row_says_a_post_once_the_account_is_linked(page, monkeypatch):
+    """The row is read at a moment. If he links the account after scheduling, the due time posts, so a row
+    still saying "reminder to export and post by hand" would promise an export that will not happen. What
+    he was told when he pressed the button stays on the record as `promised`."""
+    make_project(page, monkeypatch)
+    field(page, "Publish at").value = "2030-01-02 09:30"
+    click(page, button(page, "Schedule"))
+    go(page, 0)
+    assert "reminder" in texts(page), texts(page)
+    assert "reminder to export and post by hand" not in texts(page), (
+        "the row carries the snackbar's whole sentence, which does not fit beside a date at 360px")
+    assert scheduler.load()[0]["promised"] == "remind"
+
+    monkeypatch.setattr(manager, "is_linked", lambda pid: True)      # linked before the time came
+    go(page, 2); go(page, 0)
+    assert "post" in texts(page), texts(page)
+    assert "reminder" not in texts(page)
+    assert scheduler.load()[0]["promised"] == "remind", "the record still says what he was told"

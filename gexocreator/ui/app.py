@@ -275,11 +275,15 @@ def main(page: ft.Page):
             ui_rtl = is_rtl(st["lang"])
             rows.append(ft.ListTile(title=ft.Row([dir_text(title, ui_rtl), ft.Text("·"), dir_text(name, ui_rtl)],
                                                 spacing=6, tight=True),
-                                    # the date and what was promised are two Texts: one line holding both
-                                    # would put the date's isolates around the words as well
+                                    # the date and what will happen are two Texts: one line holding both
+                                    # would put the date's isolates around the words as well. The kind is read
+                                    # from the account as it is now, not from the promise made when he pressed
+                                    # Schedule: the row is read at a moment, and if he links the account before
+                                    # the time comes the post goes out, so a row still saying "reminder" would
+                                    # be promising an export that will not happen.
                                     subtitle=ft.Row([dir_text(when, ui_rtl), ft.Text("·"),
-                                                     dir_text(L("kind_post" if it.get("promised") == "post"
-                                                                else "kind_remind"), ui_rtl)],
+                                                     dir_text(L("kind_post" if manager.is_linked(pid)
+                                                                else "kind_remind_row"), ui_rtl)],
                                                     spacing=6, tight=True), dense=True,
                                     leading=ft.Icon(ft.Icons.SCHEDULE),
                                     trailing=ft.IconButton(ft.Icons.CLOSE, tooltip=L("cancel"), on_click=cancel)))
