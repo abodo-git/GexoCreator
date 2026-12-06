@@ -94,3 +94,23 @@ def test_nested_brackets_keep_latin_units_whole_and_mirror_the_arabic_ones():
     assert _vis("(قاعدة (Notion)) نهاية") == "A ((Notion) A)", "outer pair around Arabic must mirror, inner Latin pair must not"
     assert _vis("قاعدة ([Docs]) هنا") == "A ([Docs]) A"
     assert _vis("استخدم (Notion (Pro)) و[ب]") == "[A]A (Notion (Pro)) A", "an Arabic pair mirrors: '[' at the left end, ']' beside its first word"
+
+
+def test_a_nested_pair_split_by_wrapping_keeps_each_half_with_its_latin_word():
+    """The wrap splits on spaces, so a split pair is always a bracket glued to a word. Worked out by hand
+    from the bidi rules: the Latin units stay whole and unmirrored, and a lone bracket beside Arabic is
+    mirrored by UAX #9 L4, exactly as a browser shows it."""
+    assert _vis("استخدم (Notion [Pro]") == "(Notion [Pro] A", "the opening half left its Latin words"
+    assert _vis("app) يوميًا") == "A app)", "the closing half left its Latin word or was mirrored"
+    assert _vis("app]) هنا") == "A (app]", "the Latin unit 'app]' must stay whole; the outer closer mirrors"
+    assert _vis("قاعدة (المشهد") == "A) A", "a lone opener inside Arabic mirrors (UAX #9 L4)"
+    assert _vis("الثاني) هنا") == "A (A", "a lone closer inside Arabic mirrors (UAX #9 L4)"
+
+
+def test_a_split_pair_keeps_every_bracket_and_every_word():
+    """Mirroring moves a bracket from one end to the other, so the count is the invariant that survives a wrap."""
+    for a, b in [("استخدم (Notion [Pro]", "app) يوميًا"), ("قاعدة [2-minute", "rule] هنا"), ("قاعدة (المشهد", "الثاني) هنا")]:
+        halves, whole = _vis(a) + " " + _vis(b), _vis(a + " " + b)
+        for ch in "()[]":
+            assert halves.count(ch) == whole.count(ch), f"{ch!r} changed across the wrap of {a!r} + {b!r}: {halves!r} against {whole!r}"
+        assert len(halves.split()) == len(whole.split()), f"a word went missing across the wrap of {a!r} + {b!r}"

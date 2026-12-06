@@ -501,6 +501,16 @@ Breaks, each seen to fail: cache keyed on the scene index instead of the words (
 
 19 tests in `test_live_client.py`, 236 in the unit suite, all pass.
 
+## 2026-12-06 RTL: a nested bracket pair split by a wrapped line
+
+Checked through the real wrapping path (`SceneRenderer._lines`, 9:16 Arabic, bullet size), not only `shape()`: "قاعدة (Notion [Pro] advanced app) يوميًا هنا الآن" wraps into "(Notion [Pro] advanced قاعدة" and "يوميًا app)". The outer `(` stays glued to "Notion" and unmirrored, the inner pair stays whole, the outer closer stays with "app". Seen at 1x in `docs/frames/rtl_split_nested_9x16.png`.
+
+Two tests in `tests/test_rtl_mixed.py` (11 pass). The expected visuals were worked out by hand from UAX #9 before looking at the output. A lone bracket beside Arabic mirrors (`(` shows as `)`), which is rule L4 and what a browser does, so it is asserted as correct rather than treated as a bug.
+
+Break: the split-pair rule disabled makes 2 fail - the older single-pair test and the new nested one. The bracket-and-word count invariant still passes under that break, because mirroring moves a bracket to the other end without changing how many there are; that test is a guard, not proof.
+
+Not covered: a wrap that splits a Latin word itself (the wrapper breaks on spaces, so it cannot), and unbalanced nesting.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`
