@@ -93,8 +93,26 @@ def test_the_new_project_form_starts_on_the_same_left_edge(app_factory):
     idea = next((n for n in nodes if n["label"].startswith("One line is enough") and n["w"] < 400), None)
     assert idea, "no idea field"
     assert idea["x"] == LEFT, f"the idea box starts at x={idea['x']}, not {LEFT}"
-    print(f"\n1440 new project: language x={lang['x']} w={lang['w']}, idea x={idea['x']} w={idea['w']}; "
-          f"frame {shot}")
+    # and the box's own edges, from the frame rather than from a number in a node: a row through a box's
+    # vertical borders has exactly two inked columns, and they are the box's left and right edges. This is
+    # the measurement that settles what a faint border makes hard to see - the hint line under the box ends
+    # at 603 and can be taken for its right edge.
+    from .test_publish_edges import _lum
+    from .test_publish_fold import page_bg
+    px = im.load()
+    bg = sum(px[20, 300]) // 3
+    edges = None
+    for y in range(90, 200):
+        cols = [x for x in range(im.width) if abs(sum(px[x, y]) // 3 - bg) > 3]
+        if len(cols) == 2 and cols[1] - cols[0] > 300:
+            edges = (cols[0], cols[1])
+            break
+    assert edges, f"no box outline found in the new-project form; frame {shot}"
+    assert edges == (LEFT, LEFT + 410 - 1), (
+        f"the idea box's borders are at {edges}, not at the column's edge {LEFT} and 410px along at "
+        f"{LEFT + 409}")
+    print(f"\n1440 new project: language x={lang['x']} w={lang['w']}, idea box borders {edges} "
+          f"(410 wide from the column's edge {LEFT}); frame {shot}")
 
 
 def test_the_edit_scenes_view_is_in_the_column_too(app_factory):
