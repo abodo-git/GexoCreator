@@ -1480,5 +1480,17 @@ test_ui + test_publish + test_widths + test_errors 113 passed; browser publish s
   identical whether the click landed or not, which is how one attempt measured nothing and looked like a
   frozen page.
 
+## 2026-12-07 - the Publish tab told a user with projects that he had none
+
+- Measured at 360 with one seeded project on the Projects tab: opening Publish showed "No projects yet", a
+  flat contradiction of the list one tab to the left. Both the Publish and Edit views returned that string
+  whenever no project was open, which is a different state from having none.
+- Fixed with a `pick_project` line ("Open a project first" / "افتح مشروعا أولا") chosen by `list_projects()`:
+  nothing on disk still says "No projects yet", which is the true line there.
+- Proved both ways in the browser: with a seed, Publish says "Open a project first" and not "No projects
+  yet" (`/downloads/publish_no_project_360.png`); with nothing on disk it still says "No projects yet". The
+  first test was run against the old build and failed with the exact contradiction in its message.
+- i18n parity holds: 157 keys in both languages, no key in one and not the other.
+
 - Navigating to another tab and back resets the offset to 0. Expected for a tab change; a scroll offset that
   survived a tab round trip is a defensible expectation too, and it was considered and left alone.

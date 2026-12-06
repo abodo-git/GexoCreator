@@ -750,10 +750,18 @@ def main(page: ft.Page):
         # reading column, so its fields start on the same left edge as the caption box and the settings form
         return reading_column(form)
 
+    def no_project_open():
+        """What to say when nothing is open.
+
+        "No projects yet" is only true when there are none. With projects on disk the honest line is that one
+        has to be opened first - the old text told a user with three projects that he had none.
+        """
+        return ft.Text(L("pick_project") if list_projects() else L("no_projects"))
+
     def publish_view():
         p = st["current"]
         if not p:
-            return ft.Text(L("no_projects"))
+            return no_project_open()
         head = dir_text(p.title or p.idea, is_rtl(st["lang"]), size=20, weight=ft.FontWeight.BOLD)
         pbar = ft.ProgressBar(value=0, visible=False)
         pstatus = ft.Text("")
@@ -1114,7 +1122,7 @@ def main(page: ft.Page):
     def edit_view():
         p = st["current"]
         if not p:
-            return ft.Text(L("no_projects"))
+            return no_project_open()
         boxes, heads, looks = [], [], []
         ui_rtl = is_rtl(st["lang"])
 

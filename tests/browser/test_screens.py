@@ -11,7 +11,7 @@ the top: nothing may stick out above the fold, past the sides, or be taller than
 Long screens are scrolled by setting scrollTop on the semantics scroller (a wheel event never reaches the
 canvas) and measured again at the bottom.
 """
-from .harness import seed_project
+from .harness import TITLE_WITH_TRAILING_COMMA, seed_project
 
 VIEWPORT_W, VIEWPORT_H = 430, 900
 CONTROL_ROLES = {"button", "tab", "switch", "textbox", "checkbox", "link"}
@@ -206,3 +206,36 @@ def test_publish_shows_the_cover_image_inside_the_viewport(app_factory):
     assert n["w"] >= 120 and n["h"] >= 60, f"the cover is {n['w']}x{n['h']}: too small to read as a picture"
     assert n["x"] >= 0 and n["x"] + n["w"] <= VIEWPORT_W and n["y"] >= 0, f"the cover sits outside the viewport: {_box(n)}"
     a.shot("/tmp/pub_cover2.png")
+
+
+def test_the_publish_tab_asks_for_a_project_instead_of_denying_the_user_has_any(app_factory):
+    """With projects on disk, an empty Publish tab must not say "No projects yet".
+
+    Measured on the build before this test: at 360 with a seeded project on the projects screen, opening the
+    Publish tab said "No projects yet" - a flat contradiction of the list one tab to the left. The two states
+    are different and the screen has to say which one it is in: nothing to open, or nothing open yet.
+    """
+    a = app_factory(seed=lambda home: seed_project(home, title=TITLE_WITH_TRAILING_COMMA, with_video=True),
+                    lang="en", size={"width": 360, "height": 800})
+    a.page.wait_for_timeout(1200)
+    assert a.has_text("Words project"), f"the seed is not on the projects screen: {a.texts()[:300]}"
+    a.click_label("Publish")
+    a.page.wait_for_timeout(1200)
+    shot = a.shot("/downloads/publish_no_project_360.png",
+                  proves="the Publish tab with projects on disk and none open asks for one")
+    texts = a.texts()
+    assert "No projects yet" not in texts, (
+        f"the Publish tab says there are no projects while one is listed on the Projects tab: {texts[:400]}; "
+        f"frame {shot}")
+    assert "Open a project first" in texts, (
+        f"the Publish tab says nothing about opening a project: {texts[:400]}; frame {shot}")
+
+
+def test_a_first_run_still_says_there_are_no_projects(app_factory):
+    """The other half: with nothing on disk the old line is the true one."""
+    a = app_factory(lang="en", size={"width": 360, "height": 800})
+    a.page.wait_for_timeout(1200)
+    a.click_label("Publish")
+    a.page.wait_for_timeout(1200)
+    texts = a.texts()
+    assert "No projects yet" in texts, f"an empty install does not say there are no projects: {texts[:400]}"
