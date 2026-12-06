@@ -196,8 +196,13 @@ _COOL = {}
 RETRYABLE = ("HTTP 404", "HTTP 400", "HTTP 429", "HTTP 500", "HTTP 502", "HTTP 503", "HTTP 504", "timed out", "network")
 
 
-def _first_ok(models, call, rounds=3, sleep=time.sleep):
-    """Try each model in order; on unavailable/overloaded models move on, then retry the list with backoff."""
+def _first_ok(models, call, rounds=3, sleep=time.sleep, attempts=None):
+    """Try each model in order; on unavailable/overloaded models move on, then retry the list with backoff.
+
+    `attempts` collects {"model", "reason"} for every model that did not answer. That list is the only
+    thing that can tell the user why his project came out on a model he did not pick: a run used to
+    record the model that answered and nothing at all about the ones that refused, so "the script came
+    from 3.6 while the setting says 3.8" had no answer anywhere in the app or on disk."""
     last = None
     for r in range(rounds):
         for m in sorted(models, key=lambda x: _COOL.get(x, 0) > time.time()):  # recently failed models go last
@@ -206,13 +211,21 @@ def _first_ok(models, call, rounds=3, sleep=time.sleep):
             except GeminiError as e:
                 last = e
                 _COOL[m] = time.time() + 300
+                if attempts is not None:
+                    attempts.append({"model": m, "reason": str(e)[:300]})
                 if not any(x in str(e) for x in RETRYABLE):
                     raise
             except OSError as e:  # socket timeouts
                 last = GeminiError(f"network: {e}")
                 _COOL[m] = time.time() + 300
+                if attempts is not None:
+                    attempts.append({"model": m, "reason": str(last)[:300]})
         sleep(2 ** (r + 1))
-    raise last or GeminiError("no model available")
+    if last is None:
+        last = GeminiError("no model available")
+    # the reasons travel with the failure, so a caller that gives up can still say what every model said
+    last.attempts = list(attempts or [])
+    raise last
 
 
 def fit_scene_count(d: dict, n_scenes: int) -> dict:
@@ -282,6 +295,7 @@ class GeminiBackend:
         prompt = build_script_prompt(idea, lang, tone, n_scenes, hook, note)
         text_models, _ = self._models()
         said = {}
+        attempts = []
 
         def call(m):
             r = _post(m, self.key, {
@@ -291,8 +305,10 @@ class GeminiBackend:
             said["usage"] = r
             return r
 
-        r = _first_ok(text_models, call)
+        r = _first_ok(text_models, call, attempts=attempts)
         self._remember("script", said.get("model", ""), said.get("usage") or {})
+        if attempts:
+            self.last_usage["attempts"] = attempts
         try:
             txt = r["candidates"][0]["content"]["parts"][0]["text"]
             return fit_scene_count(json.loads(txt), n_scenes)
@@ -312,10 +328,13 @@ class GeminiBackend:
             said["usage"] = r
             return r
 
+        attempts = []
         # A pinned voice gets one model and one call: _first_ok would move down the list on a 429, which is
         # how two narrators ended up in one video, and retrying a spent daily quota just waits for nothing.
-        r = call(self._pinned_voice) if self._pinned_voice else _first_ok(tts_models, call)
+        r = call(self._pinned_voice) if self._pinned_voice else _first_ok(tts_models, call, attempts=attempts)
         self._remember("tts", said.get("model", ""), said.get("usage") or {})
+        if attempts:
+            self.last_usage["attempts"] = attempts
         try:
             parts = r["candidates"][0]["content"]["parts"]
             blob = next(p["inlineData"] for p in parts if "inlineData" in p)

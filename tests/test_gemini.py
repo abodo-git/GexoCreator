@@ -105,6 +105,12 @@ def test_a_429_carries_the_model_and_the_daily_limit_it_names(monkeypatch):
         def read(self, n=None):
             return self.b
 
+        def close(self):
+            # HTTPError subclasses a temporary-file closer whose __del__ calls file.close(); without this
+            # the interpreter logs an ignored AttributeError at collection time and the file's summary
+            # line carries a warning that has nothing to do with the test.
+            pass
+
     monkeypatch.setattr(gemini.urllib.request, "urlopen", fake_urlopen)
     with pytest.raises(gemini.QuotaError) as e:
         gemini._post("gemini-3.8-flash-tts", "k", {"contents": []})
@@ -117,3 +123,43 @@ def test_the_wait_is_read_from_the_message_when_the_details_are_cut_off():
     assert gemini._wait("Please retry in 25m50.382579552s.") == 1550.382579552
     assert gemini._wait('"retryDelay": "1550s"') == 1550.0
     assert gemini._wait("no wait here") is None
+
+
+def test_a_model_that_refuses_is_recorded_with_the_reason_it_gave(monkeypatch):
+    """A run came out on gemini-3.6-flash while the setting asked for 3.8, and nothing anywhere said why:
+    the refusal text was thrown away and only the answering model was kept. The reason is the answer to
+    the only question that matters here, so it is kept beside the model that answered."""
+    def fake_post(model, key, body, timeout=20):
+        if model == "gemini-3.8-flash":
+            raise gemini.GeminiError("HTTP 404: models/gemini-3.8-flash is not found for API version v1beta")
+        return {"candidates": [{"content": {"parts": [{"text": json.dumps({
+            "title": "t", "caption": "c", "hashtags": [],
+            "scenes": [{"title": "s", "narration": "n", "bullets": []}]})}]}}],
+            "usageMetadata": {"candidatesTokenCount": 7}}
+
+    monkeypatch.setattr(gemini, "_post", fake_post)
+    monkeypatch.setattr(gemini, "_COOL", {})
+    b = gemini.GeminiBackend("k", text_model="gemini-3.8-flash")
+    b._live = (["gemini-3.8-flash", "gemini-3.6-flash"], ["gemini-3.8-flash-tts"])
+    b.script("idea", "en", "warm", n_scenes=1)
+    assert b.last_usage["model"] == "gemini-3.6-flash", b.last_usage      # who answered
+    assert [a["model"] for a in b.last_usage["attempts"]] == ["gemini-3.8-flash"]
+    assert "not found" in b.last_usage["attempts"][0]["reason"]
+
+
+def test_every_refusal_is_kept_and_travels_on_the_error(monkeypatch):
+    """When no model answers, the reasons must not be lost with the call: the caller that gives up is the
+    one that has to tell the user what each model said."""
+    monkeypatch.setattr(gemini, "_COOL", {})
+    attempts = []
+
+    def call(m):
+        raise gemini.GeminiError(f"HTTP 503: {m} is busy")
+
+    with pytest.raises(gemini.GeminiError) as e:
+        gemini._first_ok(["gemini-3.8-flash", "gemini-3.6-flash"], call, rounds=2,
+                         sleep=lambda s: None, attempts=attempts)
+    assert len(attempts) == 4, attempts                                    # two models, two rounds
+    assert {a["model"] for a in attempts} == {"gemini-3.8-flash", "gemini-3.6-flash"}
+    assert all("busy" in a["reason"] for a in attempts), attempts
+    assert e.value.attempts == attempts                                    # the failure carries them

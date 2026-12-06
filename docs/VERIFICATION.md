@@ -1295,3 +1295,29 @@ test_ui + test_publish + test_widths + test_errors 113 passed; browser publish s
   - `python -m pytest tests/test_pipeline.py -q`
 - Browser suite: `python -m pytest tests/browser -q` (about 115 s, split with `-k "not no_key_card and not no_label_overflows"` and `-k "no_key_card or no_label_overflows"`)
 - Web UI: `python -m gexocreator.ui --web`
+
+## 2026-12-06 - why the script came from a model nobody picked
+
+- The open question: a run's script came from `gemini-3.6-flash` while the setting asked for
+  `gemini-3.8-flash`, and no reason was captured anywhere - not on screen, not in the project file, not
+  in any log. The app writes no log file at all, so the question was unanswerable after the fact.
+- The cause is structural, not a mystery about 3.8: `_first_ok` walks the fallback list, and on any
+  error whose text matches `RETRYABLE` (404, 400, 429, 500/502/503/504, timeouts, network) it cooled
+  that model for five minutes and moved to the next. The error object was kept only as `last`, then
+  dropped on the floor when a later model answered. So "which model answered" was recorded and "why the
+  others did not" was not.
+- `_first_ok(..., attempts=None)` now appends `{"model", "reason"}` for every model that refused, and
+  the reason travels on the raised error as `e.attempts` when every model refuses. `script()` and `tts()`
+  put the list into `last_usage["attempts"]`, beside the model that answered.
+- Proved offline, no live call: a stubbed 404 on `gemini-3.8-flash` falls through to `gemini-3.6-flash`,
+  `last_usage["model"]` names 3.6, and `last_usage["attempts"]` carries the 404 text
+  (`tests/test_gemini.py`). A second test drives `_first_ok` with two refusing models over two rounds
+  and asserts all four reasons are kept and carried on the error.
+- The money side is narrower than it looked: the meter already prices the model that answered
+  (`last_usage["model"]`), so a fallback run's token record names 3.6 and is not billed as 3.8. There is
+  no cost estimate in the app today - the meter measures counts after a call, not a forecast before one.
+- Not proven: whether `gemini-3.8-flash` answers a text call today. The one live script call on record
+  (the meter probe above) did answer from 3.8, so a refusal would be intermittent (quota, a region, a
+  retired name). Answering it needs a live call, which needs the owner's go-ahead.
+- Not built: anything on screen that says a fallback happened. The reason is now recorded, so the screen
+  has something to show; showing it is the next step.
