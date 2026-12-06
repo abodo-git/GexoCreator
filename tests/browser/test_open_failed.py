@@ -25,10 +25,28 @@ def test_a_file_that_cannot_be_opened_is_handed_over_as_a_path(app_factory, w, h
     texts = a.texts()
     assert words[2] in texts, (
         f"the app said nothing when the opener failed, so the file is unreachable: {texts[:400]}; frame {shot}")
-    # The path itself is a selectable Text, and selectable text does not reach the semantics tree here:
-    # the dialog's title, help line and button are all in it and the path is not. So the path is checked
-    # by eye in the frame, which shows it wrapped inside the dialog on three lines at 360, and the machine
-    # check covers what the tree does expose: the dialog is there and its own button closes it.
+    # the path is the reason the dialog exists, so the test reads it back off the screen. It is a selectable
+    # Text, which on its own never reaches the semantics tree; the Semantics wrapper gives it a label.
+    ns = a.nodes()
+    paths = [n for n in ns if n["label"].startswith("/") and "projects" in n["label"] and n["w"] > 0 and n["h"] > 0]
+    assert paths, (f"the dialog never says which file it means, so a screen reader cannot read the path: "
+                   f"{[(n['label'][:30], n['w'], n['h']) for n in ns if n['label']][:16]}; frame {shot}")
+    box = min(paths, key=lambda n: n["w"] * n["h"])
+    assert box["x"] >= 0 and box["x"] + box["w"] <= w, (
+        f"the path runs past the {w}px viewport instead of wrapping inside the dialog: {box}; frame {shot}")
+    copy = {"ar": "نسخ المسار", "en": "Copy path"}[lang]
+    buttons = [n for n in ns if n["label"] == copy and n["w"] > 0]
+    assert buttons, (f"the dialog has no one-tap way to copy the path it is showing: {texts[:400]}; frame {shot}")
+    cb = buttons[0]
+    assert 0 <= cb["x"] and cb["x"] + cb["w"] <= w and cb["y"] + cb["h"] <= h, (
+        f"the copy button is outside the {w}x{h} screen: {cb}; frame {shot}")
+    # a copy button that does nothing when tapped is worse than no button: tap it and look for the app's
+    # own confirmation, which only appears after the clipboard service accepted the text
+    a.click_label(copy)
+    a.page.wait_for_timeout(900)
+    said = {"ar": "تم نسخ المسار", "en": "Path copied"}[lang]
+    assert said in a.texts(), (
+        f"tapping {copy!r} said nothing, so the path was not copied: {a.texts()[:400]}; frame {shot}")
     a.click_label(words[3])
     a.page.wait_for_timeout(1200)
     assert words[2] not in a.texts(), (

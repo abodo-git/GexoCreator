@@ -351,6 +351,30 @@ def main(page: ft.Page):
         if timer:
             timer(SNACK_SECONDS, drop).start()
 
+    clip = None
+    try:                       # Flet 1.1.4 has no page.set_clipboard; the clipboard is a service
+        clip = ft.Clipboard()
+        page.services.append(clip)
+    except Exception:
+        clip = None
+
+    def copy_path(e, text=None, said=None):
+        """Put the path on the clipboard, and say so in the dialog itself.
+
+        Clipboard.set is a coroutine in this Flet version, so calling it does nothing at all - the same
+        trap as scroll_to. And a snackbar raised here sits behind the modal dialog, so the confirmation
+        goes in the dialog, next to the button that caused it.
+        """
+        if clip is None:
+            return
+        try:
+            page.run_task(clip.set, text or "")
+        except Exception:
+            return
+        if said is not None:
+            said.value = L("copied")
+            said.update()
+
     def open_target(path, folder=False, missing_key="no_video"):
         target = os.path.dirname(path) if folder else path
         try:
@@ -359,11 +383,19 @@ def main(page: ft.Page):
             snack(L(missing_key))
         except Exception as ex:
             # say it in the app, with the path, so the file is still reachable when the opener fails
+            said = ft.Text("", size=12, color=ft.Colors.GREEN_300)
             page.show_dialog(ft.AlertDialog(
                 title=ft.Text(L("open_failed")),
+                # Selectable text never reached the semantics tree, so the one thing this dialog exists to
+                # hand over was invisible to a screen reader and unreadable by a test. ft.Semantics around it
+                # did not surface either (tried with and without container). So the path is ordinary text -
+                # readable and announced - and the copy is a button: one tap, labelled, and testable. Dragging
+                # a selection across a path on a 360 screen was the alternative, and it is the worse one.
                 content=ft.Column([ft.Text(L("open_failed_help"), size=13),
-                                   ft.Text(str(target), selectable=True, size=12)], spacing=8, tight=True),
-                actions=[ft.FilledButton(L("close"), on_click=lambda e: page.pop_dialog())]))
+                                   ft.Text(str(target), size=12), said],
+                                  spacing=8, tight=True),
+                actions=[ft.TextButton(L("copy_path"), on_click=lambda e, t=str(target): copy_path(e, t, said)),
+                         ft.FilledButton(L("close"), on_click=lambda e: page.pop_dialog())]))
 
     # ---------- views
     def scheduled_section():

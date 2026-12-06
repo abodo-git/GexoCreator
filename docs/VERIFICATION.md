@@ -1552,3 +1552,22 @@ test_ui + test_publish + test_widths + test_errors 113 passed; browser publish s
   the one thing the dialog exists to hand over is invisible to accessibility tooling, and a test cannot read
   it. The path is therefore checked by eye in the frames above, and the machine check covers only the dialog
   and its dismissal. Whether to trade selectability for a readable node is a decision, not a bug fix.
+
+## 2026-12-07 - the path in the could-not-open dialog, and a guard for strings nobody has looked at
+
+- `ft.Semantics(label=...)` around the selectable path did not surface in the semantics tree, with or
+  without `container=True` (tried both, on this Flutter version, in the real dialog). So the trade the parent
+  did not want was avoided another way: the path is ordinary `Text` - in the tree, readable, announced - and
+  the copy is a labelled button beside it. One tap beats dragging a selection across a path on a 360 screen.
+- Two Flet traps met in one handler. `Clipboard.set` is a **coroutine** in this version, so calling it does
+  nothing at all - the same trap as `scroll_to`. And a snackbar raised from inside a modal dialog sits behind
+  it, so the confirmation ("Path copied" / "تم نسخ المسار") is drawn in the dialog, next to the button. The
+  test taps the button and looks for that line, so a button that looks right and copies nothing fails.
+- The dialog's own sentence said "select it to copy" when the path had stopped being selectable; the copy in
+  both languages now says "copy it and open it yourself".
+- **New guard:** `tests/test_i18n_coverage.py` reads the keys the app can reach (`L("...")` in app.py,
+  including the ones built by concatenation), takes each English string, and fails if no file under `tests/`
+  mentions it. Twenty-eight strings were in that state; each is now either asserted or on the allowlist with
+  its reason - fifteen are option labels on screens the suite walks, nine need a render host or a live model
+  call the suite never makes, and four are sentences beside a control that is itself asserted. The comparison
+  is exact equality, so when an allowlisted string does get covered the test fails and the entry is pruned.
