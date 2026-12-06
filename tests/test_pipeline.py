@@ -401,7 +401,7 @@ def test_a_voice_run_that_dies_keeps_the_scenes_it_already_voiced(tmp_path, monk
     p = Project(idea="x")
     pipeline.stage_script(p, MockBackend(), 3)
     dying = Flaky()
-    monkeypatch.setattr(pipeline, "get_backend", lambda demo=False: dying)
+    monkeypatch.setattr(pipeline, "get_backend", lambda demo=False, on_fallback=None: dying)
     with pytest.raises(RuntimeError):
         pipeline.run_all(p, str(tmp_path), demo=False)
 
@@ -432,7 +432,7 @@ def test_the_project_records_which_backend_made_it(tmp_path, monkeypatch):
         def script(self, *a, **k): return MockBackend().script(*a, **k)
         def tts(self, *a, **k): return MockBackend().tts(*a, **k)
 
-    monkeypatch.setattr(pipeline, "get_backend", lambda demo=False: Realish())
+    monkeypatch.setattr(pipeline, "get_backend", lambda demo=False, on_fallback=None: Realish())
     real = Project(idea="y")
     pipeline.run_all(real, str(tmp_path), demo=False)
     assert real.backend == "gemini"

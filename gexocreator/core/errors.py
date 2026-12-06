@@ -104,6 +104,49 @@ def reset_local(lang="en", now=None, tz=None) -> str:
         return ""
 
 
+def fallback_reason(reason: str) -> str:
+    """Which kind of refusal this is, from the text the model gave. The user's next move differs: a busy
+    model is worth waiting for, a spent quota is not, and a name that does not exist never comes back."""
+    low = (reason or "").lower()
+    if "timed out" in low:
+        return "slow"
+    if "429" in low or "quota" in low or "resource_exhausted" in low:
+        return "quota"
+    if "404" in low or "not found" in low or "400" in low:
+        return "missing"
+    if "503" in low or "500" in low or "502" in low or "504" in low or "high demand" in low:
+        return "busy"
+    return "refused"
+
+
+_WHY = {
+    "en": {"busy": "The model asked for is busy right now",
+           "slow": "The model asked for is slow to answer",
+           "quota": "The model asked for has no daily quota left",
+           "missing": "The model asked for is not available to this key",
+           "refused": "The model asked for refused the request",
+           "none": "No other model to try"},
+    "ar": {"busy": "الموديل المطلوب مشغول الآن",
+           "slow": "الموديل المطلوب بطيء في الرد",
+           "quota": "الحصة اليومية للموديل انتهت",
+           "missing": "الموديل المطلوب غير متاح لهذا المفتاح",
+           "refused": "الموديل المطلوب رفض الطلب",
+           "none": "لا يوجد موديل بديل"},
+}
+
+
+def fallback_notice(model: str, reason: str, nxt: str, lang: str = "en") -> str:
+    """What the screen says while a model is being swapped, in the user's language.
+
+    Two lines, not one sentence: the reason gets its noun in Arabic, and the two model ids sit on their
+    own line where a bidi run cannot reorder them around Arabic words. A bare id on the same line as
+    Arabic text is the exact shape that scrambles, and an id with no lead-in means nothing anyway.
+    """
+    words = _WHY.get(lang, _WHY["en"])
+    why = words.get(fallback_reason(reason), words["refused"])
+    return f"{why}\n{model} → {nxt}" if nxt else f"{why}\n{model} → {words['none']}"
+
+
 def friendly(exc, lang="en") -> str:
     k = classify(exc)
     msg = ERR.get(lang, ERR["en"])[k]

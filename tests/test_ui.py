@@ -165,7 +165,7 @@ def page(tmp_path, monkeypatch):
 
 def fake_pipeline(monkeypatch, **over):
     """Stand-in for run_all: writes a project file with scenes and a fake video."""
-    def run_all(p, workdir, demo=False, progress=None, n_scenes=5):
+    def run_all(p, workdir, demo=False, progress=None, n_scenes=5, on_fallback=None):
         p.title = over.get("title", "Fake title")
         p.caption_text = over.get("caption", "fake caption")
         p.hashtags = ["#fake"]
@@ -327,7 +327,7 @@ def test_editor_edits_persist_and_return_to_publish(page, monkeypatch, tmp_path)
     field(page, "Bullets (one per line)").value = "one\n\n  two  \nthree\nfour"
 
     from gexocreator.core import pipeline
-    monkeypatch.setattr(pipeline, "get_backend", lambda demo=False: object())
+    monkeypatch.setattr(pipeline, "get_backend", lambda demo=False, on_fallback=None: object())
     monkeypatch.setattr(pipeline, "stage_voice", lambda p, b, wd, prog=None, cache_dir="": p)
 
     def fake_video(p, wd, prog=None):
@@ -599,7 +599,7 @@ def test_open_folder_from_the_dashboard(page, monkeypatch, tmp_path):
 def test_new_project_sends_scene_count_and_tone(page, monkeypatch, tmp_path):
     seen = {}
 
-    def run_all(p, workdir, demo=False, progress=None, n_scenes=5):
+    def run_all(p, workdir, demo=False, progress=None, n_scenes=5, on_fallback=None):
         seen.update(n=n_scenes, tone=p.tone, idea=p.idea, demo=demo)
         p.title = "Made"; p.stage = "video"
         p.video_path = os.path.join(workdir, p.id + ".mp4")
@@ -905,7 +905,7 @@ def test_local_render_failure_offers_the_same_resubmit(page, monkeypatch, tmp_pa
     banner, same button, idea kept."""
     calls = {"n": 0}
 
-    def boom(p, workdir, demo=False, progress=None, n_scenes=5):
+    def boom(p, workdir, demo=False, progress=None, n_scenes=5, on_fallback=None):
         calls["n"] += 1
         raise RuntimeError("ffmpeg exited with code 1")
 
@@ -1076,7 +1076,7 @@ def test_editor_rebuild_reuses_the_voice_cache(page, monkeypatch, tmp_path):
     open_editor(page)
     from gexocreator.core import pipeline
     seen = {}
-    monkeypatch.setattr(pipeline, "get_backend", lambda demo=False: object())
+    monkeypatch.setattr(pipeline, "get_backend", lambda demo=False, on_fallback=None: object())
     def voice(p, b, wd, prog=None, cache_dir=""):
         seen["cache"] = cache_dir
         return p
@@ -1213,7 +1213,7 @@ def test_a_missing_key_says_so_instead_of_starting_a_fake_run(page, monkeypatch)
 def test_retry_after_a_failure_resumes_the_same_project(page, monkeypatch, tmp_path):
     seen = []
 
-    def flaky(p, workdir, demo=False, progress=None, n_scenes=5):
+    def flaky(p, workdir, demo=False, progress=None, n_scenes=5, on_fallback=None):
         seen.append(p.id)
         if len(seen) == 1:
             p.stage = "script"
@@ -1246,7 +1246,7 @@ def test_a_project_that_stopped_before_its_video_offers_continue(page, monkeypat
 
     ran = []
 
-    def done(p, workdir, demo=False, progress=None, n_scenes=5):
+    def done(p, workdir, demo=False, progress=None, n_scenes=5, on_fallback=None):
         ran.append(p.id)
         p.stage = "video"; p.video_path = os.path.join(workdir, p.id + ".mp4")
         open(p.video_path, "wb").write(b"x")
@@ -1318,7 +1318,7 @@ def test_test_key_lists_the_models_that_key_can_use(page, monkeypatch):
 
 def test_new_project_hands_hook_and_music_choices_to_the_pipeline(page, monkeypatch):
     seen = {}
-    def run_all(p, workdir, demo=False, progress=None, n_scenes=5):
+    def run_all(p, workdir, demo=False, progress=None, n_scenes=5, on_fallback=None):
         seen.update(hook=p.hook_first, music=p.music, vol=p.music_volume)
         raise RuntimeError("stop here")
     monkeypatch.setattr(app, "run_all", run_all)
@@ -1353,7 +1353,7 @@ def test_a_spent_daily_quota_offers_a_whole_project_switch_with_its_cost(page, m
     from gexocreator.core import gemini
     seen = []
 
-    def blocked(p, workdir, demo=False, progress=None, n_scenes=5):
+    def blocked(p, workdir, demo=False, progress=None, n_scenes=5, on_fallback=None):
         seen.append(p.voice_model)
         if len(seen) > 1:                       # the switched model answers
             p.stage = "video"; p.video_path = os.path.join(workdir, "v.mp4")
@@ -1392,3 +1392,30 @@ def test_a_spent_daily_quota_offers_a_whole_project_switch_with_its_cost(page, m
     assert len(seen) == 2, "the switch starts the run again instead of only changing a setting"
     assert seen[1] == "gemini-3.1-flash-tts-preview", f"the re-run still used {seen[1]}"
     assert _only(tmp_path).voice_model == "gemini-3.1-flash-tts-preview", "the switch is written to the project"
+
+
+def test_a_fallback_is_said_on_screen_while_it_happens(page, monkeypatch, tmp_path):
+    """The user watches the swap instead of learning about it afterwards: which model was refused, and
+    which one is being tried. The tree is read inside the fake run, because that is the moment that
+    matters - a line written after the run is the after-the-fact notice this replaces."""
+    seen = []
+
+    def fake_run(p, workdir, demo=False, progress=None, n_scenes=5, on_fallback=None):
+        assert on_fallback is not None, "the run never gave the screen a way to say a model was swapped"
+        on_fallback("gemini-3.8-flash", "HTTP 503: This model is currently experiencing high demand.",
+                    "gemini-3.6-flash")
+        seen.append(" ".join(texts(page)))
+        p.stage = "video"
+        os.makedirs(workdir, exist_ok=True)
+        p.video_path = os.path.join(workdir, "v.mp4")
+        open(p.video_path, "wb").write(b"x")
+        return p
+
+    monkeypatch.setattr(app, "run_all", fake_run)
+    go(page, 1)
+    field(page, "Your idea").value = "fallback idea"
+    click(page, button(page, "Generate video"))
+    assert seen, "the run never happened"
+    t = seen[0]
+    assert "gemini-3.8-flash" in t and "gemini-3.6-flash" in t, t
+    assert "busy right now" in t, t          # the reason; the Arabic wording is pinned in test_errors

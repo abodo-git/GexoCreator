@@ -2,6 +2,8 @@
 # + test_the_reset_clock_follows_the_machines_zone_and_both_dst_seasons = 399,
 # + test_a_blank_press_hands_the_focus_to_the_page_instead_of_dropping_it = 400,
 # + the two gemini tests that keep a refusal's reason = 402,
-# + the two that tell a slow model from a broken connection = 404.
+# + the two that tell a slow model from a broken connection = 404,
+# + the two that bound the fallback walk and announce a swap = 406,
+# + the fallback notice in both languages, on screen and in the string = 408.
 # Only moves up, or down in the same commit that removes the tests.
-404
+408

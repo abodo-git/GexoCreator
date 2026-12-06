@@ -20,7 +20,7 @@ def backend_tag(backend) -> str:
     return "stand-in" if isinstance(backend, MockBackend) else "gemini"
 
 
-def get_backend(demo: bool = False):
+def get_backend(demo: bool = False, on_fallback=None):
     key = config.get_secret("gemini_key")
     if demo:
         return MockBackend()
@@ -28,7 +28,8 @@ def get_backend(demo: bool = False):
         # used to fall back to the mock: the user got a silent stand-in video and no idea why
         raise MissingKey("missing API key")
     s = config.load_settings()
-    return GeminiBackend(key, s.get("text_model", ""), s.get("tts_model", ""))
+    # on_fallback lets the screen say a model was swapped while it is being swapped
+    return GeminiBackend(key, s.get("text_model", ""), s.get("tts_model", ""), on_fallback=on_fallback)
 
 
 GREETINGS = ("in this video", "welcome", "hello", "hi ", "hey ", "today we", "today, we", "let's talk", "i'm ", "i am ",
@@ -175,10 +176,11 @@ def render_variant(p: Project, aspect: str, workdir: str, progress=None) -> str:
     return v.video_path
 
 
-def run_all(p: Project, workdir: str, demo=False, progress=None, n_scenes=5, cache_dir="") -> Project:
+def run_all(p: Project, workdir: str, demo=False, progress=None, n_scenes=5, cache_dir="",
+            on_fallback=None) -> Project:
     """progress(step_name, fraction). Resumable: the stage the project reached is skipped, and voice
     comes back from cache_dir, so a retry after a failure or a restart does not start over."""
-    b = get_backend(demo)
+    b = get_backend(demo, on_fallback)
     pr = (lambda step: (lambda f: progress and progress(step, f)))
     if progress: progress("script", 0)
     save = lambda: naming.save_project(p, workdir)

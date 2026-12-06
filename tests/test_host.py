@@ -90,7 +90,7 @@ def test_pool_runs_no_more_than_its_workers(tmp_path, monkeypatch):
     live, peak, done = [], [], []
     lock = __import__("threading").Lock()
 
-    def fake_run_all(p, workdir, demo, prog, n):
+    def fake_run_all(p, workdir, demo, prog, n, on_fallback=None):
         with lock:
             live.append(1); peak.append(len(live))
         time.sleep(0.25)

@@ -88,3 +88,25 @@ def test_the_reset_clock_follows_the_machines_zone_and_both_dst_seasons():
     # the UI test cannot assert one machine's clock time. At 11:27Z the reset is still 10:00 in Cairo,
     # but it is 10:00 the next morning there while a UTC machine calls it 08:00.
     assert at("2026-12-06T11:27:00+00:00", "Africa/Cairo") == "10:00 tomorrow"
+
+
+def test_the_fallback_notice_says_why_and_what_is_next_in_both_languages():
+    """The screen has to say a model was swapped while it is happening. Two lines, not one sentence: the
+    reason in the user's language, then the two ids alone on their own line, because a bare id inside an
+    Arabic sentence is the shape that scrambles in a bidi run and means nothing without its noun."""
+    from gexocreator.core.errors import fallback_notice
+
+    busy = "HTTP 503: This model is currently experiencing high demand."
+    assert fallback_notice("gemini-3.8-flash", busy, "gemini-3.6-flash", "ar") == (
+        "الموديل المطلوب مشغول الآن\ngemini-3.8-flash → gemini-3.6-flash")
+    assert fallback_notice("gemini-3.8-flash", "timed out after 20s on gemini-3.8-flash",
+                           "gemini-3.6-flash", "ar").startswith("الموديل المطلوب بطيء في الرد\n")
+    assert fallback_notice("gemini-3.8-flash", "HTTP 429: quota limit 10",
+                           "gemini-3.6-flash", "ar").startswith("الحصة اليومية للموديل انتهت\n")
+    assert fallback_notice("gemini-3.8-flash", "HTTP 404: not found", "", "ar").endswith(
+        "gemini-3.8-flash → لا يوجد موديل بديل")
+    assert fallback_notice("gemini-3.8-flash", busy, "gemini-3.6-flash", "en") == (
+        "The model asked for is busy right now\ngemini-3.8-flash → gemini-3.6-flash")
+    why, ids = fallback_notice("gemini-3.8-flash", busy, "gemini-3.6-flash", "ar").split("\n")
+    assert not any("a" <= ch.lower() <= "z" for ch in why), why
+    assert not any("\u0600" <= ch <= "\u06ff" for ch in ids), ids

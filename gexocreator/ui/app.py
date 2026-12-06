@@ -4,7 +4,7 @@ import copy, glob, os, shutil, subprocess, sys, threading, uuid
 import flet as ft
 from ..core import config
 from ..core.i18n import t, is_rtl
-from ..core.errors import friendly, switch_offer
+from ..core.errors import fallback_notice, friendly, switch_offer
 from ..core.project import Project, Scene
 from ..core.pipeline import run_all, render_variant, MissingKey
 from ..core.gemini import VOICES
@@ -352,6 +352,16 @@ def main(page: ft.Page):
             status.value = L("step_script")
         page.update()
 
+        def notice(model, reason, nxt):
+            """Says a model was swapped while it is happening: which one, why, and what is being tried.
+            The line stays in st so the finished screen can still say it. A fallback the user only learns
+            about afterwards is the silence that made "why did my script come from 3.6" unanswerable."""
+            text = fallback_notice(model, reason, nxt, st.get("lang", "en"))
+            st["fallback_notice"] = text
+            if status is not None:
+                status.value = text
+            page.update()
+
         def work():
             from ..server.client import RemoteInterrupted
 
@@ -380,7 +390,7 @@ def main(page: ft.Page):
                     if os.path.abspath(js) != os.path.abspath(saved_as) and os.path.exists(js):
                         os.remove(js)      # the file the host wrote is replaced by the one named for its title
                 else:
-                    run_all(p, OUT, demo, prog, n); done_p = p
+                    run_all(p, OUT, demo, prog, n, on_fallback=notice); done_p = p
                 st.pop("render_problem", None)
                 st["current"] = done_p; st["view"] = 2
             except RemoteInterrupted:

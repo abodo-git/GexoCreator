@@ -143,8 +143,13 @@ def test_a_model_that_refuses_is_recorded_with_the_reason_it_gave(monkeypatch):
     b._live = (["gemini-3.8-flash", "gemini-3.6-flash"], ["gemini-3.8-flash-tts"])
     b.script("idea", "en", "warm", n_scenes=1)
     assert b.last_usage["model"] == "gemini-3.6-flash", b.last_usage      # who answered
-    assert [a["model"] for a in b.last_usage["attempts"]] == ["gemini-3.8-flash"]
-    assert "not found" in b.last_usage["attempts"][0]["reason"]
+    att = b.last_usage["attempts"]
+    assert [a["model"] for a in att] == ["gemini-3.8-flash", "gemini-3.6-flash"], att
+    assert "not found" in att[0]["reason"] and "wall" in att[0]
+    # the answering call is recorded too, with its wall time: the fast call's time was the one thing
+    # missing when the timeout question came up, and a floor is not a distribution
+    assert att[1].get("ok") is True and "wall" in att[1]
+    assert b.last_usage["wall_s"] == att[1]["wall"]
 
 
 def test_every_refusal_is_kept_and_travels_on_the_error(monkeypatch):
@@ -218,3 +223,50 @@ def test_a_timeout_on_the_first_model_is_kept_in_the_attempts_with_its_reason(mo
     assert b.last_usage["model"] == "gemini-3.6-flash", b.last_usage
     att = b.last_usage["attempts"]
     assert att[0]["model"] == "gemini-3.8-flash" and "timed out after 20s" in att[0]["reason"], att
+
+
+def test_the_walk_has_a_total_budget_not_just_a_per_call_timeout(monkeypatch):
+    """Six models over three rounds at a 20 s timeout is six minutes of a screen that looks frozen. The
+    walk stops when its budget is spent and raises with everything it tried, so the worst case is stated
+    and short instead of multiplying."""
+    monkeypatch.setattr(gemini, "_COOL", {})
+    attempts = []
+    now = [0.0]
+
+    def clock():                     # 30 s per call, so the 90 s budget is spent after three
+        return now[0]
+
+    def call(m):
+        now[0] += 30
+        raise gemini.GeminiError(f"HTTP 503: {m} is busy")
+
+    with pytest.raises(gemini.GeminiError) as e:
+        gemini._first_ok([f"m{i}" for i in range(6)], call, rounds=3, sleep=lambda s: now.__setitem__(0, now[0] + s),
+                         attempts=attempts, budget=90.0, clock=clock)
+    assert len(attempts) == 3, attempts            # not 18: the budget stopped it
+    assert "gave up after 90s" in str(e.value), str(e.value)
+    assert "timed out" in str(e.value), "must still map to the busy message, not to 'something went wrong'"
+    assert e.value.attempts == attempts
+
+
+def test_a_fallback_is_announced_while_it_happens(monkeypatch):
+    """The screen has to be able to say which model was refused, why, and what is being tried now -
+    the moment it happens, not after."""
+    monkeypatch.setattr(gemini, "_COOL", {})
+    seen = []
+
+    def fake_post(model, key, body, timeout=20):
+        if model == "gemini-3.8-flash":
+            raise gemini.GeminiError("HTTP 503: This model is currently experiencing high demand.")
+        return {"candidates": [{"content": {"parts": [{"text": json.dumps({
+            "title": "t", "caption": "c", "hashtags": [],
+            "scenes": [{"title": "s", "narration": "n", "bullets": []}]})}]}}],
+            "usageMetadata": {"candidatesTokenCount": 5}}
+
+    monkeypatch.setattr(gemini, "_post", fake_post)
+    b = gemini.GeminiBackend("k", text_model="gemini-3.8-flash", on_fallback=lambda *a: seen.append(a))
+    b._live = (["gemini-3.8-flash", "gemini-3.6-flash"], ["gemini-3.8-flash-tts"])
+    b.script("idea", "en", "warm", n_scenes=1)
+    assert len(seen) == 1, seen
+    model, reason, nxt = seen[0]
+    assert model == "gemini-3.8-flash" and "high demand" in reason and nxt == "gemini-3.6-flash", seen

@@ -208,31 +208,63 @@ _COOL = {}
 RETRYABLE = ("HTTP 404", "HTTP 400", "HTTP 429", "HTTP 500", "HTTP 502", "HTTP 503", "HTTP 504", "timed out", "network")
 
 
-def _first_ok(models, call, rounds=3, sleep=time.sleep, attempts=None):
+def _first_ok(models, call, rounds=3, sleep=time.sleep, attempts=None, budget=90.0,
+              clock=time.monotonic, notice=None):
     """Try each model in order; on unavailable/overloaded models move on, then retry the list with backoff.
 
-    `attempts` collects {"model", "reason"} for every model that did not answer. That list is the only
-    thing that can tell the user why his project came out on a model he did not pick: a run used to
-    record the model that answered and nothing at all about the ones that refused, so "the script came
-    from 3.6 while the setting says 3.8" had no answer anywhere in the app or on disk."""
+    Two different things bound this walk. Each call has its own timeout (_post, 20 s), which decides when
+    one model is too slow. The walk as a whole has `budget` (90 s), which decides when to stop asking.
+    Without the second, six models over three rounds at 20 s each is six minutes of a screen that looks
+    frozen, and from the user's chair that is indistinguishable from the app hanging. The ceiling here is
+    the budget plus at most one call's own timeout, because the budget is checked before each model.
+
+    `attempts` collects every model that was tried, with its wall time and either its reason or ok, so a
+    run can say which model answered, how long it took, and what the others said. `notice` is called with
+    (model, reason, next_model) the moment a model is given up on, so the screen can say what is
+    happening while it happens rather than after.
+    """
+    t0 = clock()
     last = None
+    spent = False
+    order = sorted(models, key=lambda x: _COOL.get(x, 0) > time.time())  # recently failed models go last
     for r in range(rounds):
-        for m in sorted(models, key=lambda x: _COOL.get(x, 0) > time.time()):  # recently failed models go last
+        if spent:
+            break
+        for i, m in enumerate(order):
+            if clock() - t0 >= budget:
+                spent = True
+                break
+            started = clock()
             try:
-                return call(m)
+                out = call(m)
+                if attempts is not None:
+                    attempts.append({"model": m, "wall": round(clock() - started, 2), "ok": True})
+                return out
             except GeminiError as e:
                 last = e
                 _COOL[m] = time.time() + 300
                 if attempts is not None:
-                    attempts.append({"model": m, "reason": str(e)[:300]})
+                    attempts.append({"model": m, "wall": round(clock() - started, 2),
+                                     "reason": str(e)[:300]})
+                if notice is not None:
+                    notice(m, str(e)[:300], order[i + 1] if i + 1 < len(order) else "")
                 if not any(x in str(e) for x in RETRYABLE):
                     raise
             except OSError as e:  # socket timeouts
                 last = GeminiError(f"network: {e}")
                 _COOL[m] = time.time() + 300
                 if attempts is not None:
-                    attempts.append({"model": m, "reason": str(last)[:300]})
-        sleep(2 ** (r + 1))
+                    attempts.append({"model": m, "wall": round(clock() - started, 2),
+                                     "reason": str(last)[:300]})
+                if notice is not None:
+                    notice(m, str(last)[:300], order[i + 1] if i + 1 < len(order) else "")
+        if not spent:
+            sleep(2 ** (r + 1))
+    if spent:
+        # A stated ceiling, not six times the per-call timeout. The wording keeps "timed out" so the
+        # error mapping still reaches the user as "overloaded, press Retry", which is what happened.
+        last = GeminiError(f"timed out waiting for a model: gave up after {budget:.0f}s"
+                           + (f"; last: {last}" if last else ""))
     if last is None:
         last = GeminiError("no model available")
     # the reasons travel with the failure, so a caller that gives up can still say what every model said
@@ -254,7 +286,7 @@ def fit_scene_count(d: dict, n_scenes: int) -> dict:
 
 
 class GeminiBackend:
-    def __init__(self, key: str, text_model="", tts_model=""):
+    def __init__(self, key: str, text_model="", tts_model="", on_fallback=None):
         if not key:
             raise GeminiError("missing API key")
         self.key = key.strip()
@@ -262,6 +294,10 @@ class GeminiBackend:
         self.tts_models = ([tts_model] if tts_model else []) + [m for m in TTS_FALLBACKS if m != tts_model]
         self._live = None      # the two lists reconciled against what this key really has, resolved once
         self.last_usage = {}   # the usageMetadata of the last call, plus the model that answered it
+        # called as (model, reason, next_model) when a model is given up on, so the screen can say what
+        # is happening while it happens: a fallback the user only learns about afterwards is the same
+        # silence that made "why did my script come from 3.6" unanswerable.
+        self.on_fallback = on_fallback
         self._pinned_voice = ""  # one video, one voice: set once, never substituted per line
 
     def pin_voice(self, model: str) -> None:
@@ -299,6 +335,23 @@ class GeminiBackend:
                           pick_available(names, self.tts_models) or self.tts_models)
         return self._live
 
+    def _notice(self, model: str, reason: str, nxt: str) -> None:
+        """Tell whoever is watching that this model was given up on and what happens next."""
+        if self.on_fallback:
+            try:
+                self.on_fallback(model, reason, nxt)
+            except Exception:
+                pass
+
+    def _keep_attempts(self, attempts) -> None:
+        """Every model tried, including the one that answered, with its wall time."""
+        if not attempts:
+            return
+        self.last_usage["attempts"] = attempts
+        ok = [a for a in attempts if a.get("ok")]
+        if ok:
+            self.last_usage["wall_s"] = ok[-1]["wall"]
+
     def _remember(self, kind: str, model: str, r: dict) -> None:
         """What the call cost, from the response itself: the API returns token counts and no price."""
         self.last_usage = {"kind": kind, "model": model, **(r.get("usageMetadata") or {})}
@@ -317,10 +370,9 @@ class GeminiBackend:
             said["usage"] = r
             return r
 
-        r = _first_ok(text_models, call, attempts=attempts)
+        r = _first_ok(text_models, call, attempts=attempts, notice=self._notice)
         self._remember("script", said.get("model", ""), said.get("usage") or {})
-        if attempts:
-            self.last_usage["attempts"] = attempts
+        self._keep_attempts(attempts)
         try:
             txt = r["candidates"][0]["content"]["parts"][0]["text"]
             return fit_scene_count(json.loads(txt), n_scenes)
@@ -343,10 +395,10 @@ class GeminiBackend:
         attempts = []
         # A pinned voice gets one model and one call: _first_ok would move down the list on a 429, which is
         # how two narrators ended up in one video, and retrying a spent daily quota just waits for nothing.
-        r = call(self._pinned_voice) if self._pinned_voice else _first_ok(tts_models, call, attempts=attempts)
+        r = call(self._pinned_voice) if self._pinned_voice else _first_ok(
+            tts_models, call, attempts=attempts, notice=self._notice)
         self._remember("tts", said.get("model", ""), said.get("usage") or {})
-        if attempts:
-            self.last_usage["attempts"] = attempts
+        self._keep_attempts(attempts)
         try:
             parts = r["candidates"][0]["content"]["parts"]
             blob = next(p["inlineData"] for p in parts if "inlineData" in p)

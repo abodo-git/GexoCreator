@@ -118,14 +118,14 @@ def _make_server(stub):
 def fast_retry(monkeypatch):
     """The real retry loop, without its backoff sleeps.
 
-    The stub mirrors _first_ok's signature, so it has to move when that signature moves: adding the
-    `attempts` keyword turned both tests in this file into a TypeError on a tree whose other 400 tests
-    were green, which is the suite doing its job and this stub needing the same edit.
+    It forwards every argument instead of copying _first_ok's signature. It used to copy it, and twice
+    today a new keyword on _first_ok turned both tests in this file into a TypeError on a tree whose
+    other 400 tests were green - the first time with `attempts`, the second with `notice`. A stub that
+    forwards cannot fall behind the thing it stands in for; one that mirrors has to be edited every time.
     """
     real = gemini._first_ok
     monkeypatch.setattr(gemini, "_first_ok",
-                        lambda models, call, rounds=3, sleep=None, attempts=None:
-                        real(models, call, rounds, sleep=lambda s: None, attempts=attempts))
+                        lambda *a, **k: real(*a, **{**k, "sleep": lambda s: None}))
 
 
 @pytest.fixture
