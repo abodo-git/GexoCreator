@@ -190,6 +190,15 @@ class GeminiBackend:
         self.tts_models = ([tts_model] if tts_model else []) + [m for m in TTS_FALLBACKS if m != tts_model]
         self._live = None      # the two lists reconciled against what this key really has, resolved once
 
+    @property
+    def tts_tag(self) -> str:
+        """What the voice cache should treat as this voice's identity: the model that will answer first.
+        Without it, switching the TTS model in Settings replayed the old model's audio from the cache."""
+        try:
+            return self._models()[1][0]
+        except (GeminiError, OSError, IndexError):
+            return self.tts_models[0] if self.tts_models else ""
+
     def _models(self) -> tuple:
         """What this key actually offers, asked once per backend.
 

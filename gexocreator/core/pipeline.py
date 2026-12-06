@@ -96,8 +96,13 @@ def stage_voice(p: Project, backend, workdir: str, progress=None, cache_dir: str
     narration text, so a re-render re-voices only the scenes whose text changed and reuses the rest -
     new text must never be played over the old recording."""
     os.makedirs(workdir, exist_ok=True)
+    # every caller caches, including a direct stage_voice call: without this a caller that forgot the
+    # argument paid for every scene again, and run_all was the only place that defaulted it
+    cache_dir = cache_dir or os.path.join(workdir, CACHE)
     p.backend = backend_tag(backend)
-    tag = f"{type(backend).__name__}:{getattr(backend, 'model', '')}:{p.voice}"
+    # the cache entry is the exact narration text plus what would read it aloud: a scene whose words did
+    # not change is never paid for twice, and a changed line re-voices only itself
+    tag = f"{type(backend).__name__}:{getattr(backend, 'tts_tag', getattr(backend, 'model', ''))}:{p.voice}"
     if cache_dir:
         os.makedirs(cache_dir, exist_ok=True)
     for i, sc in enumerate(p.scenes):

@@ -488,6 +488,19 @@ Model list: `GeminiBackend` now asks `listModels` once per backend and reconcile
 
 17 tests in `test_live_client.py`, 234 in the unit suite, all pass.
 
+## 2026-12-06 What the voice cache is keyed on, and the two holes in it
+
+The entry is `sha1(backend:tts-model:voice | exact narration text)`, so an edited line re-voices only itself. Measured: three scenes voiced, one line edited, the retry sends exactly one TTS request and it is the edited text.
+
+Two holes found while proving that:
+
+- The cache tag read `getattr(backend, "model", "")`, and `GeminiBackend` has no `model`, so the tag was empty for real runs: switching the TTS model in Settings replayed the old model's audio from the cache. Fixed with `GeminiBackend.tts_tag`, the model that will answer first. Measured: changing the model re-voices every scene; the break (tag without the model) shows 0 of 2 re-voiced.
+- `stage_voice` used a cache only when the caller passed `cache_dir`, and `run_all` was the only place that defaulted it. A direct call (the app's own re-render path, the host) that forgot the argument paid for every scene again. Now the default is `workdir/voice-cache` for every caller. Measured by the control test, which now asserts the first pass left a populated cache before deleting it; the break (no default) fails that assertion.
+
+Breaks, each seen to fail: cache keyed on the scene index instead of the words (0 scenes re-voiced after an edit, so the edit is never heard); the model left out of the tag (0 of 2 re-voiced); no `cache_dir` default (the first pass leaves no cache).
+
+19 tests in `test_live_client.py`, 236 in the unit suite, all pass.
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests: `python -m pytest tests -q`

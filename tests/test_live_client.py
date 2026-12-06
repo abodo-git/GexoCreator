@@ -367,8 +367,41 @@ def test_without_the_voice_cache_the_retry_does_pay_again(stub, tmp_path, fast_r
     with pytest.raises(gemini.QuotaError):
         stage_voice(p, b, str(tmp_path))
     stub.fail_text = ""
-    shutil.rmtree(os.path.join(str(tmp_path), CACHE), ignore_errors=True)
+    cache = os.path.join(str(tmp_path), CACHE)
+    assert os.path.isdir(cache) and os.listdir(cache), "the first pass left no cache, so there was nothing to lose"
+    shutil.rmtree(cache, ignore_errors=True)
     before = len(_tts_texts(stub))
     stage_voice(p, b, str(tmp_path))
     again = _tts_texts(stub)[before:]
     assert _voiced(again, s0) == 1, "with no cache scene 1 should be voiced again; this is the cost of losing it"
+
+
+def test_changing_one_line_re_voices_only_that_scene(stub, app_backend):
+    """His case: quota dies at scene 4, he edits a line in scene 1, presses Retry. The cache is keyed on
+    the narration text, so only the edited scene is paid for again."""
+    import tempfile
+    from gexocreator.core.pipeline import stage_script, stage_voice
+    wd = tempfile.mkdtemp()
+    b = GeminiBackend("test-key")
+    p = stage_script(Project(idea="السرعة", lang="ar"), b, 3)
+    p.hook_first = False
+    stage_voice(p, b, wd)
+    before = len(_tts_texts(stub))
+    p.scenes[0].narration += " وكلمة أخيرة"
+    stage_voice(p, b, wd)
+    again = _tts_texts(stub)[before:]
+    assert len(again) == 1, f"{len(again)} scenes were voiced again; only the edited one changed"
+    assert again[0] == p.scenes[0].narration, "the re-voiced text is not the edited line"
+
+
+def test_switching_the_tts_model_does_not_replay_the_old_model_from_the_cache(stub, app_backend):
+    import tempfile
+    from gexocreator.core.pipeline import stage_script, stage_voice
+    wd = tempfile.mkdtemp()
+    p = stage_script(Project(idea="السرعة", lang="ar"), GeminiBackend("test-key"), 2)
+    p.hook_first = False
+    stage_voice(p, GeminiBackend("test-key"), wd)
+    before = len(_tts_texts(stub))
+    stage_voice(p, GeminiBackend("test-key", tts_model="gemini-2.5-flash-preview-tts"), wd)
+    again = _tts_texts(stub)[before:]
+    assert len(again) == len(p.scenes), f"{len(again)} of {len(p.scenes)} scenes re-voiced after the model changed"
