@@ -8,6 +8,7 @@
 # + the copy lint and the negative control that proves it can fail = 411,
 # + the key that only one locale had, and the control for that rule = 413,
 # + the handler check and its plant = 415,
-# + a reminder that is not a post, both directions, and the rows that say which = 419.
+# + a reminder that is not a post, both directions, the rows that say which, and a separator
+# that cannot be left at the end of a line = 420.
 # Only moves up, or down in the same commit that removes the tests.
-419
+420

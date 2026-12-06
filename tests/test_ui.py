@@ -800,8 +800,28 @@ def test_queue_row_keeps_its_date_and_project_order_in_the_arabic_ui(monkeypatch
     go(pg, 0)
     when = next(c for c in walk(pg.controls) if isinstance(c, ft.Text) and "2030-01-02 09:30" in str(c.value))
     assert when.value == "\u20662030-01-02 09:30\u2069", "the RTL page must not swap the date round"
-    sub = next(c for c in walk(pg.controls) if isinstance(c, ft.Text) and "en · 16:9" in str(c.value))
-    assert "\u2066en · 16:9\u2069" in sub.value, "the language and ratio tail must keep its order"
+    sub = next(c for c in walk(pg.controls) if isinstance(c, ft.Text) and "en ·\u00a016:9" in str(c.value))
+    assert "\u2066en ·\u00a016:9\u2069" in sub.value, "the language and ratio tail must keep its order"
+
+
+def test_no_separator_dot_can_be_left_alone_at_the_end_of_a_line(page, monkeypatch):
+    """A plain space on both sides of the dot let a 360px line end "Stage: Video ready · en ·" with the
+    separator alone, which reads as a typo. Every dot the app joins strings with is followed by a no-break
+    space, so a wrapped line ends with its last word and the next one starts with the dot."""
+    make_project(page, monkeypatch)
+    field(page, "Publish at").value = "2030-01-02 09:30"
+    click(page, button(page, "Schedule"))
+    go(page, 0)
+    card = next(c for c in walk(page.controls) if isinstance(c, ft.Text) and "16:9" in str(c.value or ""))
+    assert " · " not in card.value, card.value
+    assert "\u00a0" in card.value, card.value
+
+    bad = []
+    for view in (0, 2):
+        go(page, view)
+        bad += [c.value for c in walk(page.controls)
+                if isinstance(c, ft.Text) and isinstance(c.value, str) and " · " in c.value]
+    assert not bad, f"these strings can still break after the dot: {bad}"
 
 
 # ---------- error handling: every failure path says something the user can act on

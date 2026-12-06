@@ -71,6 +71,22 @@ def _cols(im, band, x0, x1, bg):
             if any(_ink(px, x, y, bg) for y in range(band[0], band[1] + 1))]
 
 
+def _last_run_height(im, band, x0, x1, bg):
+    """How tall the last mark on a line is. A separator dot is about 3px; a word is taller."""
+    cols = _cols(im, band, x0, x1, bg)
+    assert cols, f"no ink in band {band} between {x0} and {x1}"
+    run = [cols[-1], cols[-1]]
+    for x in reversed(cols[:-1]):
+        if run[0] - x <= 2:
+            run[0] = x
+        else:
+            break
+    px = im.load()
+    rows = [y for y in range(band[0], band[1] + 1)
+            if any(_ink(px, x, y, bg) for x in range(run[0], run[1] + 1))]
+    return run, (max(rows) - min(rows) + 1 if rows else 0)
+
+
 def test_the_reminder_wording_is_on_the_screen_at_360_and_fits_its_row(app_factory):
     a = app_factory(seed=lambda home: seed_project(home, title="Words project", with_video=True),
                     size={"width": W, "height": 800})
@@ -140,5 +156,20 @@ def test_the_reminder_wording_is_on_the_screen_at_360_and_fits_its_row(app_facto
             f"so it is clipped or running under the button: {_box(tile)}")
         readings.append(f"{band}: ink {cols[0]}..{cols[-1]}px")
 
-    print(f"\nrow {_box(tile)}; {len(bands)} lines, {text_zone[1]}px of text before the trailing control; "
+    # the project card below the queue: its subtitle is the other place the app joins facts with a dot,
+    # and a line that ends on the dot alone reads as a typo
+    card = next((n for n in nodes if n["label"] and "16:9" in n["label"] and "Words project" in n["label"]), None)
+    assert card, (f"no project card on the screen; labels were: "
+                  f"{[n['label'] for n in nodes if n['label']][:40]}")
+    card_zone = (card["x"] + 84, card["x"] + card["w"] - 48)      # after the poster, before the menu
+    card_bands = _bands(im, (card["x"], card["y"], card["x"] + card["w"], card["y"] + card["h"]),
+                        card_zone[0], card_zone[1], bg)
+    assert card_bands, f"the project card shows no text: {_box(card)}"
+    ends = [_last_run_height(im, band, card_zone[0], card_zone[1], bg) for band in card_bands]
+    for band, (run, tall) in zip(card_bands, ends):
+        assert tall > 4, (f"the project card's line {band} ends on a {tall}px mark at x={run[1]}, which is a "
+                          f"separator dot left alone at the end of the line: {_box(card)}")
+
+    print(f"\ncard lines {[(b, e[0][1], e[1]) for b, e in zip(card_bands, ends)]}; "
+          f"row {_box(tile)}; {len(bands)} lines, {text_zone[1]}px of text before the trailing control; "
           + "; ".join(readings) + f"; frames {shot} and {queue_shot}")

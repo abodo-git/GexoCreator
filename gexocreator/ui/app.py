@@ -104,6 +104,19 @@ def isolate(text: str, ui_rtl: bool) -> str:
     return ("\u2067" if rtl else "\u2066") + (text or "") + "\u2069"
 
 
+DOT = " ·\u00a0"      # a separator that can only break before itself
+
+
+def dots(*parts: str) -> str:
+    """Join parts with a dot that can only break before it.
+
+    A plain " · " breaks on both sides, and at 360px the break landed after the dot: the project card's
+    line ended "Stage: Video ready · en ·", the separator alone, which reads as a typo. A no-break space
+    after the dot means a wrapped line ends with its last word and the next one starts "· 16:9".
+    """
+    return DOT.join(parts)
+
+
 def dir_text(text: str, ui_rtl: bool, **kw):
     """ft.Text that keeps the string's own reading order in either UI direction."""
     kw.setdefault("text_align", ft.TextAlign.RIGHT if ui_rtl else ft.TextAlign.LEFT)
@@ -295,7 +308,7 @@ def main(page: ft.Page):
             rows.append(ft.ListTile(title=head, subtitle=sub, dense=True,
                                     leading=ft.Icon(ft.Icons.SCHEDULE),
                                     trailing=ft.IconButton(ft.Icons.CLOSE, tooltip=L("cancel"), on_click=cancel)))
-        return ft.Column([ft.Text(f"{L('scheduled_queue')} · {len(items)}", weight=ft.FontWeight.BOLD)] + rows,
+        return ft.Column([ft.Text(dots(L("scheduled_queue"), str(len(items))), weight=ft.FontWeight.BOLD)] + rows,
                          spacing=0, tight=True)
 
     def projects_view():
@@ -336,9 +349,13 @@ def main(page: ft.Page):
             ui_rtl = is_rtl(st["lang"])
             shot = poster_src(p)
             rows.append(ft.ListTile(title=dir_text(p.title or p.idea, ui_rtl),
-                                    subtitle=ft.Text(f"{L('stage')}: {L('stage_' + p.stage)} · "
-                                                     f"{isolate(p.lang + ' · ' + p.aspect, ui_rtl)}"
-                                                     + (f" · {L('stand_in_badge')}" if p.backend == "stand-in" else "")),
+                                    # no "Stage:" label: with it the line was 240px against the card's 180,
+                                    # so it wrapped and the separator was left alone at the end of the line.
+                                    # The value says what it is ("Video ready"), and without the label the
+                                    # whole line fits on one line at 360.
+                                    subtitle=ft.Text(dots(L("stage_" + p.stage),
+                                                          isolate(dots(p.lang, p.aspect), ui_rtl))
+                                                     + (DOT + L("stand_in_badge") if p.backend == "stand-in" else "")),
                                     leading=(ft.Image(src=shot, width=76, height=44, fit=ft.BoxFit.COVER,
                                                       border_radius=6, error_content=ft.Icon(ft.Icons.MOVIE))
                                              if shot else ft.Icon(ft.Icons.MOVIE)),
@@ -351,7 +368,7 @@ def main(page: ft.Page):
                     pass
                 render(); snack(L("deleted"))
             rows.append(ft.ListTile(title=ft.Text(L("broken_project")),
-                                    subtitle=ft.Text(f"{os.path.basename(f)} · {L('broken_hint')}"),
+                                    subtitle=ft.Text(dots(os.path.basename(f), L("broken_hint"))),
                                     leading=ft.Icon(ft.Icons.WARNING_AMBER),
                                     trailing=ft.IconButton(ft.Icons.DELETE_OUTLINE, tooltip=L("delete"), on_click=drop)))
         return ft.Column([queue, ft.ListView(rows, expand=True)], spacing=6, expand=True)
@@ -401,7 +418,7 @@ def main(page: ft.Page):
                     # Two numbers on one visual read as one fact, so both are said: the stage's own
                     # percentage and the whole run's. The bar is the second one.
                     status.value = (label if step == "queued"
-                                    else f"{label} {int(f * 100)}% · {int(overall * 100)}% {L('of_work')}")
+                                    else dots(f"{label} {int(f * 100)}%", f"{int(overall * 100)}% {L('of_work')}"))
                 if bar is not None:
                     bar.value = (order.index(step) + f) / 3 if step in order else 0
                 page.update()
@@ -749,14 +766,14 @@ def main(page: ft.Page):
                     k = warn_key.get(c["kind"], "warn_length")
                     if c["kind"] == "tags" and c["dropped"] == 1:
                         k = "warn_tag"
-                    line += " · " + L(k).format(platform=PLATFORMS[pid].name, **{x: c[x] for x in c if x != "kind"})
+                    line += DOT + L(k).format(platform=PLATFORMS[pid].name, **{x: c[x] for x in c if x != "kind"})
                 if r.get("error"):
                     # a direct post that fell back to an export: say why, in the app's own words
                     err = str(r["error"]).lower()
                     why = ("post_auth" if ("401" in err or "403" in err or "unauthor" in err or "forbidden" in err)
                            else "post_net" if ("network" in err or "timed out" in err or "connection" in err or "getaddr" in err)
                            else "post_failed")
-                    line += f" · {L(why)}"
+                    line += DOT + L(why)
                     if why == "post_failed" and r.get("error"):
                         # keep the platform's own words: "larger than 50 MB" tells the user what to fix
                         line += ": " + isolate(str(r["error"])[:120], is_rtl(st["lang"]))
