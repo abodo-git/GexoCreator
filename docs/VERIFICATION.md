@@ -1568,6 +1568,7 @@ test_ui + test_publish + test_widths + test_errors 113 passed; browser publish s
 - **New guard:** `tests/test_i18n_coverage.py` reads the keys the app can reach (`L("...")` in app.py,
   including the ones built by concatenation), takes each English string, and fails if no file under `tests/`
   mentions it. Twenty-eight strings were in that state; each is now either asserted or on the allowlist with
-  its reason - fifteen are option labels on screens the suite walks, nine need a render host or a live model
-  call the suite never makes, and four are sentences beside a control that is itself asserted. The comparison
+  its reason - fourteen are option labels on screens the suite walks, nine need a render host, a live model
+  call or a seeded state the suite never builds, and five are sentences beside a control that is itself
+  asserted. The allowlist in the code is the count of record. The comparison
   is exact equality, so when an allowlisted string does get covered the test fails and the entry is pruned.
