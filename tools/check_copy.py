@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
 """Lint the copy in gexocreator/core/i18n.py, per locale.
 
-One rule so far, and it is the kind that no other gate can see: a locale must not mix numeral systems.
-The Arabic strings carried an Arabic-Indic three ("مثال: ٣ نصائح") while the dropdowns beside it showed
-Western 5 and 16:9, so one screen used two numeral systems. It is mechanical, visible to a reader, and
-invisible to every test we had, which is exactly what a lint is for.
+Two rules, both the kind no other gate can see:
+
+* A locale must not mix numeral systems. The Arabic strings carried an Arabic-Indic three ("مثال: ٣ نصائح")
+  while the dropdowns beside it showed Western 5 and 16:9, so one screen used two numeral systems.
+* Every key must have a string in both locales. A key in one and not the other renders as the key itself:
+  the English progress line said "Rendering video 35% · 78% of_work" while the Arabic beside it said
+  "من العمل". It is mechanical, visible to a reader, and invisible to every test we had.
+
+That second one is why this file exists as a lint and not as a test of one screen: the string is only
+wrong in the locale nobody was looking at.
 
 Adding a rule: put a function in RULES that takes (locale, key, value, line_no) and returns a problem
 string or None.
@@ -31,6 +37,20 @@ def no_arabic_indic_digits(locale: str, key: str, value: str, line_no: int):
 RULES = [no_arabic_indic_digits]
 
 
+def missing_strings(path: str = I18N):
+    """A key in one locale and not the other. Reported against the locale that does have it, with the line
+    it is on, because the fix is to add the other one there."""
+    by: dict[str, dict[str, int]] = {}
+    for locale, key, value, line_no in strings(path):
+        by.setdefault(locale, {})[key] = line_no
+    out = []
+    for here, there in (("en", "ar"), ("ar", "en")):
+        for key in sorted(set(by.get(here, {})) - set(by.get(there, {}))):
+            out.append(f"{I18N}:{by[here][key]}: {here}.{key} has no {there} string; "
+                       f"it renders as the key itself")
+    return out
+
+
 def strings(path: str = I18N):
     """(locale, key, value, line_no) for every string, locale taken from the dict it sits in."""
     locale = ""
@@ -44,7 +64,7 @@ def strings(path: str = I18N):
 
 
 def problems(path: str = I18N):
-    out = []
+    out = list(missing_strings(path))
     for locale, key, value, line_no in strings(path):
         for rule in RULES:
             p = rule(locale, key, value, line_no)
