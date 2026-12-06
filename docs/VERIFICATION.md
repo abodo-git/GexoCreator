@@ -1383,4 +1383,17 @@ test_ui + test_publish + test_widths + test_errors 113 passed; browser publish s
   `page.overlay` - so it cannot shorten the extent, keeping the lift above the nav, the 560 cap at 1440 and
   the window-minus-24 width at 360. The regression test (the same offset before the bar appears and after it
   goes, at 1440, wheel-scrolled) must be red on today's build and lands in the same commit as the fix.
-- Navigating to another tab and back resets the offset to 0. Expected, and separate from this.
+- **The maximum itself changes, it is not a clamp inside a shrunken viewport.** After the bar has gone, wheeling
+  to the bottom again stops at 614, not 664. So the page's scrollable extent is 50px shorter from the first
+  confirmation onward: the last 50px of the list cannot be reached again in that view. This is the answer that
+  rules out "the viewport shrank and came back"; the extent is lost.
+- The bar's own footprint, measured from a two-frame difference at two thresholds: the solid bar is rows
+  772..819 (48), and with its soft edge 772..825 (54). Its bottom edge lands exactly on the navigation bar's top
+  at 820. Neither figure is the 50px that is lost, so the 2px is not in the bar's paint - it is a gap, a divider
+  or rounding in the layout that takes the space. Taking the bar out of layout makes the question moot, which is
+  why the fix is the overlay rather than a hunt for 2px.
+- While the bar is up the page reports no overflowing scroller at all, so the DOM's own numbers are not merely
+  unhelpful here, they stop describing the thing being measured. Do not reach for `clientHeight` and
+  `scrollHeight` to check this class of defect: they come back clean on a page whose extent has moved.
+- Navigating to another tab and back resets the offset to 0. Expected for a tab change; a scroll offset that
+  survived a tab round trip is a defensible expectation too, and it was considered and left alone.
