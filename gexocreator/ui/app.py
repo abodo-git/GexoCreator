@@ -369,23 +369,30 @@ def main(page: ft.Page):
                             bgcolor=ft.Colors.with_opacity(0.10, ft.Colors.AMBER))
 
     def new_view():
-        idea = ft.TextField(label=L("idea"), multiline=True, min_lines=3, max_lines=5,
+        idea = ft.TextField(label=L("idea"), multiline=True, min_lines=2, max_lines=4,
                             value=st.get("host_idea", ""), hint_text=L("idea_example"))
-        idea_hint = ft.Text(L("idea_hint"), size=12, color=ft.Colors.with_opacity(0.7, ft.Colors.ON_SURFACE))
-        # the one field the app cannot run without: say so, and say it on the button that needs it
-        idea_err = ft.Text(L("need_idea"), size=12, color=ft.Colors.RED_300, visible=False)
-        lang = ft.Dropdown(label=L("language"), value="en" if st["lang"] == "en" else "ar", width=200,
+        # one line under the box, always the same line: what to type, or why nothing happened
+        idea_note = ft.Text(L("idea_hint"), size=12, color=ft.Colors.with_opacity(0.7, ft.Colors.ON_SURFACE))
+        def pair_w():
+            """Two controls to a row on a phone, one row each on a desktop."""
+            avail = (getattr(page, "width", None) or 0) - 48
+            if avail <= 0 or avail >= 480:
+                return 200
+            return max(150, (avail - 12) // 2)
+        w2 = pair_w()
+        lang = ft.Dropdown(label=L("language"), value="en" if st["lang"] == "en" else "ar", width=w2,
                            options=[ft.DropdownOption("en", "English"), ft.DropdownOption("ar", "العربية")])
-        aspect = ft.Dropdown(label=L("aspect"), value="16:9", width=200, options=[ft.DropdownOption(a) for a in ("16:9", "9:16", "1:1", "4:5", "2:3")])
-        tone = ft.Dropdown(label=L("tone"), value="informative", width=200,
+        aspect = ft.Dropdown(label=L("aspect"), value="16:9", width=w2, options=[ft.DropdownOption(a) for a in ("16:9", "9:16", "1:1", "4:5", "2:3")])
+        # the longest label ("Informative") is clipped by a half-width box, so this one keeps 200
+        tone = ft.Dropdown(label=L("tone"), value="informative", width=fit(200),
                            options=[ft.DropdownOption(k, L("tone_" + k)) for k in ("informative", "energetic", "friendly", "serious")])
-        music = ft.Dropdown(label=L("music"), value="calm", width=200,
+        music = ft.Dropdown(label=L("music"), value="calm", width=w2,
                             options=[ft.DropdownOption(k, L("music_" + k)) for k in ("calm", "upbeat", "off")])
-        music_vol = ft.Dropdown(label=L("music_vol"), value="1.0", width=200,
+        music_vol = ft.Dropdown(label=L("music_vol"), value="1.0", width=w2,
                                 options=[ft.DropdownOption(v, L(k)) for v, k in (("0.6", "vol_low"), ("1.0", "vol_normal"), ("1.6", "vol_loud"))])
-        nscenes = ft.Dropdown(label=L("scenes"), value="5", width=140,
+        nscenes = ft.Dropdown(label=L("scenes"), value="5", width=w2,
                               options=[ft.DropdownOption(v) for v in ("3", "5", "7", "10")])
-        voice = ft.Dropdown(label=L("voice"), value="Kore", width=200, options=[ft.DropdownOption(v) for v in VOICES])
+        voice = ft.Dropdown(label=L("voice"), value="Kore", width=w2, options=[ft.DropdownOption(v) for v in VOICES])
         # remembers its own state: a re-render used to snap it back on and contradict the message
         demo = ft.Switch(label=L("demo"), value=bool(st.get("demo", not config.get_secret("gemini_key"))),
                          on_change=lambda e: st.update(demo=bool(e.control.value)))
@@ -397,24 +404,31 @@ def main(page: ft.Page):
         btn = ft.FilledButton(L("generate"), icon=ft.Icons.AUTO_AWESOME)
 
         def clear_idea_err(e=None):
-            if idea_err.visible:
-                idea_err.visible = False
+            if idea_note.value != L("idea_hint"):
+                idea_note.value = L("idea_hint")
+                idea_note.color = ft.Colors.with_opacity(0.7, ft.Colors.ON_SURFACE)
                 try:
-                    idea_err.update()
+                    idea_note.update()
                 except Exception:
                     pass
         idea.on_change = clear_idea_err
 
         def go(e):
             if not (idea.value or "").strip():
-                # a dead button is indistinguishable from a slow one: say what it waits for
-                idea_err.visible = True
+                # a dead button is indistinguishable from a slow one: say what it waits for,
+                # in the line beside the field, and bring the field back into view
+                idea_note.value = L("need_idea")
+                idea_note.color = ft.Colors.RED_300
                 try:
-                    idea_err.update()
-                    idea.focus()
+                    idea_note.update()
                 except Exception:
                     render()
-                snack(L("need_idea"))     # visible wherever the form was scrolled to
+                try:
+                    if hasattr(form, "scroll_to") and hasattr(page, "run_task"):
+                        page.run_task(form.scroll_to, offset=0, duration=200)
+                except Exception:
+                    pass
+                idea.focus()
                 return
             if not demo.value and not config.get_secret("gemini_key"):
                 # never fall back to the stand-in backend: he would get a fake video and no warning
@@ -443,9 +457,10 @@ def main(page: ft.Page):
                              lambda prob: run_project(prob["project"], bar, status, int(nscenes.value))
                              if prob.get("project") is not None else go(None))]
             notice.visible = True
-        return ft.Column([idea, idea_hint, idea_err, ft.Row([lang, aspect, voice], wrap=True), ft.Row([tone, nscenes], wrap=True),
-                          ft.Row([music, music_vol], wrap=True), hook_sw, demo, btn,
-                          bar, status, notice], spacing=16, scroll=ft.ScrollMode.AUTO, expand=True)
+        form = ft.Column([idea, idea_note, ft.Row([lang, aspect], wrap=True), ft.Row([voice, nscenes], wrap=True),
+                          tone, ft.Row([music, music_vol], wrap=True), hook_sw, demo, btn,
+                          bar, status, notice], spacing=10, scroll=ft.ScrollMode.AUTO, expand=True)
+        return form
 
     def publish_view():
         p = st["current"]

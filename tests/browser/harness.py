@@ -184,7 +184,7 @@ def app_factory(tmp_path):
     sync_playwright = _playwright()
     live = []
 
-    def boot(seed=None, lang: str = "en") -> AppPage:
+    def boot(seed=None, lang: str = "en", size=None) -> AppPage:
         home = tmp_path / f"home{len(live)}"
         (home / "projects").mkdir(parents=True)
         (home / "settings.json").write_text(
@@ -203,7 +203,7 @@ def app_factory(tmp_path):
         try:
             _wait_up(port)
             browser = pw.chromium.launch(executable_path=CHROME, args=["--no-sandbox"])
-            page = browser.new_page(viewport=VIEWPORT)
+            page = browser.new_page(viewport=size or VIEWPORT)
             page.goto(f"http://127.0.0.1:{port}/", wait_until="load")
             page.wait_for_timeout(5000)
             page.evaluate("const e=document.querySelector('flt-semantics-placeholder'); if(e) e.click();")
