@@ -95,3 +95,24 @@ def test_the_new_project_form_starts_on_the_same_left_edge(app_factory):
     assert idea["x"] == LEFT, f"the idea box starts at x={idea['x']}, not {LEFT}"
     print(f"\n1440 new project: language x={lang['x']} w={lang['w']}, idea x={idea['x']} w={idea['w']}; "
           f"frame {shot}")
+
+
+def test_the_edit_scenes_view_is_in_the_column_too(app_factory):
+    """The fifth view. Its scene fields are sized for about 720px, so inside the 760 column they fit; the
+    thing to hold is that the column starts where every other view's does."""
+    a = app_factory(seed=lambda home: seed_project(home, title="Words project,", with_video=True),
+                    lang="en", size={"width": W, "height": H})
+    a.page.wait_for_timeout(1800)
+    a.click_label("Words project")
+    a.page.wait_for_timeout(1500)
+    a.click_label("Edit scenes")
+    a.page.wait_for_timeout(1800)
+    a.scroll_frac(0.0)
+    im, nodes, moved = _settled_frame_and_nodes(a)
+    assert not moved, "the canvas was still moving when the edit view was read"
+    shot = a.shot("/downloads/wide_edit_1440.png")
+    scene = next((n for n in nodes if n["label"].startswith("Re-render") and n["w"] > 400), None)
+    assert scene, f"the edit view is not on screen; labels were {[n['label'] for n in nodes if n['label']][:20]}"
+    assert (scene["x"], scene["w"]) == (LEFT, COL), (
+        f"the edit view's column is at x={scene['x']} w={scene['w']}, not {LEFT}/{COL}")
+    print(f"\n1440 edit scenes: column x={scene['x']} w={scene['w']}; frame {shot}")

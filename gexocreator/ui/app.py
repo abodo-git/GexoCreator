@@ -1181,9 +1181,11 @@ def main(page: ft.Page):
                                   bgcolor=ft.Colors.SECONDARY_CONTAINER, padding=10, border_radius=8)] if u else [])
         # a spacer first: a floating label is drawn above its field's box, and at the top of a
         # scroll view that half is clipped, so the first scene's label used to read as cut in half
-        return ft.Container(ft.Column([ft.Container(height=18)] + undo_bar + cols +
+        # the last view to share the reading column: its fields are sized for about 720px, so they sit inside
+        # the 760 measure with their labels on the same left edge as every other view
+        return ft.Container(reading_column(ft.Column([ft.Container(height=18)] + undo_bar + cols +
                                       [ft.Row([btn, save_btn, add_btn], spacing=8), bar, status],
-                                      spacing=10, scroll=ft.ScrollMode.AUTO, expand=True),
+                                      spacing=10, scroll=ft.ScrollMode.AUTO, expand=True)),
                             padding=ft.Padding(0, 8, 0, 0), expand=True)
 
     VIEWS = [projects_view, new_view, publish_view, settings_view, edit_view]
