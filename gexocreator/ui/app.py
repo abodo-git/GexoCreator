@@ -728,6 +728,9 @@ def main(page: ft.Page):
         # there. The leading LRM still keeps the date itself in reading order inside a right-to-left line.
         when_rtl = is_rtl(st["lang"])
         default_when = (datetime.datetime.now() + datetime.timedelta(hours=1)).strftime("%Y-%m-%d %H:%M")
+        # The hints stay Latin in both languages on purpose: they describe the shape of the digits he has to
+        # type - YYYY-MM-DD, HH:MM - not the language of the interface, and a translated hint would be telling
+        # him to type something the parser does not accept. This is not untranslated copy; do not "fix" it.
         hint_date, _, hint_time = L("when_hint").partition(" ")
         if when_rtl:
             # Two fields rather than one, and the reason is the whitespace. Inside "2030-01-02" the hyphens

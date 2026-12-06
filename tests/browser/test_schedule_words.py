@@ -385,6 +385,8 @@ def test_the_arabic_when_row_is_two_fields_and_each_holds_one_run(app_factory):
         f"the date box changed size when it was emptied: {_box(right)} became {_box(right0)}")
     empty_shot = a.shot("/downloads/schedule_words_ar_fields_empty_360.png")
     bg0 = page_bg(im0)
+    # what the hints say is Latin in both languages by design - they are the shape of the digits to type,
+    # not interface copy - so this reads where they sit, not what they say
     hints = {}
     for name, n in (("time", left0), ("date", right0)):
         x0, x1 = n["x"] + 6, n["x"] + n["w"] - 6
