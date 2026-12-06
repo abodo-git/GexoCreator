@@ -250,18 +250,27 @@ def main(page: ft.Page):
                          horizontal_alignment=ft.CrossAxisAlignment.CENTER)
 
     NAV_H = 80      # the bottom navigation bar: a snackbar that ignores it lands on the icons
+    SNACK_MAX_W = 560   # a message, not an alert bar: past this a one-line confirmation reads as a stripe
 
     def snack(msg):
-        """A snackbar lifted above the navigation bar, so a message never hides its icons."""
+        """A snackbar lifted above the navigation bar, and capped so it reads as a message.
+
+        The lift is the bottom margin, which is why the cap is written as side margins too: SnackBar's own
+        width and margin are alternatives, and giving up the margin to set a width would put the message
+        back on the tab icons. At 1440 the insets are (1440 - 560) / 2, so the bar is 560 wide and centred;
+        at a phone width they stay 12, and the bar is the window minus 24, exactly as before.
+        """
         kw = {}
         if hasattr(ft, "SnackBarBehavior"):
             kw["behavior"] = ft.SnackBarBehavior.FLOATING
+        page_w = getattr(page, "width", None) or 0
+        inset = 12 if page_w <= SNACK_MAX_W + 24 else (page_w - SNACK_MAX_W) / 2
         margin = getattr(ft, "Margin", None)
         if margin is not None:
             try:
-                kw["margin"] = margin(12, 0, 12, NAV_H)
+                kw["margin"] = margin(inset, 0, inset, NAV_H)
             except TypeError:
-                kw["margin"] = margin(left=12, right=12, top=0, bottom=NAV_H)
+                kw["margin"] = margin(left=inset, right=inset, top=0, bottom=NAV_H)
         page.show_dialog(ft.SnackBar(ft.Text(msg), **kw))
 
     def open_target(path, folder=False, missing_key="no_video"):
