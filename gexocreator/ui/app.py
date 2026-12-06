@@ -379,8 +379,12 @@ def main(page: ft.Page):
 
             def prog(step, f):
                 label = L("queued") if step == "queued" else L(names.get(step, "step_script"))
+                overall = (order.index(step) + f) / 3 if step in order else 0
                 if status is not None:
-                    status.value = label if step == "queued" else f"{label} {int(f * 100)}%"
+                    # Two numbers on one visual read as one fact, so both are said: the stage's own
+                    # percentage and the whole run's. The bar is the second one.
+                    status.value = (label if step == "queued"
+                                    else f"{label} {int(f * 100)}% · {int(overall * 100)}% {L('of_work')}")
                 if bar is not None:
                     bar.value = (order.index(step) + f) / 3 if step in order else 0
                 page.update()
@@ -489,7 +493,7 @@ def main(page: ft.Page):
                          on_change=lambda e: st.update(demo=bool(e.control.value)))
         hook_sw = ft.Switch(label=L("hook_first"), value=bool(st.get("hook_first", True)),
                             on_change=lambda e: st.update(hook_first=bool(e.control.value)))
-        bar = ft.ProgressBar(value=0, visible=False)
+        bar = ft.ProgressBar(value=0, visible=False, width=fit(760))
         status = ft.Text("")
         # Two Texts, not one with a newline: a single Text is one bidi paragraph, and the ids would be
         # laid out as part of the Arabic sentence above them. Split, each line is its own paragraph and
@@ -999,7 +1003,7 @@ def main(page: ft.Page):
                                  ft.IconButton(ft.Icons.DELETE_OUTLINE, tooltip=L("delete_scene"),
                                                disabled=len(p.scenes) <= 1,
                                                on_click=lambda e, i=i: del_scene(i))], spacing=4))
-        bar = ft.ProgressBar(value=0, visible=False)
+        bar = ft.ProgressBar(value=0, visible=False, width=fit(760))
         status = ft.Text("")
         btn = ft.FilledButton(L("rerender"), icon=ft.Icons.REFRESH)
         add_btn = ft.TextButton(L("add_scene"), icon=ft.Icons.ADD, on_click=add_scene)

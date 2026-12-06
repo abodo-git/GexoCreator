@@ -66,6 +66,9 @@ def test_the_swap_is_said_on_screen_with_the_two_ids_readable(app_factory):
     # may share the line with the ids, because that is what reorders them
     assert not any("\u0600" <= ch <= "\u06ff" for ch in ids), f"Arabic and the ids share one node: {ids!r}"
     assert stub.calls, "the app never called the stub"
+    # the bar and the label are two numbers on one visual, so the label says both and the bar is the
+    # whole run's: 17% of the video stage is about 72% of the work, which is what the bar draws
+    assert "من العمل" in a.texts(), "the label does not say which number the bar is: " + a.texts()[:300]
     a.shot("/downloads/fallback_notice_360.png")
 
 
@@ -75,4 +78,10 @@ def test_the_swap_is_said_on_screen_at_desktop_width_too(app_factory):
     assert nodes, "the ids are not on screen at 1440: " + a.texts()[:400]
     node = nodes[0]
     assert 0 <= node["x"] and node["x"] + node["w"] <= 1440, f"the ids run off the screen at 1440: {node}"
+    # the bar used to have no width cap while every field beside it was capped at 760, so at 1440 it
+    # spanned the window and read as unrelated to the form. It is capped like everything else now.
+    bars = [n for n in a.nodes() if n["role"] == "progressbar"]
+    assert bars, "no progress bar in the semantics tree: " + str(sorted({n['role'] for n in a.nodes()}))
+    widest = max(b["w"] for b in bars)
+    assert widest <= 780, f"the bar is {widest}px wide at 1440 while the form is capped at 760: {bars}"
     a.shot("/downloads/fallback_notice_1440.png")

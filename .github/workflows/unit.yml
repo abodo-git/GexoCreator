@@ -168,6 +168,17 @@ jobs:
             tests/test_scheduler.py tests/test_secrets.py tests/test_ui.py \
             tests/test_widths.py tests/test_wrap.py
 
+      - name: "copy: one numeral system per locale"
+        # kind: asserting
+        # A per-locale lint, because the defect it catches is mechanical, visible to a reader, and
+        # invisible to every other gate: the Arabic hint read "مثال: ٣ نصائح" with an Arabic-Indic three
+        # directly above a dropdown reading 5 and a field reading 16:9. tools/check_copy.py names the
+        # locale, the key and the line; tests/test_check_copy.py proves it can fail.
+        if: always()
+        run: |
+          set -o pipefail
+          python tools/check_copy.py
+
       - name: "discriminator: tests/test_ui.py on its own"
         # The full pass is not the same experiment as one file. On run 47640328824 test_ui read "1 failed,
         # 86 passed" inside the pass while it is 87 green locally; running it alone on the same runner says

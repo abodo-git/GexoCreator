@@ -16,8 +16,8 @@ STRINGS = {
     "ar": {
         "app": "جيكسو كرييتور", "dashboard": "لوحة التحكم", "new_project": "مشروع جديد", "projects": "المشاريع",
         "publish": "النشر", "settings": "الإعدادات", "idea": "فكرتك", "language": "لغة المحتوى",
-        "idea_hint": "سطر واحد يكفي، مثال: ٣ نصائح لتوفير المال.", "idea_example": "مثال: ٣ نصائح لتوفير المال", "need_idea": "اكتب فكرتك أولاً، مثال: ٣ نصائح لتوفير المال.",
-        "generate": "إنشاء الفيديو", "script": "السيناريو", "voice": "الصوت", "video": "الفيديو", "video_kept": "محفوظ في هذا المشروع", "play_video": "تشغيل الفيديو", "manual_only": "يدوي فقط",
+        "idea_hint": "سطر واحد يكفي، مثال: 3 نصائح لتوفير المال.", "idea_example": "مثال: 3 نصائح لتوفير المال", "need_idea": "اكتب فكرتك أولاً، مثال: 3 نصائح لتوفير المال.",
+        "of_work": "من العمل", "generate": "إنشاء الفيديو", "script": "السيناريو", "voice": "الصوت", "video": "الفيديو", "video_kept": "محفوظ في هذا المشروع", "play_video": "تشغيل الفيديو", "manual_only": "يدوي فقط",
         "api_key": "مفتاح Gemini API", "save": "حفظ", "ui_language": "لغة التطبيق", "aspect": "أبعاد الفيديو",
         "tone": "الأسلوب", "cover": "صورة الغلاف", "pause_after": "وقفة بعد المشهد", "secs": "ث", "hook_first": "ابدأ بجملة جاذبة (هوك)", "music": "الموسيقى", "music_calm": "هادئة", "music_upbeat": "حماسية", "music_off": "بدون موسيقى", "music_vol": "مستوى الموسيقى", "vol_low": "منخفض", "vol_normal": "عادي", "vol_loud": "عالٍ", "scenes": "عدد المشاهد", "add_scene": "إضافة مشهد", "delete_scene": "حذف المشهد", "delete_scene_confirm": "إزالة هذا المشهد من الفيديو؟", "last_scene": "اترك مشهدا واحدا على الأقل.", "tone_informative": "معلوماتي", "tone_energetic": "حماسي", "tone_friendly": "ودود", "tone_serious": "رسمي", "broken_project": "مشروع غير مقروء", "broken_hint": "الملف تالف، يمكنك حذفه", "stage": "المرحلة", "ready": "جاهز", "working": "جارٍ العمل...", "open": "فتح",
         "export": "حزمة التصدير", "remind": "ذكّرني", "direct": "نشر مباشر", "linked": "مربوط",
