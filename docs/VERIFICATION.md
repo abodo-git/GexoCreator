@@ -1373,27 +1373,43 @@ test_ui + test_publish + test_widths + test_errors 113 passed; browser publish s
 - Not a harness artefact. The first runs reached the bottom with the test helper that pokes the DOM
   `scrollTop`, which could plausibly have been the thing snapping back; six real wheel events give the
   identical 50px.
-- The mechanism, measured rather than assumed: `clientHeight` (705) and `scrollHeight` (1369) are unchanged
-  while the bar is up, so the DOM's numbers cannot see it. What changes is the offset, and it lands exactly
-  the bar's height short, once per settle - a second press at 614 leaves it at 614. Flutter paints to a
-  canvas and the DOM scroller is a proxy, so the loss happens in Flutter's own layout extent. That the loss
-  is exactly the bar's height and is not cumulative is the evidence for a layout shrink rather than a
-  scroll reset.
-- Not fixed yet. The fix is to take the bar out of the page's layout - an absolutely positioned container in
-  `page.overlay` - so it cannot shorten the extent, keeping the lift above the nav, the 560 cap at 1440 and
-  the window-minus-24 width at 360. The regression test (the same offset before the bar appears and after it
-  goes, at 1440, wheel-scrolled) must be red on today's build and lands in the same commit as the fix.
-- **The maximum itself changes, it is not a clamp inside a shrunken viewport.** After the bar has gone, wheeling
-  to the bottom again stops at 614, not 664. So the page's scrollable extent is 50px shorter from the first
-  confirmation onward: the last 50px of the list cannot be reached again in that view. This is the answer that
-  rules out "the viewport shrank and came back"; the extent is lost.
+- The bar is innocent, and the A/B that says so is three runs with one variable at 1440 with the list at
+  its bottom: `snack()` drawing nothing at all leaves the offset at 664; `snack()` doing one bare
+  `page.update()` and drawing nothing leaves it at 614; the overlay bar drawn and flushed leaves it at 614.
+  So the 50px is a property of flushing the page, not of the bar, the dialog or the overlay.
+- It only bites at maximum extent. With the same flush, the offset is 616 before and 616 after at mid-list,
+  where 664 is still reachable. So the defect is the bottom of a long list, not every render everywhere.
+- The move is real in pixels, not only in the DOM: cross-correlating the frame before the press against the
+  frame after the bar had gone, over rows 90..770, aligns best at +50 (mean absolute difference 1.5 at +50
+  against 10.1 at zero), so the content sits 50px lower and stays there.
+- During the flush the semantics scroller is destroyed and rebuilt: for about 0.2s no overflowing scroller
+  exists at all, and it comes back at 614 with `clientHeight` 705 and `scrollHeight` 1369 unchanged on both
+  sides. 664 is still reachable, so what Flutter clamps is its own scroll position during the relayout, and
+  it does not restore it.
+- A persistent host does not avoid it either. Mounting one container in `page.overlay` at startup and
+  flushing only that container (`host.update()`, no `page.update()`) still goes 664 -> 614 at the bottom,
+  while mid-list stays at 616. Two things were learned from it: the clamp is not caused by the page-wide
+  flush specifically, and a control-level update from the timer that hides the bar does not reach the client
+  at all - the bar stayed on the screen - so that path is not usable as it stands.
+- So the fix is not the bar and not the flush granularity. The remaining measured options are to stop the
+  clamp from happening (something that keeps the extent exact during a relayout) or to save the offset
+  around a flush and restore it, which is a workaround and would be named as one.
+
+- **A clamp, not a lost extent** - and the first attempt to prove otherwise was wrong. Wheeling to the bottom
+  again after the bar had gone read 614, which looked like the page's extent being 50px shorter for good. It
+  was not: those wheel events were sent with the pointer parked at (3,3) by `shot()`, which parks it before
+  every frame so a tooltip cannot sit over a row, and a wheel from the corner goes nowhere. With the pointer
+  moved back onto the list the bottom is 664 before the bar, 664 after it, and 664 after a tab round trip. So
+  the extent comes back and the offset is what stays clamped. The user-visible cost is the smaller one: the
+  content jumps 50px when a confirmation appears at the bottom of the list, and stays jumped until they scroll.
+- Any future wheel measurement in these tests has to move the pointer back onto the target first. An
+  instrument that changes the state it measures is worse than no instrument, and this one cost a wrong
+  severity report.
 - The bar's own footprint, measured from a two-frame difference at two thresholds: the solid bar is rows
-  772..819 (48), and with its soft edge 772..825 (54). Its bottom edge lands exactly on the navigation bar's top
-  at 820. Neither figure is the 50px that is lost, so the 2px is not in the bar's paint - it is a gap, a divider
-  or rounding in the layout that takes the space. Taking the bar out of layout makes the question moot, which is
-  why the fix is the overlay rather than a hunt for 2px.
-- While the bar is up the page reports no overflowing scroller at all, so the DOM's own numbers are not merely
-  unhelpful here, they stop describing the thing being measured. Do not reach for `clientHeight` and
-  `scrollHeight` to check this class of defect: they come back clean on a page whose extent has moved.
+  772..819 (48) and 772..825 with its soft edge (54), its bottom landing exactly on the navigation bar's top at
+  820. Neither figure is the 50px the extent loses while it is up, so the missing 2px is a gap, a divider or
+  rounding in the layout rather than the bar's paint. Taking the bar out of layout makes the question moot.
+- While the bar is up the page reports no overflowing scroller at all, so `clientHeight` and `scrollHeight` do
+  not merely fail to show this defect - they stop describing the thing being measured.
 - Navigating to another tab and back resets the offset to 0. Expected for a tab change; a scroll offset that
   survived a tab round trip is a defensible expectation too, and it was considered and left alone.

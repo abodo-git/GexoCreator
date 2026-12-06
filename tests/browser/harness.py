@@ -17,6 +17,13 @@ confirmation and the frame was the proof that the sentence was on the screen.
 And when a frame shows something unexpected, the first question is whether the app drew it or the capture
 did. Take the frame twice: once right after the action, once a few seconds later. A snackbar is gone by the
 second frame; a layout defect is in both. That is one probe, and it settles what an argument cannot.
+
+The general form of that, learned the expensive way: a helper that changes state for one purpose becomes a
+contaminant for the next measurement in the same session. shot() parks the pointer in the corner so a tooltip
+cannot sit over a row, and a wheel sequence sent afterwards from that corner scrolled nothing - which read as
+"the page's scroll extent never came back" and went out as a wrong severity report. So a helper that
+synthesises input establishes the state it needs instead of inheriting it: wheel_bottom() puts the pointer on
+the region it is about to scroll, every time.
 """
 from __future__ import annotations
 import json, os, socket, subprocess, sys, tempfile, time
@@ -161,6 +168,21 @@ class AppPage:
             if (s.overflowY === 'scroll' || s.overflowY === 'auto') e.scrollTop = f * e.scrollHeight; }); }"""
         self.page.evaluate(js, f)
         self.page.wait_for_timeout(700)
+
+    def wheel_bottom(self, x: int = 720, y: int = 400, wheels: int = 8, settle: int = 2500) -> None:
+        """Wheel a scrollable region to its bottom, with the pointer put on that region first.
+
+        The pointer move is not a formality. shot() parks it at (3,3) before every frame, and a wheel event
+        sent from there goes nowhere: a sequence that scrolled nothing looks exactly like a scroll position
+        that never moved, which is how a clamp was once reported as a page whose extent had been lost for
+        good. Every input-synthesising helper here sets the state it needs rather than trusting what ran
+        before it.
+        """
+        self.page.mouse.move(x, y)
+        for _ in range(wheels):
+            self.page.mouse.wheel(0, 800)
+            self.page.wait_for_timeout(180)
+        self.page.wait_for_timeout(settle)
 
     def park_pointer(self) -> None:
         """Move the pointer somewhere neutral before a frame is taken.
