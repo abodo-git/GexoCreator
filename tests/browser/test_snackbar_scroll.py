@@ -124,24 +124,17 @@ def test_a_confirmation_does_not_yank_a_list_the_user_is_reading(app_factory):
     print(f"\nmid-list offset {mine} before the bar, {left_at} after it")
 
 
-def test_the_page_does_not_scroll_underneath_the_confirmation(app_factory):
-    """The case the second restore has to survive: a user scrolling while the confirmation is up.
+def _raise_bar(a):
+    """Press Schedule with an empty time field: the confirmation appears and nothing else changes."""
+    _, nodes, _ = _settled_frame_and_nodes(a)
+    sched = next((n for n in nodes if n["label"] == "Schedule" and n["y"] > 600), None)
+    assert sched, f"no Schedule button at the end of the list; the screen says: {a.texts()[:400]}"
+    a.page.mouse.click(sched["x"] + sched["w"] // 2, sched["y"] + sched["h"] // 2)
+    assert a.wait_for_text(BAD, timeout=6), (
+        f"the confirmation never appeared, so nothing was measured; the screen says: {a.texts()[:400]}")
 
-    The bar closing is a second flush and clamps again, so the app restores a second time on dismiss. If that
-    restore ran on "the list was at its end when the message was raised", a user who scrolled up during those
-    four seconds would be pulled back to the end when the bar went - the yank the guard exists to prevent,
-    four seconds late.
 
-    Measured, and the answer is that the case cannot arise on this build: the confirmation is a dialog, and
-    while it is up the page takes no wheel at all. Four wheel events with the pointer on the list leave the
-    offset at 664, so there is no user position for the dismiss restore to overwrite. The code still checks
-    the list is at its end before restoring, because that is one line and the platform's modal behaviour is
-    not something this app should depend on.
-    """
-    a = app_factory(seed=lambda home: seed_project(home, title=TITLE_WITH_TRAILING_COMMA, with_video=True),
-                    size={"width": 1440, "height": 900})
-    a.click_label("Words project")
-    a.page.wait_for_timeout(1500)
+def _empty_time_and_wheel_to_the_end(a):
     _, nodes, _ = _settled_frame_and_nodes(a)
     field = next((n for n in nodes if n["label"].startswith("Publish at") and n["w"] > 40), None)
     assert field, f"no 'Publish at' field; the screen says: {a.texts()[:400]}"
@@ -151,29 +144,72 @@ def test_the_page_does_not_scroll_underneath_the_confirmation(app_factory):
     for _ in range(20):
         a.page.keyboard.press("Backspace")
     a.page.wait_for_timeout(300)
-
     a.wheel_bottom()
+
+
+def test_the_page_stays_live_under_the_confirmation(app_factory):
+    """The bar covers nothing it does not own: a tap on it does nothing, a tap beside it lands.
+
+    The confirmation used to be a SnackBar shown through page.show_dialog, which is a dialog route, and while
+    it was up the page was frozen: a click on Settings did not navigate and a wheel did not move the list.
+    It is a container in page.overlay now, so nothing outside its own rectangle is blocked - which puts the
+    risk the other way, that a tap aimed at the bar lands on whatever button sits underneath it. Both halves
+    are asserted here, on canvas coordinates rather than semantics nodes, because a modal route and a
+    swallowed input look the same from a semantics click and only one of them is a bug.
+    """
+    a = app_factory(seed=lambda home: seed_project(home, title=TITLE_WITH_TRAILING_COMMA, with_video=True),
+                    size={"width": 1440, "height": 900})
+    a.click_label("Words project")
+    a.page.wait_for_timeout(1500)
+    _empty_time_and_wheel_to_the_end(a)
+    _raise_bar(a)
+
+    # a tap on the bar itself: it must be absorbed, so the publish view is still showing afterwards
+    a.page.mouse.click(720, 798)          # inside the bar's rectangle, 776..819 by 440..999
+    a.page.wait_for_timeout(1200)
+    assert a.has_text(BAD) or a.has_text("Words project"), (
+        f"a tap on the bar did nothing visible, which is what it should do, but the screen changed: "
+        f"{a.texts()[:400]}")
+
+    # a tap beside it, on the Settings tab, must land
+    a.page.mouse.click(1260, 860)
+    a.page.wait_for_timeout(1500)
+    assert a.has_text("Setting"), (
+        f"a tap on the Settings tab did not navigate while a confirmation was up, so the page is not live "
+        f"under the bar; the screen says: {a.texts()[:400]}")
+    print("\ntap on the bar absorbed, tap on Settings landed")
+
+
+def test_the_user_can_scroll_under_the_confirmation_and_keeps_where_they_stop(app_factory):
+    """With the bar up the wheel works, and when the bar goes the user is still where they chose.
+
+    This is the case the restore has to survive: the bar's removal is another flush, and a restore that ran
+    on "the list was at its end when the message was raised" would pull the user back to the end four seconds
+    after they scrolled away. The restore only runs while the list is still at its end, and this test is what
+    holds that.
+    """
+    a = app_factory(seed=lambda home: seed_project(home, title=TITLE_WITH_TRAILING_COMMA, with_video=True),
+                    size={"width": 1440, "height": 900})
+    a.click_label("Words project")
+    a.page.wait_for_timeout(1500)
+    _empty_time_and_wheel_to_the_end(a)
     at_end = _offset(a)
-    _, nodes, _ = _settled_frame_and_nodes(a)
-    sched = next((n for n in nodes if n["label"] == "Schedule" and n["y"] > 600), None)
-    assert sched, f"no Schedule button at the end of the list; the screen says: {a.texts()[:400]}"
-    a.page.mouse.click(sched["x"] + sched["w"] // 2, sched["y"] + sched["h"] // 2)
-    assert a.wait_for_text(BAD, timeout=6), (
-        f"the confirmation never appeared, so nothing was measured; the screen says: {a.texts()[:400]}")
+    _raise_bar(a)
 
     a.page.mouse.move(720, 400)
-    for _ in range(4):
-        a.page.mouse.wheel(0, -400)
+    for _ in range(6):
+        a.page.mouse.wheel(0, -800)
         a.page.wait_for_timeout(150)
-    a.page.wait_for_timeout(400)
-    under = _offset(a)
-    assert under == at_end, (
-        f"the page scrolled while the confirmation was up: {at_end} -> {under}. If that is real, the dismiss "
-        f"restore must not undo it, and this test needs to become that assertion instead of this one")
+    a.page.wait_for_timeout(1000)
+    chosen = _offset(a)
+    assert chosen < at_end - 100, (
+        f"the wheel did not move the list while the confirmation was up: {at_end} -> {chosen}. The bar is a "
+        f"container in the overlay, not a dialog, so it must not block the page underneath it")
 
-    assert a.wait_for_text_gone(BAD, timeout=8), "the confirmation never went away, so its dismiss never ran"
-    a.page.wait_for_timeout(1500)
+    assert a.wait_for_text_gone(BAD, timeout=8), "the confirmation never went away"
+    a.page.wait_for_timeout(2000)
     left_at = _offset(a)
-    assert abs(left_at - at_end) <= 4, (
-        f"after the bar went the list is at {left_at} instead of the end it was left at, {at_end}")
-    print(f"\nno wheel reached the page under the bar ({at_end} -> {under}); after it went, {left_at}")
+    assert abs(left_at - chosen) <= 4, (
+        f"the bar's removal pulled the user back: they scrolled to {chosen} while it was up and were left at "
+        f"{left_at}, so the restore undid their own scroll instead of leaving it alone")
+    print(f"\nscrolled under the bar to {chosen} from {at_end}, left at {left_at}")

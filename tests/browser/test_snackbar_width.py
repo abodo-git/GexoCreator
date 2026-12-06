@@ -28,12 +28,19 @@ MARGIN = 12        # the side margin the bar keeps at a phone width
 def _nav_top(px, w, h):
     """The first row of the navigation bar, found from the bottom.
 
-    The bar's background is lighter than the body's, so walking up from the bottom the first row that is
-    body-dark is the row just above the navigation bar.
+    The navigation bar is one flat colour, and it is not always darker than the body: it reads 32 against a
+    body of 18 here, and a threshold on "dark" walked straight past it. So the bottom row is taken as the
+    reference and the first row that differs from it is the top of the bar - which holds whatever the two
+    colours are, and does not depend on the page being dimmed by a dialog, which is what made an earlier
+    version of this helper agree with itself.
     """
-    for y in range(h - 1, 0, -1):
+    def row_value(y):
         col = sorted(sum(px[x, y]) / 3 for x in range(0, w, 8))
-        if col[len(col) // 2] < 25:
+        return col[len(col) // 2]
+
+    base = row_value(h - 1)
+    for y in range(h - 2, 0, -1):
+        if abs(row_value(y) - base) > 6:
             return y + 1
     return h
 

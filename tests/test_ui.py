@@ -30,6 +30,7 @@ class FakePage:
         self.title = ""
         self.rtl = False
         self.dialogs = []
+        self.overlay = []        # the confirmation lives here, not in dialogs: it is painted over the page
         self.updates = 0
         self.theme = None
         self.theme_mode = None
@@ -171,8 +172,11 @@ def click(page, ctrl):
 
 
 def snack_text(page):
-    assert page.dialogs, "expected a snackbar/dialog"
-    return " ".join(texts(SimpleNamespace(controls=[page.dialogs[-1]])))
+    """What the confirmation says. It is a container in the page's overlay, not a dialog: a dialog route
+    froze the page under it, and the browser tests hold that it does not any more."""
+    assert page.overlay or page.dialogs, "expected a confirmation"
+    top = page.overlay[-1] if page.overlay else page.dialogs[-1]
+    return " ".join(texts(SimpleNamespace(controls=[top])))
 
 
 def build(monkeypatch, tmp_path, width=1100):
@@ -1264,13 +1268,19 @@ def test_the_undo_bar_names_the_scene_in_arabic():
 
 
 def test_a_snackbar_sits_above_the_navigation_bar(page):
-    go(page, 3)                       # Settings, then Save: a snackbar the nav bar would swallow
+    go(page, 3)                       # Settings, then Save: a confirmation the nav bar would swallow
     click(page, button(page, "Save"))
-    d = page.dialogs[-1]
-    assert isinstance(d, ft.SnackBar)
-    assert d.behavior == ft.SnackBarBehavior.FLOATING
-    bottom = getattr(d.margin, "bottom", 0) or 0
-    assert bottom >= 60, f"a snackbar on the bottom edge covers the nav icons (bottom={bottom})"
+    assert page.overlay, "the confirmation is not in the page's overlay"
+    d = page.overlay[-1]
+    assert isinstance(d, ft.Container), f"the confirmation is a {type(d).__name__}, not a painted container"
+    assert d.on_click is not None, "a bar that does not absorb a tap lets it through to what it covers"
+    bottom = getattr(d, "bottom", 0) or 0
+    assert bottom >= 60, f"a confirmation on the bottom edge covers the nav icons (bottom={bottom})"
+    left = getattr(d, "left", 0) or 0
+    right = getattr(d, "right", 0) or 0
+    assert left == right, f"the bar is not centred: left={left} right={right}"
+    assert page.width - left - right == 560, (
+        f"the bar is {page.width - left - right}px wide in a {page.width}px window, not the 560 cap")
 
 
 def test_reordering_can_be_undone(page, monkeypatch, tmp_path):

@@ -1451,6 +1451,24 @@ test_ui + test_publish + test_widths + test_errors 113 passed; browser publish s
   width tests are unchanged by any of this: 560 centred at 1440 (x=440..999), window minus 24 at 360
   (x=12..347), both clear of the navigation bar.
 
+- **The bar is painted in the overlay, not shown as a dialog.** Measured with it up at 1440: a canvas tap
+  at the Settings tab navigates, and six wheel events move the list from 664 to 0. So nothing outside the
+  bar's own rectangle is blocked, and the bar itself absorbs a tap (`on_click`) so a press on it does not
+  reach whatever it covers.
+- What the dialog version did is recorded as unproven, not as a finding: a semantics click on Settings did
+  not navigate while it was up, but semantics clicks and scroll-offset reads are exactly the instruments that
+  turned out to be unreliable during a flush, so "the dialog froze the page" was never measured on the canvas
+  and is not claimed here.
+- The restore now re-checks its conditions at the moment it runs, not when the flush happened. With the bar
+  non-modal the user has a second of their own between the two, and a first version pulled a user who had
+  scrolled to 0 back to 664 when the bar went. Measured after the fix: scrolled to 0 under the bar, left at
+  0. The two conditions are that the list is still at its end and that it has not moved for SCROLL_GUARD_MS.
+- The width helper `_nav_top` had to stop assuming the navigation bar is dark: it reads 32 against a body of
+  18, and a "darker than 25" rule walked past it and returned the body's edge instead - which passed before
+  only because the dialog dimmed the page. It now takes the bottom row as the reference and returns the
+  first row that differs from it. Measured: 560 wide and centred at 1440 (x=440..999, bottom 819, nav top
+  820) and window minus 24 at 360 (x=12..347, bottom 719, nav top 720).
+
 - **Instrument rule, learned the hard way twice.** The scroll position is only readable while the scroller
   exists, and it does not: after any flush the semantics scroller is absent from the DOM for about 0.2-0.4s.
   So a read taken during or just after a flush returns `None` or a stale number, and two conclusions were

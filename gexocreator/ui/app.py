@@ -253,6 +253,7 @@ def main(page: ft.Page):
     BTN_GAP = 12    # the gap between buttons that belong to one row: one number, so it cannot drift
     SNACK_MAX_W = 560   # a message, not an alert bar: past this a one-line confirmation reads as a stripe
 
+    SNACK_SECONDS = 4       # how long a confirmation stays up
     SCROLL_GUARD_MS = 350   # how long after the list last moved a restore keeps its hands off
     RESTORE_AFTER = 1.2     # the relayout settles by about 0.6s, so the restore waits past it
 
@@ -293,6 +294,10 @@ def main(page: ft.Page):
 
         async def later():
             await asyncio.sleep(RESTORE_AFTER)
+            # re-check both conditions at the moment of restoring, not when the flush happened: the user
+            # has a second of their own in between, and a list they scrolled away from must be left alone
+            if not scroll_state["at_end"]:
+                return
             if (time.monotonic() - scroll_state["moved_at"]) * 1000 < SCROLL_GUARD_MS:
                 return
             try:
@@ -306,27 +311,45 @@ def main(page: ft.Page):
             pass
 
     def snack(msg):
-        """A snackbar lifted above the navigation bar, and capped so it reads as a message.
+        """A confirmation painted over the page, not laid out in it, and not a dialog.
 
-        The lift is the bottom margin, which is why the cap is written as side margins too: SnackBar's own
-        width and margin are alternatives, and giving up the margin to set a width would put the message
-        back on the tab icons. At 1440 the insets are (1440 - 560) / 2, so the bar is 560 wide and centred;
-        at a phone width they stay 12, and the bar is the window minus 24, exactly as before.
+        It used to be a SnackBar shown through page.show_dialog, which is a dialog route: while it was up the
+        page was frozen. Measured at 1440 with the bar up, a click on the Settings tab did not navigate and
+        four wheel events left the scroll offset at 664. A message that stops the user's taps landing and
+        their list scrolling is worse than one that moves the list, so the bar is a container in
+        page.overlay: it takes no layout space and blocks nothing outside its own rectangle.
+
+        The lift above the navigation bar is the container's bottom inset, and the cap is its side insets: at
+        1440 that is (1440 - 560) / 2, so the bar is 560 wide and centred; at a phone width the insets stay
+        12 and the bar is the window minus 24, as before. on_click is what makes the bar absorb a tap rather
+        than let it through to whatever is underneath it.
         """
-        kw = {}
-        if hasattr(ft, "SnackBarBehavior"):
-            kw["behavior"] = ft.SnackBarBehavior.FLOATING
         page_w = getattr(page, "width", None) or 0
         inset = 12 if page_w <= SNACK_MAX_W + 24 else (page_w - SNACK_MAX_W) / 2
-        margin = getattr(ft, "Margin", None)
-        if margin is not None:
+        bar = ft.Container(
+            content=ft.Text(msg, size=14, color=ft.Colors.ON_INVERSE_SURFACE),
+            bgcolor=ft.Colors.INVERSE_SURFACE,
+            padding=ft.Padding(16, 12, 16, 12),
+            border_radius=4,
+            left=inset, right=inset, bottom=NAV_H,
+            on_click=lambda e: None,
+        )
+        page.overlay.append(bar)
+        page.update()
+        keep_scroll_position()      # this flush clamps the list too, if it is at its end
+
+        def drop():
             try:
-                kw["margin"] = margin(inset, 0, inset, NAV_H)
-            except TypeError:
-                kw["margin"] = margin(left=inset, right=inset, top=0, bottom=NAV_H)
-        kw["on_dismiss"] = lambda e: keep_scroll_position()
-        page.show_dialog(ft.SnackBar(ft.Text(msg), **kw))
-        keep_scroll_position()
+                if bar in page.overlay:
+                    page.overlay.remove(bar)
+                    page.update()
+                    keep_scroll_position()
+            except Exception:
+                pass
+
+        timer = getattr(threading, "Timer", None)
+        if timer:
+            timer(SNACK_SECONDS, drop).start()
 
     def open_target(path, folder=False, missing_key="no_video"):
         target = os.path.dirname(path) if folder else path
