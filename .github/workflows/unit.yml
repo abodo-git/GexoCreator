@@ -277,6 +277,18 @@ jobs:
           fi
           echo "every browser file ran and passed"
 
+      - name: "the frames the browser tests kept"
+        # kind: evidence
+        # Every screen these tests measure is kept as a picture, and until now they were thrown away with
+        # the container: a red run left nothing to look at, so understanding it meant reproducing it. The
+        # first run of this job went red for a path that did not exist and cost a cycle for exactly that.
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-frames
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: warn
+
       - name: "plant: the run-view test goes red when the app stops painting"
         # kind: asserting
         # The plant makes page.update() raise while a moving progress bar is on screen. This step arms it and

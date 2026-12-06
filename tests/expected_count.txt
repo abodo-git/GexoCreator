@@ -6,6 +6,7 @@
 # + the two that bound the fallback walk and announce a swap = 406,
 # + the fallback notice in both languages, on screen and in the string = 408,
 # + the copy lint and the negative control that proves it can fail = 411,
-# + the key that only one locale had, and the control for that rule = 413.
+# + the key that only one locale had, and the control for that rule = 413,
+# + the handler check and its plant = 415.
 # Only moves up, or down in the same commit that removes the tests.
-413
+415
