@@ -116,3 +116,26 @@ def test_the_publish_screen_says_the_export_happened(app_factory):
     assert any(first in label for label in said), (
         f"the line does not say which platform was exported ({first}): {said}")
     a.shot("/downloads/changes_publish_screen.png")
+
+
+# ---------------------------------------------------------------- the form's dropdowns
+def test_every_dropdown_says_what_it_is_and_what_it_is_set_to(app_factory):
+    """Flet 1.1.4 puts no semantics node on a Dropdown and its event is on_select, not on_change, so the
+    form's seven were invisible to a screen reader, unpushable for a test, and any value written on them
+    went stale the moment somebody picked another option. Each carries its label and the option's own text
+    now, kept current by the control's real event."""
+    a = app_factory()
+    a.click_label("New project", exact=True)
+    a.scroll_to_bottom()
+    expected = ["Content language English", "Aspect ratio 16:9", "Voice Kore", "Scenes 5",
+                "Tone Informative", "Music Calm", "Music volume Normal"]
+    buttons = {n["label"] for n in a.nodes() if n["role"] == "button"}
+    missing = [want for want in expected if want not in buttons]
+    assert not missing, f"no semantics node for {missing}; the buttons read {sorted(buttons)[:12]}"
+    a.click_label("Scenes 5", exact=True)
+    option = next((n for n in a.nodes() if n["label"] == "7" and n["role"] == "button"), None)
+    assert option, "pressing Scenes opened no options: " + a.texts()[:300]
+    a.tap(option["x"] + option["w"] // 2, option["y"] + option["h"] // 2)
+    assert a.wait_for_text("Scenes 7", timeout=8), (
+        "after picking 7 the node still reads the value the form opened with: " + a.texts()[:400])
+    a.shot("/downloads/changes_dropdowns.png")

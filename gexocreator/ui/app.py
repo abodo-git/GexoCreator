@@ -462,6 +462,31 @@ def main(page: ft.Page):
         return ft.Container(content=ft.Column(rows, spacing=6), padding=12, border_radius=10,
                             bgcolor=ft.Colors.with_opacity(0.10, ft.Colors.AMBER))
 
+    def named(control, label, shown, text=None):
+        """A dropdown Flet puts no semantics node on is unreachable for a screen reader and unpressable for
+        a test: the form had seven of them. The wrapper is the node. The accessible name is the label, so
+        the value goes into the label and is kept current: `value` is a separate semantics property and
+        never reached aria-label, which is why the first attempt announced the opening value forever."""
+        box = ft.Semantics(label=f"{label} {shown}", content=control)
+
+        def follow(e):
+            value = getattr(e.control, "value", None)
+            if value is None:
+                value = getattr(e, "data", "")
+            box.label = f"{label} {text(value) if text else value}"
+            try:
+                box.update()
+            except Exception:
+                pass
+        # Flet 1.1.4's Dropdown has no on_change at all: its event is on_select. Assigning on_change built
+        # a plain attribute that nothing ever called, so the first two attempts announced the value the
+        # form opened with forever - confidently wrong, which is worse than saying nothing.
+        if hasattr(control, "on_select"):
+            control.on_select = follow
+        else:
+            control.on_change = follow
+        return box
+
     def new_view():
         # One number for the width of everything in this form: the idea box, the two-column rows and the
         # progress bar. The idea box used to take its own intrinsic width and the bar had none, so the bar
@@ -482,17 +507,25 @@ def main(page: ft.Page):
         lang = ft.Dropdown(label=L("language"), value="en" if st["lang"] == "en" else "ar", width=w2,
                            options=[ft.DropdownOption("en", "English"), ft.DropdownOption("ar", "العربية")])
         aspect = ft.Dropdown(label=L("aspect"), value="16:9", width=w2, options=[ft.DropdownOption(a) for a in ("16:9", "9:16", "1:1", "4:5", "2:3")])
+        lang_box = named(lang, L("language"), "English", lambda v: {"en": "English", "ar": "العربية"}.get(v, v))
+        aspect_box = named(aspect, L("aspect"), aspect.value)
         # the longest label ("Informative") is clipped by a half-width box, so on a phone this one
         # spans both columns instead of ending at an x that lines up with nothing
         tone = ft.Dropdown(label=L("tone"), value="informative", width=fit(2 * w2 + 10) if w2 < 200 else w2,   # 10 is the row spacing: both columns exactly
                            options=[ft.DropdownOption(k, L("tone_" + k)) for k in ("informative", "energetic", "friendly", "serious")])
+        tone_box = named(tone, L("tone"), L("tone_" + tone.value), lambda v: L("tone_" + v))
         music = ft.Dropdown(label=L("music"), value="calm", width=w2,
                             options=[ft.DropdownOption(k, L("music_" + k)) for k in ("calm", "upbeat", "off")])
+        music_box = named(music, L("music"), L("music_" + music.value), lambda v: L("music_" + v))
         music_vol = ft.Dropdown(label=L("music_vol"), value="1.0", width=w2,
                                 options=[ft.DropdownOption(v, L(k)) for v, k in (("0.6", "vol_low"), ("1.0", "vol_normal"), ("1.6", "vol_loud"))])
+        music_vol_box = named(music_vol, L("music_vol"), L("vol_normal"),
+                              lambda v: {"0.6": L("vol_low"), "1.0": L("vol_normal"), "1.6": L("vol_loud")}.get(v, v))
         nscenes = ft.Dropdown(label=L("scenes"), value="5", width=w2,
                               options=[ft.DropdownOption(v) for v in ("3", "5", "7", "10")])
         voice = ft.Dropdown(label=L("voice"), value="Kore", width=w2, options=[ft.DropdownOption(v) for v in VOICES])
+        nscenes_box = named(nscenes, L("scenes"), nscenes.value)
+        voice_box = named(voice, L("voice"), voice.value)
         # remembers its own state: a re-render used to snap it back on and contradict the message
         demo = ft.Switch(label=L("demo"), value=bool(st.get("demo", not config.get_secret("gemini_key"))),
                          on_change=lambda e: st.update(demo=bool(e.control.value)))
@@ -572,8 +605,9 @@ def main(page: ft.Page):
                              if prob.get("project") is not None else go(None),
                              switch=lambda prob: switch_voice(prob, bar, status, int(nscenes.value), fb_line))]
             notice.visible = True
-        form = ft.Column([idea, idea_note, ft.Row([lang, aspect], wrap=True), ft.Row([voice, nscenes], wrap=True),
-                          tone, ft.Row([music, music_vol], wrap=True), hook_sw, demo, btn,
+        form = ft.Column([idea, idea_note, ft.Row([lang_box, aspect_box], wrap=True),
+                          ft.Row([voice_box, nscenes_box], wrap=True), tone_box,
+                          ft.Row([music_box, music_vol_box], wrap=True), hook_sw, demo, btn,
                           bar, status, fb_line, notice], spacing=10, scroll=ft.ScrollMode.AUTO, expand=True)
         return form
 
