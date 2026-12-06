@@ -873,7 +873,12 @@ def main(page: ft.Page):
             note = cut_note(pid)
             sub = ft.Column([ft.Text(status_line)] + ([note] if note else []), spacing=1, tight=True)
             if wide_screen():
+                # the row's content lines up with the caption box above it, edge for edge. A ListTile's own
+                # content padding inset the name and the buttons from the column's edges, so the rows read as
+                # a separate, narrower block from the boxes over them - which is what made the row look
+                # disconnected at 1440 rather than the gap between a name and its actions
                 rows.append(ft.ListTile(title=ft.Text(plat.name), subtitle=sub,
+                                        content_padding=ft.Padding(0, 0, 0, 0),
                                         trailing=ft.Row(trail, tight=True)))
             else:
                 # phone width: actions wrap under the name instead of squeezing it
@@ -937,8 +942,13 @@ def main(page: ft.Page):
         # one content column with a ceiling: the notice, the caption and the platform rows all
         # share one width, so a row's name and its buttons stay inside a single reading column
         inner = ft.Column([head] + top + [info, when_row, sched_box] + rows, spacing=6, tight=True)
+        # 760 is a reading measure, not a page width: it is roughly the line length a caption should be read
+        # at, so it stays. What looked unfinished at 1440 was the column pinned to the left with 656px of
+        # nothing beside it, so the column is centred in whatever window it is in. On a phone it already
+        # fills the width, so this changes nothing there.
         return ft.Column([ft.Container(content=inner, width=fit(760))], spacing=0,
-                         scroll=ft.ScrollMode.AUTO, expand=True)
+                         scroll=ft.ScrollMode.AUTO, expand=True,
+                         horizontal_alignment=ft.CrossAxisAlignment.CENTER)
 
     def settings_view():
         stg = config.load_settings()
@@ -1175,7 +1185,10 @@ def main(page: ft.Page):
             on_change=lambda e: (st.update(view=int(e.control.selected_index)), render()))
         body = ft.Container(VIEWS[st["view"]](), padding=24, expand=True)
         title = ft.Container(ft.Text(L("app"), size=22, weight=ft.FontWeight.BOLD), padding=ft.Padding(24, 16, 24, 0))
-        page.controls.append(ft.Column([title, body, nav], expand=True))
+        # the body is stretched across the window so a view can centre its own column inside it: without
+        # this the body is as wide as its content and every view sits against the left edge
+        page.controls.append(ft.Column([title, body, nav], expand=True,
+                                       horizontal_alignment=ft.CrossAxisAlignment.STRETCH))
         page.update()
 
     page.on_resize = lambda e: render()      # keep the publish layout right after a resize or rotation
