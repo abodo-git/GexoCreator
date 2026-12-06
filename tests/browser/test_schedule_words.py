@@ -125,18 +125,20 @@ def test_the_reminder_wording_is_on_the_screen_at_360_and_fits_its_row(app_facto
     bg = page_bg(im)
     bands = _bands(im, (left, tile["y"], right, tile["y"] + tile["h"]), left + LEADING,
                    right - TRAILING, bg)
-    assert len(bands) >= 2, (f"the queue row shows {len(bands)} line(s) of ink between its leading icon and "
-                             f"its trailing control, so the subtitle is not painted: {bands} in {_box(tile)}")
-    subtitle = bands[-1]
-    # the text's own zone: after the leading icon, before the trailing control, which is where the words
+    assert len(bands) >= 3, (
+        f"the phone row shows {len(bands)} line(s) of ink between its icons, so project, platform and time "
+        f"are not on lines of their own: {bands} in {_box(tile)}")
+    # the text's own zone: after the leading icon, before the trailing control, which is where the title
     # went in the frame that made this test worth writing
     text_zone = (left + LEADING, right - TRAILING)
-    cols = _cols(im, subtitle, text_zone[0], text_zone[1], bg)
-    assert cols, f"no ink in the subtitle band {subtitle} of {_box(tile)}"
-    assert cols[-1] <= text_zone[1] - ROOM, (
-        f"the subtitle's ink reaches {cols[-1]}px of the {text_zone[1]}px it has before the trailing control, "
-        f"so the words are clipped or running under it: band {subtitle} in {_box(tile)}")
+    readings = []
+    for band in bands:
+        cols = _cols(im, band, text_zone[0], text_zone[1], bg)
+        assert cols, f"no ink in line {band} of {_box(tile)}"
+        assert cols[-1] <= text_zone[1] - ROOM, (
+            f"line {band} runs to {cols[-1]}px of the {text_zone[1]}px it has before the trailing control, "
+            f"so it is clipped or running under the button: {_box(tile)}")
+        readings.append(f"{band}: ink {cols[0]}..{cols[-1]}px")
 
-    print(f"\nrow {_box(tile)}; subtitle band {subtitle}; ink {cols[0]}..{cols[-1]}px, so "
-          f"{text_zone[1] - cols[-1]}px of room before the trailing control and {right - cols[-1]}px before "
-          f"the row's edge; frames {shot} and {queue_shot}")
+    print(f"\nrow {_box(tile)}; {len(bands)} lines, {text_zone[1]}px of text before the trailing control; "
+          + "; ".join(readings) + f"; frames {shot} and {queue_shot}")

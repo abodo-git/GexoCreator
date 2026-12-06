@@ -273,18 +273,26 @@ def main(page: ft.Page):
             def cancel(e, iid=it.get("id")):
                 scheduler.remove(iid); render(); snack(L("canceled"))
             ui_rtl = is_rtl(st["lang"])
-            rows.append(ft.ListTile(title=ft.Row([dir_text(title, ui_rtl), ft.Text("·"), dir_text(name, ui_rtl)],
-                                                spacing=6, tight=True),
-                                    # the date and what will happen are two Texts: one line holding both
-                                    # would put the date's isolates around the words as well. The kind is read
-                                    # from the account as it is now, not from the promise made when he pressed
-                                    # Schedule: the row is read at a moment, and if he links the account before
-                                    # the time comes the post goes out, so a row still saying "reminder" would
-                                    # be promising an export that will not happen.
-                                    subtitle=ft.Row([dir_text(when, ui_rtl), ft.Text("·"),
-                                                     dir_text(L("kind_post" if manager.is_linked(pid)
-                                                                else "kind_remind_row"), ui_rtl)],
-                                                    spacing=6, tight=True), dense=True,
+            # the date and what will happen are two Texts: one line holding both would put the date's
+            # isolates around the words as well. The kind is read from the account as it is now, not from the
+            # promise made when he pressed Schedule: the row is read at a moment, and if he links the account
+            # before the time comes the post goes out, so a row still saying "reminder" would be promising an
+            # export that will not happen.
+            kind_row = ft.Row([dir_text(when, ui_rtl), ft.Text("·"),
+                               dir_text(L("kind_post" if manager.is_linked(pid) else "kind_remind_row"), ui_rtl)],
+                              spacing=6, tight=True)
+            if wide_screen():
+                head = ft.Row([dir_text(title, ui_rtl), ft.Text("·"), dir_text(name, ui_rtl)], spacing=6, tight=True)
+                sub = kind_row
+            else:
+                # a phone row has about 209px of text between its two icons, and that holds one fact per
+                # line. Project and platform on one line put the title under the cancel button at 360px, so
+                # on a phone the project takes the first line and the platform the second.
+                head = dir_text(title, ui_rtl, no_wrap=True, max_lines=1,
+                                overflow=ft.TextOverflow.ELLIPSIS)
+                sub = ft.Column([dir_text(name, ui_rtl, no_wrap=True, max_lines=1,
+                                          overflow=ft.TextOverflow.ELLIPSIS), kind_row], spacing=0, tight=True)
+            rows.append(ft.ListTile(title=head, subtitle=sub, dense=True,
                                     leading=ft.Icon(ft.Icons.SCHEDULE),
                                     trailing=ft.IconButton(ft.Icons.CLOSE, tooltip=L("cancel"), on_click=cancel)))
         return ft.Column([ft.Text(f"{L('scheduled_queue')} · {len(items)}", weight=ft.FontWeight.BOLD)] + rows,
