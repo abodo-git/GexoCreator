@@ -1363,3 +1363,24 @@ test_ui + test_publish + test_widths + test_errors 113 passed; browser publish s
 - Not proven: the notice has not been seen on his own machine, and the 1440 layout puts the form in the
   right-hand column with the notice right-aligned inside it, which is correct for RTL but was not
   compared against a design.
+
+## 2026-12-06 - the confirmation bar and the scroll position
+
+- Measured on the real app at 1440, scrolled to the end with real wheel events: showing a snackbar moves the
+  list by 50px and it does not come back. The offset goes 664 -> 614, and 664 is the end of the list.
+- It is the bar, not the action that raised it: pressing Schedule with an empty time field shows only
+  "Invalid time" and changes nothing else, and the content still moves 50px.
+- Not a harness artefact. The first runs reached the bottom with the test helper that pokes the DOM
+  `scrollTop`, which could plausibly have been the thing snapping back; six real wheel events give the
+  identical 50px.
+- The mechanism, measured rather than assumed: `clientHeight` (705) and `scrollHeight` (1369) are unchanged
+  while the bar is up, so the DOM's numbers cannot see it. What changes is the offset, and it lands exactly
+  the bar's height short, once per settle - a second press at 614 leaves it at 614. Flutter paints to a
+  canvas and the DOM scroller is a proxy, so the loss happens in Flutter's own layout extent. That the loss
+  is exactly the bar's height and is not cumulative is the evidence for a layout shrink rather than a
+  scroll reset.
+- Not fixed yet. The fix is to take the bar out of the page's layout - an absolutely positioned container in
+  `page.overlay` - so it cannot shorten the extent, keeping the lift above the nav, the 560 cap at 1440 and
+  the window-minus-24 width at 360. The regression test (the same offset before the bar appears and after it
+  goes, at 1440, wheel-scrolled) must be red on today's build and lands in the same commit as the fix.
+- Navigating to another tab and back resets the offset to 0. Expected, and separate from this.

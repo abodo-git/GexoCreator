@@ -14,6 +14,27 @@ Windows, Linux, Android, iOS and web. It takes an idea to a published post:
   gets export (ready-to-upload file + caption pack) plus a reminder.
 - Repo: abodo-git/GexoCreator. Name: GexoCreator.
 
+## Considered and decided (layout)
+
+These are decisions, not open defects. Each one was measured first, and the numbers are here so nobody has
+to measure them again.
+
+- **The bottom navigation spans the window.** At 1440 the four tabs sit in 348px cells across the whole
+  width, so the outer tabs are 340px from the content column's edges. A side rail that follows the 760
+  column is the right shape for chrome at desktop widths, and it is a design change rather than a fix, so
+  it is deferred on purpose.
+- **Settings fields stay 420 wide inside the 760 column.** A 760-wide text input is a 760-character line.
+  420 is the form's own measure, the same as the new-project form's 410, and every control in the form
+  takes it - the language dropdown was the one control in the app that did not (200 wide, fixed 6 Dec).
+- **A platform row's three actions are one cluster at the row's trailing edge**, `BTN_GAP = 12` apart.
+  Measured before the fix: gaps of 10 and 11, which was the Row default rather than a decision.
+- **The confirmation bar may cover the band above the navigation bar.** At 1440 the bar occupies
+  y=772..819 and the scroll viewport's own bottom edge is 787, so it overlaps the viewport by 15px. It
+  never covers the control that raised it (Telegram's Schedule, y=562..594), and the rows it does cover
+  are already cut by the viewport mid-scroll (YouTube clipped to 15px) or clear the bar entirely at the
+  end of the scroll (the last row's buttons at y=738..770, 2px above the bar). A bar that covers a control
+  the user can already reach is the case worth fixing; this is not it.
+
 ## Layers
 | Layer | Package | Job |
 |---|---|---|
