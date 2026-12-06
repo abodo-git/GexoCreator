@@ -3,7 +3,7 @@ STRINGS = {
     "en": {
         "app": "GexoCreator", "dashboard": "Dashboard", "new_project": "New project", "projects": "Projects",
         "publish": "Publish", "settings": "Settings", "idea": "Your idea", "language": "Content language",
-        "idea_hint": "One line is enough, for example: 3 tips for saving money. Gexo writes the script, the scenes and the voice.", "idea_example": "e.g. 3 tips for saving money", "need_idea": "Type your idea first, for example: 3 tips for saving money.",
+        "idea_hint": "One line is enough, e.g. 3 tips for saving money.", "idea_example": "e.g. 3 tips for saving money", "need_idea": "Type your idea first, e.g. 3 tips for saving money.",
         "generate": "Generate video", "script": "Script", "voice": "Voice", "video": "Video",
         "api_key": "Gemini API key", "save": "Save", "ui_language": "App language", "aspect": "Aspect ratio",
         "tone": "Tone", "cover": "Cover image", "pause_after": "Pause after scene", "secs": "s", "hook_first": "Hook first (open with a one-line hook)", "music": "Music", "music_calm": "Calm", "music_upbeat": "Upbeat", "music_off": "No music", "music_vol": "Music volume", "vol_low": "Low", "vol_normal": "Normal", "vol_loud": "Loud", "scenes": "Scenes", "add_scene": "Add scene", "delete_scene": "Delete scene", "delete_scene_confirm": "Remove this scene from the video?", "last_scene": "Keep at least one scene.", "tone_informative": "Informative", "tone_energetic": "Energetic", "tone_friendly": "Friendly", "tone_serious": "Serious", "broken_project": "Unreadable project", "broken_hint": "the file is damaged, delete it", "stage": "Stage", "ready": "Ready", "working": "Working...", "open": "Open",
@@ -16,7 +16,7 @@ STRINGS = {
     "ar": {
         "app": "جيكسو كرييتور", "dashboard": "لوحة التحكم", "new_project": "مشروع جديد", "projects": "المشاريع",
         "publish": "النشر", "settings": "الإعدادات", "idea": "فكرتك", "language": "لغة المحتوى",
-        "idea_hint": "سطر واحد يكفي، مثال: ٣ نصائح لتوفير المال. جيكسو يكتب السيناريو والمشاهد والصوت.", "idea_example": "مثال: ٣ نصائح لتوفير المال", "need_idea": "اكتب فكرتك أولاً، مثال: ٣ نصائح لتوفير المال.",
+        "idea_hint": "سطر واحد يكفي، مثال: ٣ نصائح لتوفير المال.", "idea_example": "مثال: ٣ نصائح لتوفير المال", "need_idea": "اكتب فكرتك أولاً، مثال: ٣ نصائح لتوفير المال.",
         "generate": "إنشاء الفيديو", "script": "السيناريو", "voice": "الصوت", "video": "الفيديو",
         "api_key": "مفتاح Gemini API", "save": "حفظ", "ui_language": "لغة التطبيق", "aspect": "أبعاد الفيديو",
         "tone": "الأسلوب", "cover": "صورة الغلاف", "pause_after": "وقفة بعد المشهد", "secs": "ث", "hook_first": "ابدأ بجملة جاذبة (هوك)", "music": "الموسيقى", "music_calm": "هادئة", "music_upbeat": "حماسية", "music_off": "بدون موسيقى", "music_vol": "مستوى الموسيقى", "vol_low": "منخفض", "vol_normal": "عادي", "vol_loud": "عالٍ", "scenes": "عدد المشاهد", "add_scene": "إضافة مشهد", "delete_scene": "حذف المشهد", "delete_scene_confirm": "إزالة هذا المشهد من الفيديو؟", "last_scene": "اترك مشهدا واحدا على الأقل.", "tone_informative": "معلوماتي", "tone_energetic": "حماسي", "tone_friendly": "ودود", "tone_serious": "رسمي", "broken_project": "مشروع غير مقروء", "broken_hint": "الملف تالف، يمكنك حذفه", "stage": "المرحلة", "ready": "جاهز", "working": "جارٍ العمل...", "open": "فتح",

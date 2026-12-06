@@ -383,8 +383,9 @@ def main(page: ft.Page):
         lang = ft.Dropdown(label=L("language"), value="en" if st["lang"] == "en" else "ar", width=w2,
                            options=[ft.DropdownOption("en", "English"), ft.DropdownOption("ar", "العربية")])
         aspect = ft.Dropdown(label=L("aspect"), value="16:9", width=w2, options=[ft.DropdownOption(a) for a in ("16:9", "9:16", "1:1", "4:5", "2:3")])
-        # the longest label ("Informative") is clipped by a half-width box, so this one keeps 200
-        tone = ft.Dropdown(label=L("tone"), value="informative", width=fit(200),
+        # the longest label ("Informative") is clipped by a half-width box, so on a phone this one
+        # spans both columns instead of ending at an x that lines up with nothing
+        tone = ft.Dropdown(label=L("tone"), value="informative", width=fit(2 * w2 + 10) if w2 < 200 else w2,   # 10 is the row spacing: both columns exactly
                            options=[ft.DropdownOption(k, L("tone_" + k)) for k in ("informative", "energetic", "friendly", "serious")])
         music = ft.Dropdown(label=L("music"), value="calm", width=w2,
                             options=[ft.DropdownOption(k, L("music_" + k)) for k in ("calm", "upbeat", "off")])

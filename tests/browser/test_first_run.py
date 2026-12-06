@@ -96,4 +96,6 @@ def test_at_360_the_field_the_warning_and_the_button_are_all_on_screen(app_facto
         assert b["x"] >= 0 and b["x"] + b["w"] <= 360, f"{name} runs off the 360px width: {b}"
     assert not _overlap(note, btn), f"the warning {note} is drawn over the button {btn}"
     assert got["hitIsButton"], "something (a snackbar or a bar) is drawn on top of the Generate button"
+    # a line that breaks before its last word leaves that word alone on the next line
+    assert note["h"] <= 26, f"the warning wraps: its box is {note['h']}px tall, one line is about 18"
     a.shot("/downloads/first_run_360_together.png")

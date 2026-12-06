@@ -1010,6 +1010,14 @@ y 161-195, Generate button y 539-571, viewport 800, no scroller (the form fits, 
 clientHeight), and a hit test at the button's centre lands on the button itself. At 1440x900 the same
 three are on screen with the button at y 522-554. Both widths: no project file written.
 
+Two things in that frame were wrong and are fixed, measured rather than eyeballed: the Tone box kept
+a fixed 200px width inside a two-column grid and ended at an x that lined up with nothing (24..223
+against a right column ending at 333). It spans both columns now, so its right edge lands on 333,
+the same edge as Music volume. The warning wrapped to a second line carrying one word ("money"); it
+is short enough to sit on one line at 360, and the first-run test now fails if its box is taller
+than one line. Measured on the 360 frame: Content language 24..173, Aspect ratio 184..333, Tone
+24..333, Music 24..173, Music volume 184..333, warning ink rows 166..178 (one line).
+
 Tests: tests/browser/test_first_run.py gained a 360x800 test that asserts the field, the warning and
 the button are each fully inside the viewport, that the warning box does not overlap the button box,
 and that a hit test at the button's centre lands on the button, which is the check that catches a
