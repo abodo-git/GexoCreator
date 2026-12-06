@@ -1,10 +1,16 @@
 """Scene renderer and ffmpeg encoder."""
 from __future__ import annotations
-import math, os, shutil, subprocess, wave
+import logging, math, os, shutil, subprocess, wave
 import numpy as np
 from PIL import Image, ImageDraw
 from . import sfx
 from .text import font, shape, has_arabic, draw_text, text_bbox
+
+log = logging.getLogger(__name__)
+
+# a title gives up at most this much of its size to get a better line break; past it, the break is what
+# has to change. A quiet 11% shrink on a whole cover is the sort of thing that should leave a line in the log.
+MAX_BALANCE_SHRINK = 0.08
 
 # words that cannot carry the end of a caption: they attach to what follows them
 FUNCTION_WORDS = {
@@ -167,10 +173,13 @@ class SceneRenderer:
         """Break the words into lines of nearly equal width, in as few lines as fit.
 
         Greedy filling leaves the last line with whatever did not fit: "Fewer tools, ship" / "early" splits
-        a verb from its adverb and leaves one word alone. For each line count this keeps the split with the
-        narrowest widest line, rejecting a split whose last line is under half the widest (a widow) unless
-        nothing else fits, then takes the fewest lines that fit max_w. Word-pair widths are computed once.
-        Returns (lines, widest) or (None, widest) when even the evenest split is too wide."""
+        a verb from its adverb and leaves one word alone. Among the splits that fit, this keeps the one with
+        the smallest spread between its widest and its narrowest line. Minimising the widest line alone had
+        no opinion about a short line in the middle: the Arabic long title at 2:3 came out 716 / 346 / 640,
+        a stub of a word floating between air on both sides, which reads worse in Arabic than in Latin
+        because the eye is following a joined line. A split whose last line is under half the widest is
+        still rejected as a widow, and the fewest lines that fit max_w still win. Word-pair widths are
+        computed once. Returns (lines, widest) or (None, widest) when even the evenest split is too wide."""
         n = len(words)
         if n > 14:
             return None, 0.0                # too many splits to enumerate; the caller falls back to greedy
@@ -178,23 +187,30 @@ class SceneRenderer:
         for i in range(n):
             for j in range(i + 1, n + 1):
                 Wd[i][j] = f.getlength(shape(" ".join(words[i:j]), self.rtl))
-        best = {}
+        fit, any_ = {}, {}
         for mask in range(1 << (n - 1)):
             cuts = [0] + [j + 1 for j in range(n - 1) if mask >> j & 1] + [n]
             k = len(cuts) - 1
             if k > max_lines:
                 continue
             widths = [Wd[cuts[i]][cuts[i + 1]] for i in range(k)]
-            widest = max(widths)
+            widest, thinnest = max(widths), min(widths)
             widow = k > 1 and widths[-1] < 0.5 * widest
-            score = (1 if widow else 0, round(widest))
-            if k not in best or score < best[k][0]:
-                best[k] = (score, cuts, widest)
+            rough = (1 if widow else 0, round(widest))
+            if k not in any_ or rough < any_[k][0]:
+                any_[k] = (rough, cuts, widest)
+            if widest <= max_w:            # the best-looking break among those that actually fit
+                # a short line in the middle is a hole in the block, so it is rejected before any
+                # question of spread: 716 / 346 / 640 read badly however even the other two lines are
+                stub = k > 2 and min(widths[1:-1]) < 0.6 * widest
+                score = (1 if widow else 0, 1 if stub else 0, round(widest - thinnest), round(widest))
+                if k not in fit or score < fit[k][0]:
+                    fit[k] = (score, cuts, widest)
         for k in range(1, min(max_lines, n) + 1):
-            if k in best and best[k][2] <= max_w:
-                cuts = best[k][1]
-                return [" ".join(words[cuts[i]:cuts[i + 1]]) for i in range(k)], best[k][2]
-        narrowest = min((v[2] for v in best.values()), default=0.0)
+            if k in fit:
+                cuts = fit[k][1]
+                return [" ".join(words[cuts[i]:cuts[i + 1]]) for i in range(k)], fit[k][2]
+        narrowest = min((v[2] for v in any_.values()), default=0.0)
         return None, narrowest
 
     def _lines(self, text, size, weight, max_w, max_lines):
@@ -228,7 +244,7 @@ class SceneRenderer:
                 cache[sz] = at(sz)
             return cache[sz]
 
-        lo = max(16, int(size * 0.86))
+        lo = max(16, int(size * (1 - MAX_BALANCE_SHRINK)))
         k_hi = len(ev(size)[1]) if ev(size)[2] else 99
         k_lo = len(ev(lo)[1]) if ev(lo)[2] else 99
         if k_lo < k_hi:                       # a slightly smaller font buys a whole line
@@ -247,11 +263,20 @@ class SceneRenderer:
             # one analytic step: the widths scale with the font size, so this lands on the largest size
             # that fits the evenest split; the loop below only catches rounding
             sz = max(16, int(sz * max_w / widest) - 1)
+            if sz < lo:
+                # the text does not fit at the balance bound, so it goes smaller: running ink off the
+                # frame is the worse defect. Loud, because this is the case the bound exists to catch.
+                log.warning("title shrunk %.0f%% (%.0f -> %d px) to stay inside %d px, past the %.0f%% "
+                            "balance bound: %r", 100 * (1 - sz / size), size, sz, max_w,
+                            100 * MAX_BALANCE_SHRINK, text[:60])
             for _ in range(6):
                 f, lines, ok, widest = ev(sz)
                 if ok or sz <= 16:
                     break
                 sz = max(16, sz - 2)
+        elif sz < size:
+            log.info("title set at %.1f%% of its size for a better break (%d -> %d px): %r",
+                     100 * sz / size, size, sz, text[:60])
         return f, [(shape(x, self.rtl), f.getlength(shape(x, self.rtl))) for x in lines]
 
     def layout(self, scene):

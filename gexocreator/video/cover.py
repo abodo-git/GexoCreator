@@ -44,6 +44,17 @@ def render_cover(project, out_png: str, aspect: str = "") -> str:
     for li, (ls, lw) in enumerate(lines):
         draw_text(sd, ((W - lw) / 2, H * 0.1 + li * lh), ls, f, 255)
     rows = np.where(np.asarray(sheet).max(axis=1) > 128)[0]
+    if not len(rows):
+        # a project whose title is empty: the picture, its edge darkening and the logo are the cover.
+        # This used to raise on rows.min(), so blanking the title field crashed the cover render.
+        if project.logo_path:
+            lg = r._logo(project.logo_path)
+            if lg is not None:
+                m = int(W * 0.04)
+                img.alpha_composite(lg, (W - lg.width - m, m) if not r.rtl else (m, m))
+        os.makedirs(os.path.dirname(out_png) or ".", exist_ok=True)
+        img.convert("RGB").save(out_png)
+        return out_png
     ink_top, ink_bottom = int(rows.min()), int(rows.max())
     gap = max(10, int(f.size * 0.22))
     bar_h = max(6, int(f.size * 0.08))

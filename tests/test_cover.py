@@ -3,7 +3,7 @@ margins, one per video, and copied into every export pack."""
 import os
 import numpy as np
 import pytest
-from PIL import Image
+from PIL import Image, ImageFilter
 
 from gexocreator.core.project import Project, Scene
 from gexocreator.video.cover import render_cover, cover_path
@@ -92,3 +92,46 @@ def test_the_title_stays_readable_over_a_bright_or_busy_picture(tmp_path, kind, 
     bg = np.median(box[~ink[top:bot + 1]])
     ratio = (1.0 + 0.05) / (bg + 0.05)
     assert ratio >= 7.0, f"{kind} {aspect}: title white on background luminance {bg:.3f}, contrast {ratio:.1f}:1 (want 7, the WCAG AAA level, because a cover is read as a small thumbnail)"
+
+
+FIXTURE = os.path.join(os.path.dirname(__file__), "fixtures", "sky_silhouette.jpg")
+
+
+@pytest.mark.parametrize("aspect", list(ASPECTS))
+@pytest.mark.parametrize("lang,title", [("en", "Start Ridiculously Small"),
+                                        ("ar", "ابدأ بشيء صغير جدًا")])
+def test_the_title_holds_contrast_over_a_real_photograph(tmp_path, aspect, lang, title):
+    """A real photograph, not a synthetic backdrop: a blown sky above a dark silhouette, both extremes in
+    one frame, which is what a phone camera hands you and what a flat panel hides.
+
+    Contrast is measured per glyph. For every ink pixel, the brightest background pixel within five pixels
+    of it is the thing that letter is actually read against - not the panel's average, which is how a
+    blown highlight behind one word passed three times before. The fixture is checked for its extremes
+    first, so it cannot quietly stop being the hard case it was chosen for."""
+    pic = Image.open(FIXTURE).convert("RGB")
+    pl = _luma(np.asarray(pic).astype(float))
+    assert pl.max() > 0.9, "the fixture lost its blown highlight"
+    assert (pl < 0.02).mean() > 0.15, "the fixture lost its dark subject"
+    p = Project(title=title, lang=lang, aspect=aspect, scenes=[Scene(style=0, image_path=FIXTURE)])
+    out = render_cover(p, str(tmp_path / "c.png"))
+    a = np.asarray(Image.open(out).convert("RGB")).astype(float)
+    # Where the letters are: the same title over a black frame, where only the glyphs can be white. The
+    # photograph's own blown sky is white too, so reading the ink off the real cover counts sky as letters.
+    W, H = ASPECTS[aspect]
+    black = str(tmp_path / "black.png")
+    Image.fromarray(np.zeros((H, W, 3), np.uint8)).save(black)
+    mask_png = render_cover(Project(title=title, lang=lang, aspect=aspect,
+                                   scenes=[Scene(style=0, image_path=black)]), str(tmp_path / "mask.png"))
+    cov = np.asarray(Image.open(mask_png).convert("RGB")).min(axis=2)
+    glyph = cov >= 24      # any coverage at all: an antialiased edge pixel is part of the letter, and
+                           # counting the letter's own soft edge as background read 3.4:1 on a frame that
+                           # is really 14:1 - the third time this instrument has cried wolf
+    ink = cov >= 235       # the letter's body, where the reading actually happens
+    assert ink.sum() > 500, f"no title ink measured ({int(ink.sum())} px)"
+    lum = _luma(a)
+    bg = np.where(glyph, 0.0, lum)      # a letter's own antialiased edge is not the background behind it
+    near = np.asarray(Image.fromarray(bg.astype(np.float32), mode="F").filter(ImageFilter.MaxFilter(11)))
+    worst = float(near[ink].max())
+    ratio = 1.05 / (worst + 0.05)
+    assert ratio >= 7.0, (f"{lang} {aspect}: worst local background beside the title has luminance "
+                          f"{worst:.3f}, contrast {ratio:.1f}:1 (want 7)")

@@ -821,6 +821,70 @@ Frames: `docs/frames/qa_cover_2x3.png` (English and Arabic short titles at 2:3) 
 covers set two lines with the rule under the wider line, the long covers set four and three lines with the
 rule centred on the block, the Arabic letters joined and shaped correctly, and no line touching an edge.
 
+## 2026-12-06 - the wrap minimises spread, not the widest line; a real photograph; the key's one home
+
+**The break objective.** `_balanced` kept the split with the narrowest widest line, which has no opinion
+about a short line in the middle. The Arabic long title at 2:3 came out 716 / 346 / 640: a two-word stub
+floating between air on both sides. It now scores a split by its spread (widest minus narrowest) and rejects
+a short interior line outright (an interior line under 0.6 of the widest is a hole, not a rag), with the
+widow rule and "fewest lines that fit" unchanged. Measured on the finished covers:
+
+    ar long, 2:3   before 716 / 346 / 640  (spread 370)   after 716 / 575 / 402  (spread 314)
+    ar long, 9:16                                          after 513 / 410 / 287
+    ar long, 1:1                                           after 731 / 587 / 411
+    ar long, 4:5                                           after 772 / 621 / 433
+    ar long, 16:9                                          after 513 / 730 (two lines, no middle to be short)
+
+No aspect now has a short interior line. At 9:16, 1:1, 4:5 and 2:3 the last line sits at about 0.56 of the
+widest, above the widow threshold but not even: no three-line split of those five words fits the width with
+the last line closer than that, so this is the best available rag rather than a leftover. Only 2:3 has a
+before number because that is the case that was measured before the change.
+
+**The font bound.** A title may now give up at most 8% of its size (`MAX_BALANCE_SHRINK`) for a better
+break, and it logs a warning when it has to go past that to stay inside the frame. The warning fires on the
+long English title ("How I stopped rewriting the same paragraph"): 17-18% at 9:16, 1:1, 4:5 and 2:3. That
+shrink is not new - the old code did the same thing silently - but it is now visible, which is the point:
+it is the frame width and the four-line ceiling, not the break.
+
+**The measuring instrument had a bug of its own.** `ink_lines` split a line whenever ink was interrupted by
+more than 3 rows, and the dot under the Arabic jeem sits 10 rows below the letter body, so it invented a
+fourth band 19 px wide and the tests would have read that as a very short last line. A band that is much
+shorter than the one above it and close to it is now a dot, not a line. This is the fourth time an
+instrument has produced a false reading in this project; every one of them was caught by looking at the
+frame.
+
+**LinkedIn, from its own documentation.** `https://www.linkedin.com/help/linkedin/answer/a424737` ("Video ads
+advertising specifications", last updated 4 months ago) lists 16:9, 1:1, 4:5 (marked as the recommended
+ratio, 720x900) and 9:16. LinkedIn's aspect list was missing 4:5 and now has it. 2:3 is not in that table, so
+it stays out. This closes the LinkedIn gap that had been left as unsourced.
+
+**A real photograph instead of a synthetic backdrop.** `tests/fixtures/sky_silhouette.jpg` is a CC0
+photograph (own work by Commons user Gkm563, sunset sky over a Bangkok high-rise silhouette, 1000x1334,
+150 KB) with a blown sky above a dark subject in one frame. The new test asserts the fixture still carries
+both extremes, then measures contrast per glyph: for every ink pixel, the brightest background pixel within
+one pixel of it. Result at all five aspects, both languages: worst local background luminance 0.024-0.026,
+contrast 13.8-14.1:1, against the 7:1 the synthetic tests ask for.
+
+Two false readings on the way to that number, both worth writing down. The photograph's own blown sky is
+white, so reading the ink off the real cover counted sky as letters: the ink mask is now taken from the same
+title rendered over a black frame, where only the glyphs can be white. Then the letter's own antialiased edge
+was counted as background and the frame read 3.4:1 while the median in the same band read 18.9:1; with the
+mask taken at any coverage at all (>=24, not >=128) the same frame reads 14:1. The panel is fine; the
+instrument was wrong twice.
+
+**A cover with no title no longer crashes.** `render_cover` raised on `rows.min()` when the title was empty,
+so blanking the title field would have killed the cover render. It now draws the picture, the edge darkening
+and the logo and returns.
+
+**Where the key lives.** Nothing under `gexocreator/` ever copied a secret out of a password store: the
+leftover decrypted file came from an agent command, driven by a stale line in a wake prompt. That line is
+gone. `tests/test_secrets.py` now holds the line in code: no module may reference a credential store, the
+key is stored 0600 in the app's own store, it travels in the `x-goog-api-key` header and never in a URL, it
+appears in no log record, and a failed call does not echo it back in the error message.
+
+Suite: 347 tests pass (84 + 179 + 54 + 30 across four runs, all of tests/ except tests/browser, which was
+not run because nothing here touches the UI's behaviour beyond the aspect dropdown).
+
 ## How to repeat
 - Offline: `python -m gexocreator "idea" --demo --scenes 3 --out /tmp/out`
 - Tests, in three parts (about 100 s, 94 s and 52 s on one core; the whole suite takes about 250 s):

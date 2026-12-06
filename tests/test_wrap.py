@@ -28,13 +28,19 @@ def ink_lines(img, threshold=235, gap=3):
             start = None
     if start is not None:
         bands.append((start, len(rows) - 1))
-    # merge bands that are closer than `gap` rows: accents, dots and descenders belong to the same line
+    # merge bands that belong to one line: accents, dots and descenders. A fixed gap is not enough - the
+    # dot under the Arabic jeem sits 10 rows below the line body while the gap between two lines is 47 -
+    # so a band that is much shorter than the one above it and close to it is a dot, not a line.
     merged = []
     for b in bands:
-        if merged and b[0] - merged[-1][1] <= gap:
-            merged[-1] = (merged[-1][0], b[1])
-        else:
-            merged.append(list(b))
+        if merged:
+            prev = merged[-1]
+            ph, bh = prev[1] - prev[0] + 1, b[1] - b[0] + 1
+            close = b[0] - prev[1] - 1
+            if close <= gap or (bh <= 0.3 * ph and close <= int(0.2 * ph)):
+                merged[-1] = (prev[0], b[1])
+                continue
+        merged.append(list(b))
     out = []
     for y0, y1 in merged:
         xs = np.where(ink[y0:y1 + 1].any(axis=0))[0]
