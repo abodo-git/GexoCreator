@@ -32,6 +32,7 @@ SHARD_TIMEOUT = 112         # a group that needs longer than this is split, not 
                             # 112 leaves the call's remaining seconds for the summary line, and a
                             # browser shard with freshly added cases lands near 100
 UNKNOWN = 15                # a file with no measured cost yet
+GROWTH = 1.35               # a file edited since it was measured is assumed to have grown, not stayed
 SUMMARY = re.compile(r"(\d+) passed(?:, (\d+) failed)?(?:, (\d+) (?:skipped|error[s]?))?")
 
 
@@ -60,13 +61,36 @@ def _save(state):
         json.dump(state, f, indent=1, sort_keys=True)
 
 
+def _hash(path):
+    """The file's own bytes: a duration measured on a different version of the file says nothing."""
+    try:
+        with open(os.path.join(ROOT, path), "rb") as f:
+            return hashlib.sha1(f.read()).hexdigest()[:12]
+    except OSError:
+        return "missing"
+
+
+def _cost(state, path):
+    """What this file is expected to cost, from what it last measured - never from an average.
+
+    The old code stored a group's total divided by the number of files in it, so a 209-second file and a
+    9-second one both came out at the mean and the next plan packed the shards from a number that described
+    neither. A file whose bytes changed since it was measured is assumed to have grown rather than kept at
+    its old cost, because the usual reason a file changes here is that a chunk added cases to it.
+    """
+    rec = state.get("durations", {}).get(path)
+    if not rec:
+        return UNKNOWN
+    seconds = float(rec.get("seconds") or UNKNOWN)
+    return seconds if rec.get("hash") == _hash(path) else seconds * GROWTH
+
+
 def _shards(state):
     """Files grouped so each group's measured cost lands under SHARD_SECONDS. Greedy, biggest first."""
-    dur = state.get("durations", {})
-    files = sorted(_files(), key=lambda f: -dur.get(f, UNKNOWN))
+    files = sorted(_files(), key=lambda f: -_cost(state, f))
     groups, load = [], []
     for f in files:
-        cost = dur.get(f, UNKNOWN)
+        cost = _cost(state, f)
         if not groups or (load and load[-1] + cost > SHARD_SECONDS and len(groups) < len(files)):
             groups.append([f]); load.append(cost)
         else:
@@ -84,21 +108,49 @@ def _key(group):
     return hashlib.sha1("|".join(sorted(group)).encode()).hexdigest()[:10]
 
 
+PER_TEST = re.compile(r"^([0-9.]+)s\s+\w+\s+(\S+?::\S+)$")
+
+
+def _per_file(out):
+    """Seconds per file, summed from pytest's own durations: the real cost, not a group average.
+
+    `--durations=0` prints one line per test with its phase and its id; the id starts with the file. Summing
+    by file is what makes the next plan describe the tree instead of a mean that fits nothing in it.
+    """
+    per = {}
+    for line in (out or "").splitlines():
+        m = PER_TEST.match(line.strip())
+        if m:
+            path = m.group(2).split("::")[0].replace("\\", "/")
+            per[path] = per.get(path, 0.0) + float(m.group(1))
+    return per
+
+
 def _run(group, timeout):
     started = time.time()
     try:
-        r = subprocess.run([sys.executable, "-m", "pytest", *group, "-q", "-p", "no:randomly", "--tb=line"],
+        r = subprocess.run([sys.executable, "-m", "pytest", *group, "-q", "-p", "no:randomly", "--tb=line",
+                            "--durations=0"],
                            cwd=ROOT, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         return None
     took = time.time() - started
     tail = [ln for ln in (r.stdout or "").strip().splitlines() if ln.strip()][-1:] or [""]
-    m = SUMMARY.search(tail[0])
-    passed = int(m.group(1)) if m else 0
-    failed = int(m.group(2) or 0) if m else (1 if r.returncode else 0)
-    skipped = int(m.group(3) or 0) if m else 0
+
+    def count(word, line):
+        m = re.search(r"(\d+) " + word, line)
+        return int(m.group(1)) if m else 0
+
+    # pytest writes the failing count FIRST ("3 failed, 272 passed"), so a pattern that expects
+    # "N passed" to lead reads a failing run as a passing one with zero failures. Each count is read on its
+    # own, in either order, and a non-zero exit with no counts at all is still a failure.
+    passed = count("passed", tail[0])
+    failed = count("failed", tail[0]) + count("error", tail[0]) + count("errors", tail[0])
+    skipped = count("skipped", tail[0])
+    if not passed and not failed and r.returncode:
+        failed = 1
     return {"passed": passed, "failed": failed, "skipped": skipped, "seconds": round(took, 1),
-            "returncode": r.returncode, "last": tail[0][:200]}
+            "returncode": r.returncode, "last": tail[0][:200], "per_file": _per_file(r.stdout)}
 
 
 def _flatten(state, group):
@@ -135,11 +187,16 @@ def _combined(state, head, groups):
 
 def main(argv):
     global STATE, GLOB
+    global UNKNOWN
     if "--browser" in argv:
         # the browser suite is the same problem: 21 minutes of Chrome boots, longer than any window, and a
         # number that has to be tied to a commit to mean anything
         STATE = os.path.join(ROOT, ".browser-state.json")
         GLOB = os.path.join("browser", "test_*.py")
+        # a browser file boots Chrome for every test in it, so an unmeasured one is 40 seconds, not 15. Sized
+        # low, the first plan packs six files into a shard, the shard times out, and the whole attempt is
+        # thrown away - the expensive way to learn what one file costs.
+        UNKNOWN = 40
     cmd = [a for a in argv[1:] if not a.startswith("--") and not a.replace(".", "").isdigit()]
     cmd = cmd[0] if cmd else "status"
     budget = 100.0
@@ -154,7 +211,7 @@ def main(argv):
         _save(state)
     else:
         groups = state["groups"]
-        load = [sum(state.get("durations", {}).get(f, UNKNOWN) for f in g) for g in groups]
+        load = [sum(_cost(state, f) for f in g) for g in groups]
 
     if cmd == "reset":
         _save({"durations": {}, "shards": {}, "head": None})
@@ -163,7 +220,8 @@ def main(argv):
 
     if cmd == "plan":
         for i, (g, cost) in enumerate(zip(groups, load), 1):
-            print(f"shard {i}: ~{cost:.0f}s  {' '.join(os.path.basename(f) for f in g)}")
+            detail = " ".join(f"{os.path.basename(f)}={_cost(state, f):.0f}s" for f in g)
+            print(f"shard {i}: ~{cost:.0f}s  {detail}")
         return 0
 
     head = _head()
@@ -173,6 +231,37 @@ def main(argv):
 
     if cmd == "run":
         started = time.time()
+
+        # Measure before planning, one file at a time.
+        #
+        # A shard that overruns its window is killed and its work is thrown away, so a plan built from guesses
+        # pays for the same file twice and learns nothing. One file at a time cannot be too big to measure
+        # (a single file that will not fit is named and skipped), and what it measures is what the plan uses.
+        todo = [f for f in _files()
+                if not (state.get("durations", {}).get(f) or {}).get("hash") == _hash(f)]
+        if todo:
+            for f in todo:
+                if time.time() - started > budget:
+                    break
+                result = _run([f], SHARD_TIMEOUT)
+                if result is None:
+                    print(f"measure: {os.path.basename(f)} did not fit {SHARD_TIMEOUT}s on its own - run it by hand")
+                    continue
+                state.setdefault("durations", {})[f] = {"seconds": round(max(1.0, result["seconds"]), 1),
+                                                        "hash": _hash(f)}
+                _save(state)
+                print(f"measure: {os.path.basename(f)} {result['seconds']}s, {result['passed']} passed, "
+                      f"{result['failed']} failed")
+            left = [f for f in _files()
+                    if not (state.get("durations", {}).get(f) or {}).get("hash") == _hash(f)]
+            if left:
+                print(f"units: {len(left)} file(s) still to measure before any shard can be sized")
+                return 2
+            # the partition was frozen from guesses; with real numbers it has to be rebuilt
+            state["groups"], state["groups_head"] = None, None
+            groups, load = _shards(state)
+            state["groups"], state["groups_head"] = groups, _head()
+            _save(state)
 
         def green(group):
             if done.get(_key(group), {}).get("returncode") == 0:
@@ -206,8 +295,14 @@ def main(argv):
                 print(f"{label}: {group[0]} did not fit {SHARD_TIMEOUT}s on its own - run it by hand")
                 return False
             done[_key(group)] = result
+            per = result.get("per_file") or {}
             for f in group:
-                state["durations"][f] = max(1.0, result["seconds"] / max(1, len(group)))
+                # the file's own measured seconds when pytest reported them, and only if it did not, its
+                # share of the group - with the hash it was measured at, so a later edit invalidates it
+                got = per.get(f)
+                if got is None:
+                    got = result["seconds"] / max(1, len(group))
+                state["durations"][f] = {"seconds": round(max(1.0, got), 1), "hash": _hash(f)}
             _save(state)
             print(f"{label}: {result['passed']} passed, {result['failed']} failed, {result['seconds']}s  "
                   f"{' '.join(os.path.basename(f) for f in group)}")

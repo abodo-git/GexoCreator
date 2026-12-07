@@ -1,68 +1,10 @@
 {
- "durations": {
-  "tests/browser/test_broken_project.py": 32.4
- },
- "groups": [
-  [
-   "tests/browser/test_broken_project.py",
-   "tests/browser/test_changes_show.py",
-   "tests/browser/test_demo_switch.py",
-   "tests/browser/test_edit_scroll.py"
-  ],
-  [
-   "tests/browser/test_fallback_notice.py",
-   "tests/browser/test_first_run.py",
-   "tests/browser/test_last_row_clears_the_nav.py",
-   "tests/browser/test_line_breaks.py",
-   "tests/browser/test_link_dialog.py"
-  ],
-  [
-   "tests/browser/test_open_failed.py",
-   "tests/browser/test_publish_edges.py",
-   "tests/browser/test_publish_fold.py",
-   "tests/browser/test_row_cluster.py",
-   "tests/browser/test_scene_edits.py"
-  ],
-  [
-   "tests/browser/test_schedule_words.py",
-   "tests/browser/test_screens.py",
-   "tests/browser/test_settings_form.py",
-   "tests/browser/test_snackbar_scroll.py",
-   "tests/browser/test_snackbar_width.py"
-  ],
-  [
-   "tests/browser/test_stand_in_banner.py",
-   "tests/browser/test_switch_offer.py",
-   "tests/browser/test_wide_column.py",
-   "tests/browser/test_wide_column_ar.py",
-   "tests/browser/test_zz_contrast.py"
-  ]
- ],
- "groups_head": "43d3849",
- "head": "43d3849",
+ "durations": {},
+ "head": "7b4485a",
  "shards": {
-  "43d3849": {
-   "624cee6686": {
-    "failed": 0,
-    "last": "3 passed in 32.03s",
-    "passed": 3,
-    "returncode": 0,
-    "seconds": 32.4,
-    "skipped": 0
-   }
-  }
+  "7b4485a": {}
  },
  "split": {
-  "b68feeeda5": [
-   [
-    "tests/browser/test_broken_project.py",
-    "tests/browser/test_changes_show.py"
-   ],
-   [
-    "tests/browser/test_demo_switch.py",
-    "tests/browser/test_edit_scroll.py"
-   ]
-  ],
   "e918f0bce0": [
    [
     "tests/browser/test_broken_project.py"

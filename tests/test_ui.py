@@ -105,11 +105,24 @@ def texts(page):
 
 
 def has_text(page, needle):
-    return any(needle in s for s in texts(page))
+    """Anywhere the user can read it: the page, and the overlay painted over it.
+
+    The undo bar moved out of the scrolling form and into page.overlay so that it stays visible wherever the
+    user is in a long form. A bar that is on screen is on screen, so the helper looks in both.
+    """
+    if any(needle in s for s in texts(page)):
+        return True
+    return any(needle in x.value for x in list(walk(getattr(page, "overlay", None) or []))
+               if isinstance(x, ft.Text) and isinstance(x.value, str))
+
+
+def _everything(page):
+    """The page and the overlay painted over it: a control the user can tap is on screen either way."""
+    return list(walk(page.controls)) + list(walk(getattr(page, "overlay", None) or []))
 
 
 def button(page, label, kind=None):
-    hits = [c for c in walk(page.controls)
+    hits = [c for c in _everything(page)
             if hasattr(c, "on_click") and label_of(c) == label and (kind is None or isinstance(c, kind))]
     assert hits, f"no clickable control labelled {label!r}; saw {[label_of(c) for c in walk(page.controls) if hasattr(c, 'on_click')]}"
     return hits[0]
