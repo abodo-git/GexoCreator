@@ -24,11 +24,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ALLOWED = {
     # a choice label inside a dropdown: tests/browser/test_dropdown_labels.py opens each menu and reads the
     # options off the screen, so the dropdown labels are covered and no longer listed here
-    # a state that needs something the browser suite does not have: a render host, or a live model call
-    "interrupted": "only after a render host restarts mid-job; the suite runs with no host",
-    "queued": "only once a job is queued on a render host; the suite runs with no host",
+    # a state that needs a live model call: the suite never makes one. The render-host states are covered -
+    # tests/browser/test_host_states.py starts a stub host (tests/browser/stub_host.py) and reads them on screen
     "step_script": "the progress line while a script is being written; needs a live model call, which the suite never makes",
-    "variant_done": "the confirmation after an extra aspect ratio is rendered; needs a render host",
     "manual_only": "a platform row that can only be posted by hand; no browser test seeds that registry state",
     "reminded": "the line after a reminder is exported by hand; the reminder path is unit-tested, this line is not asserted",
     "resume_hint": "shown when a project stopped before its video; no browser test seeds a half-finished project",
