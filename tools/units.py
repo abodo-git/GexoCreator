@@ -50,6 +50,42 @@ def _head():
     return r.stdout.strip() or "unknown"
 
 
+# What a green is keyed to: the contents of the tree, minus files that cannot change what a test does.
+#
+# Keying to HEAD meant a one-line docs commit threw away 27 minutes of measured work. Keying to a whitelist
+# (tests/, gexocreator/) would be worse in the other direction: a config file, a fixture or a new package
+# directory would leave an old green standing, and the gate would be green about code it never ran. So the
+# default is "everything counts" and the list below is the only way something stops counting. Every entry is a
+# claim that changing that file cannot break a test, and the list is printed with every result so a reviewer
+# can see it.
+IGNORED = (
+    "docs/",              # prose about the code, never read by a test
+    ".md",                # README, notes: same
+    ".units-state.json",  # the runner's own records
+    ".browser-state.json",
+)
+
+
+def _tree_key():
+    """sha1 over every tracked file that can change what the suite does, path and content."""
+    files = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True).stdout.split()
+    h = hashlib.sha1()
+    for path in sorted(files):
+        if any(path.startswith(ig) or path.endswith(ig) for ig in IGNORED):
+            continue
+        h.update(path.encode())
+        try:
+            with open(os.path.join(ROOT, path), "rb") as f:
+                h.update(hashlib.sha1(f.read()).digest())
+        except OSError:
+            h.update(b"missing")
+    return "tree-" + h.hexdigest()[:12]
+
+
+def _ignoring():
+    return "ignoring " + ", ".join(IGNORED)
+
+
 def _load():
     try:
         with open(STATE, encoding="utf-8") as f:
@@ -221,11 +257,13 @@ def main(argv):
     if "--budget" in argv:
         budget = float(argv[argv.index("--budget") + 1])
     state = _load()
+    head = _head()
+    key = _tree_key()
     # the partition is frozen for a commit: re-sharding after every measured shard would move files between
     # groups, and a green answer for a set of files that no longer exists is not a green answer for this tree
-    if state.get("groups_head") != _head() or not state.get("groups"):
+    if state.get("groups_head") != key or not state.get("groups"):
         groups, load = _shards(state)
-        state["groups"], state["groups_head"] = groups, _head()
+        state["groups"], state["groups_head"] = groups, key
         _save(state)
     else:
         groups = state["groups"]
@@ -251,12 +289,11 @@ def main(argv):
                   + "; ".join(dirty[:4]))
             return 4
 
-    head = _head()
-    if state.get("head") != head:
+    if state.get("head") != key:
         # a split is a property of the file ("this one does not fit a window"), not of the commit, so it is
         # kept across heads: otherwise every new head pays the same 95 s timeout again just to learn what the
         # last head already knew
-        state = {"durations": state.get("durations", {}), "shards": {}, "head": head,
+        state = {"durations": state.get("durations", {}), "shards": {}, "head": key,
                  "split": state.get("split", {}), "part_seconds": state.get("part_seconds", {})}
     done = state["shards"].setdefault(head, {})
 
@@ -296,7 +333,7 @@ def main(argv):
             # the partition was frozen from guesses; with real numbers it has to be rebuilt
             state["groups"], state["groups_head"] = None, None
             groups, load = _shards(state)
-            state["groups"], state["groups_head"] = groups, _head()
+            state["groups"], state["groups_head"] = groups, key
             _save(state)
 
         def green(group):
@@ -393,13 +430,13 @@ def main(argv):
         return 3
     if ran == len(groups) and total["failed"] == 0:
         print(f"units: {total['passed']} passed, 0 failed, {total['skipped']} skipped across {ran} shards "
-              f"on {head} in {total['seconds']}s - the whole suite, every shard, same tree")
+              f"on {key} ({head}) in {total['seconds']}s - the whole suite, every shard, same tree; {_ignoring()}")
         return 0
     if ran == len(groups):
-        print(f"units: {total['failed']} FAILED of {total['passed'] + total['failed']} across {ran} shards on {head}")
+        print(f"units: {total['failed']} FAILED of {total['passed'] + total['failed']} across {ran} shards on {key} ({head})")
         return 1
-    print(f"units: {ran} of {len(groups)} shards green on {head}, "
-          f"{total['passed']} passed so far - NOT a full pass")
+    print(f"units: {ran} of {len(groups)} shards green on {key} ({head}), "
+          f"{total['passed']} passed so far - NOT a full pass; {_ignoring()}")
     return 2
 
 
