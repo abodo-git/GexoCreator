@@ -1811,7 +1811,9 @@ by path and content, and only an explicit exclusion list can make one stop count
 (tests/, gexocreator/) was the alternative and it is worse - a config file, a fixture or a new package
 directory would leave an old green standing, and the gate would be green about code it never ran.
 
-The exclusion list is four entries, printed with every result: `docs/`, `.md`, `.units-state.json`,
-`.browser-state.json`. Each one is a claim that changing that file cannot change what a test does. Verified by
+The exclusion list is three entries, printed with every result: `docs/`, a root-level `*.md`, and the two
+state files. A blanket `*.md` was the first version and it is a silent green waiting to happen - the day a
+template, a fixture or a changelog the app reads becomes markdown, behaviour changes and the key does not.
+`tests/fixtures/README.md` therefore counts, and only the repo root's own notes do not. Each one is a claim that changing that file cannot change what a test does. Verified by
 hand: touching `gexocreator/core/i18n.py` changes the key, reverting it restores the same key, and this
 paragraph - a docs-only change - leaves the key untouched.

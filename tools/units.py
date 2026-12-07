@@ -60,10 +60,21 @@ def _head():
 # can see it.
 IGNORED = (
     "docs/",              # prose about the code, never read by a test
-    ".md",                # README, notes: same
     ".units-state.json",  # the runner's own records
     ".browser-state.json",
 )
+
+
+def _ignored(path):
+    """Docs and a root-level README cannot change what a test does; nothing else gets a pass.
+
+    A blanket "*.md" was the first version and it is a silent-green waiting to happen: the day a template, a
+    fixture or a changelog the app reads becomes markdown, behaviour changes and the key does not. Markdown
+    under tests/ or inside a package therefore counts, and only the repo root's own notes are excluded.
+    """
+    if path.startswith("docs/") or path in (".units-state.json", ".browser-state.json"):
+        return True
+    return path.endswith(".md") and "/" not in path
 
 
 def _tree_key():
@@ -71,7 +82,7 @@ def _tree_key():
     files = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True).stdout.split()
     h = hashlib.sha1()
     for path in sorted(files):
-        if any(path.startswith(ig) or path.endswith(ig) for ig in IGNORED):
+        if _ignored(path):
             continue
         h.update(path.encode())
         try:
@@ -83,7 +94,7 @@ def _tree_key():
 
 
 def _ignoring():
-    return "ignoring " + ", ".join(IGNORED)
+    return "ignoring docs/, root-level *.md, the two state files"
 
 
 def _load():
