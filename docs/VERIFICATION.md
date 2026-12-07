@@ -1802,3 +1802,16 @@ to report rather than as a failure. Both of this runner's quiet failures came fr
 112 s inside a 120 s call, and a summary parser that read "3 failed, 272 passed" as a pass. Whatever runs a
 long job must have room, in the same call, to say how it went - and must say something even when it says
 nothing happened.
+
+## 2026-12-07 - what a green is keyed to
+
+A green used to be keyed to HEAD, so a one-line docs commit threw away 27 minutes of measured work. It is now
+keyed to a hash of the tree's contents, and the default is that everything counts: every tracked file is hashed
+by path and content, and only an explicit exclusion list can make one stop counting. Keying to a whitelist
+(tests/, gexocreator/) was the alternative and it is worse - a config file, a fixture or a new package
+directory would leave an old green standing, and the gate would be green about code it never ran.
+
+The exclusion list is four entries, printed with every result: `docs/`, `.md`, `.units-state.json`,
+`.browser-state.json`. Each one is a claim that changing that file cannot change what a test does. Verified by
+hand: touching `gexocreator/core/i18n.py` changes the key, reverting it restores the same key, and this
+paragraph - a docs-only change - leaves the key untouched.
