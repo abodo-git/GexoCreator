@@ -566,7 +566,10 @@ class SceneRenderer:
         opens mid-phrase. A clause that runs past max_words falls back to the word count."""
         if not timed:
             return []
-        key = (len(timed), max_words, timed[0][0], timed[-1][0])
+        # the words belong in the key: one renderer draws every scene, and two scenes with the same word
+        # count and the same scene length share their timings, so a key built from counts and times handed
+        # the second scene the first scene's breaks
+        key = (len(timed), max_words, timed[0][0], timed[-1][0], tuple(w for w, _, _ in timed))
         if getattr(self, "_ck", None) == key:
             return self._cv
         end_sentence, end_clause = ".؟!?…:۔", "،,;؛—"
