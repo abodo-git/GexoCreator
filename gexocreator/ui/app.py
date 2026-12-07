@@ -1,6 +1,6 @@
 """Flet app. Views: projects, new project, publish, settings. AR/EN with RTL."""
 from __future__ import annotations
-import asyncio, copy, glob, os, shutil, subprocess, sys, threading, uuid
+import asyncio, copy, glob, json, os, shutil, subprocess, sys, threading, uuid
 import flet as ft
 from ..core import config
 from ..core.i18n import t, is_rtl
@@ -185,15 +185,36 @@ def project_files(p, out=None):
 
 
 def delete_project(p, out=None):
-    """Remove a project and its files. Returns the paths that were removed."""
-    removed = []
+    """Remove a project and its files. Returns (the paths removed, the ones that would not go).
+
+    A file that is open cannot be deleted on Windows: the video may be playing, or the render host may
+    hold a scene's wav. Swallowing that told the screen the project was gone when it was not, so every
+    failure comes back with the path and the reason for the caller to say."""
+    removed, failed = [], []
     for path in project_files(p, out):
         try:
             shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
             removed.append(path)
-        except OSError:
-            pass
-    return removed
+        except OSError as error:
+            failed.append((path, error))
+    return removed, failed
+
+
+def project_still_on_disk(p, out=None):
+    """Whether any project file in this folder still carries this project's id.
+
+    The row the user deleted is the one that came from a .json, and after a partial delete it may still
+    be there under the title or under the old id. Asking the folder, not the name, is what makes the
+    answer true either way."""
+    out = out or OUT
+    for f in glob.glob(os.path.join(out, "*.json")):
+        try:
+            with open(f, encoding="utf-8") as fh:
+                if json.load(fh).get("id") == getattr(p, "id", ""):
+                    return True
+        except (OSError, ValueError):
+            continue
+    return False
 
 
 def duplicate_project(p, out=None):
@@ -467,10 +488,17 @@ def main(page: ft.Page):
         def ask_delete(p):
             def yes(ev):
                 page.pop_dialog()
-                delete_project(p, OUT)
-                if st["current"] is not None and st["current"].id == p.id:
+                _removed, failed = delete_project(p, OUT)
+                gone = not project_still_on_disk(p, OUT)
+                if gone and st["current"] is not None and st["current"].id == p.id:
                     st["current"] = None
-                render(); snack(L("deleted"))
+                render()
+                if not gone:
+                    snack(L("delete_failed"))
+                elif failed:
+                    snack(L("deleted_partly").format(n=len(failed)))
+                else:
+                    snack(L("deleted"))
             page.show_dialog(ft.AlertDialog(
                 title=ft.Text(L("delete")), content=ft.Text(L("delete_confirm")),
                 actions=[ft.TextButton(L("cancel"), on_click=lambda ev: page.pop_dialog()),
