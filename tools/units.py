@@ -150,7 +150,8 @@ def _run(group, timeout):
     if not passed and not failed and r.returncode:
         failed = 1
     return {"passed": passed, "failed": failed, "skipped": skipped, "seconds": round(took, 1),
-            "returncode": r.returncode, "last": tail[0][:200], "per_file": _per_file(r.stdout)}
+            "returncode": r.returncode, "last": tail[0][:200], "per_file": _per_file(r.stdout),
+            "files": list(group)}
 
 
 def _flatten(state, group):
@@ -314,6 +315,20 @@ def main(argv):
                 break
 
     total, ran = _combined(state, head, groups)
+
+    # Accounting, not arithmetic: every file in the suite has to be inside a shard that recorded a result.
+    # The failure this catches is a parse that misreads pytest's summary - "3 failed, 272 passed" was once
+    # recorded as 0 failed - and the only visible symptom was a total that came up short. A gate that does
+    # not add up is a broken gate, so it says so out loud instead of printing a green.
+    covered = set()
+    for g in groups:
+        if _group_green(state, head, g):
+            covered |= set(g)
+    missing = sorted(set(_files()) - covered)
+    if ran == len(groups) and missing:
+        print(f"units: {len(missing)} file(s) are in the suite but inside no recorded shard: "
+              f"{' '.join(os.path.basename(f) for f in missing)} - NOT a full pass")
+        return 3
     if ran == len(groups) and total["failed"] == 0:
         print(f"units: {total['passed']} passed, 0 failed, {total['skipped']} skipped across {ran} shards "
               f"on {head} in {total['seconds']}s - the whole suite, every shard, same tree")

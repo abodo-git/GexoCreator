@@ -1763,3 +1763,20 @@ the app title, at any scroll position, and render() drops the previous one befor
 
 The test now asserts both halves at 360 in both languages: scrollTop kept, and the undo message on screen
 (0 <= y and y + h <= h). The bar assertion fails on 43d3849 with y=-801 and passes now.
+
+## 2026-12-07 - the gate misread its own output, and now does not add up to a lie
+
+The whole unit suite, run whole, failed three tests four partial passes had missed (tests/test_ui.py's
+has_text and button only walked page.controls, so the undo bar - moved into page.overlay - was invisible to
+them). Worse, tools/units.py read pytest's summary with a pattern that expects "N passed" first; pytest writes
+"3 failed, 272 passed", so that shard was recorded as 272 passed and 0 failed. A gate that misreads its own
+output produces confidence exactly where confidence is wrong.
+
+Fixed: counts are read individually in either order; a non-zero exit with no counts still fails; the runner
+measures one file at a time before planning and stores each file's own seconds keyed by a hash of its bytes;
+an edited file is assumed to have grown (x1.35) rather than kept at its old cost; browser files start at 40 s,
+not 15; and the summary now checks that every file in the suite sits inside a shard that recorded a green, and
+prints "N file(s) are in the suite but inside no recorded shard" with exit code 3 when they do not.
+
+Unit half on b905101: 428 passed, 0 failed, 0 skipped across 4 shards in 265.2 s. Browser half: open - 21
+files must be measured once before shards can be sized, and that is ~15 minutes of Chrome boots.

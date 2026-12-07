@@ -1,17 +1,12 @@
 {
- "durations": {},
- "head": "7b4485a",
- "shards": {
-  "7b4485a": {}
+ "durations": {
+  "tests/browser/test_broken_project.py": {
+   "hash": "11212639d20e",
+   "seconds": 33.0
+  }
  },
- "split": {
-  "e918f0bce0": [
-   [
-    "tests/browser/test_broken_project.py"
-   ],
-   [
-    "tests/browser/test_changes_show.py"
-   ]
-  ]
+ "head": "b905101",
+ "shards": {
+  "b905101": {}
  }
 }
