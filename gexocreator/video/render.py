@@ -585,13 +585,25 @@ class SceneRenderer:
                 merged[-1] = merged[-1] + c
             else:
                 merged.append(list(c))
+        fw = FUNCTION_WORDS.get(self.lang, FUNCTION_WORDS["en"])
+        # the fold above cannot help when the neighbour is already full, and then the tail still reads as a
+        # stub: a six-word sentence in portrait splits 5+1. Pull one word forward from that full neighbour so
+        # the last caption is a phrase. The neighbour keeps at least three words and must not hand over the
+        # word that closes its sentence, so it can still carry its own break.
+        for k in range(len(merged) - 1):
+            a, b = merged[k], merged[k + 1]
+            if len(b) != 1 or len(a) < 4:
+                continue
+            raw = timed[a[-1]][0]
+            if raw[-1:] in ".،؟!?:;۔":
+                continue
+            b.insert(0, a.pop())
         # a word-count cut must not strand a function word at the end of a chunk ("...transformed my"):
         # articles, prepositions, possessives and conjunctions belong with the phrase that follows them.
         # One move per boundary is not enough: a cut can land on two of them ("...my sleep in a"), and
         # moving only the last one still leaves the caption reading "...my sleep in". Keep moving until the
         # chunk ends on a word that can carry it, and when the next chunk is already full, pull its first
         # word back instead, so the bound pair stays together on one side of the break.
-        fw = FUNCTION_WORDS.get(self.lang, FUNCTION_WORDS["en"])
         for k in range(len(merged) - 1):
             a, b = merged[k], merged[k + 1]
             # 1. hand trailing function words forward while the next chunk has room
