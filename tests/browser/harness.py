@@ -125,6 +125,31 @@ class AppPage:
     def switch_state(self, label: str = "Demo") -> str:
         return self._switch(label).get_attribute("aria-checked") or ""
 
+    def open_row_menu(self, row_label: str, item: str):
+        """Open a list row's trailing menu and pick one item.
+
+        The menu button has no accessible name of its own: the row is a ListTile, which merges its
+        children into one node, so the button arrives as an unnamed box inside the row's box. It is
+        found by that box and clicked at its centre, then the item is picked by the name it shows.
+        """
+        row = next((n for n in self.nodes() if row_label in n["label"]), None)
+        assert row, f"no row for {row_label!r}; the screen says: {self.texts()[:300]}"
+        inside = [n for n in self.nodes("button")
+                  if not n["label"] and row["x"] <= n["x"] and n["x"] + n["w"] <= row["x"] + row["w"]
+                  and row["y"] <= n["y"] + n["h"] / 2 <= row["y"] + row["h"]]
+        assert inside, f"the row for {row_label!r} has no menu button; nodes: {self.nodes('button')[:6]}"
+        b = inside[0]
+        self.page.mouse.click(b["x"] + b["w"] / 2, b["y"] + b["h"] / 2)
+        self.page.wait_for_timeout(1200)
+        # the item's name sits in aria-label, not in the node's rendered text, so it is matched there
+        picked = self.page.evaluate("""(item) => {
+            const els = Array.from(document.querySelectorAll('flt-semantics[role="menuitem"]'));
+            const el = els.find(e => ((e.getAttribute('aria-label') || e.textContent || '').trim()) === item);
+            if (el) el.click();
+            return !!el; }""", item)
+        assert picked, f"the row menu did not offer {item!r}; the screen says: {self.texts()[:300]}"
+        self.page.wait_for_timeout(1200)
+
     def tap(self, x: int, y: int):
         self.page.mouse.click(x, y)
         self.page.wait_for_timeout(1200)
