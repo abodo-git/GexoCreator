@@ -58,3 +58,16 @@ def test_a_damaged_project_file_is_named_and_removable(app_factory, w, h, lang):
         f"name: the name wraps instead of being shortened and the row grows with the title's length; "
         f"frame {shot}")
     assert "\u2026" in texts, f"the long file name is shown whole instead of shortened: {texts[:400]}; frame {shot}"
+
+    # the row's second line is the sentence that says what to do about it, and at 360px a 22-character
+    # Arabic sentence beside a 30-character file name is the line most likely to be clipped or to turn the
+    # row into a paragraph. It is part of the tile's accessible name, so it is asserted there.
+    hint = {"ar": 'الملف تالف، يمكنك حذفه', "en": 'the file is damaged, delete it'}[lang]
+    assert hint in texts, (
+        f"the row names the file but never says what to do about it: {texts[:400]}; frame {shot}")
+    assert hint in short_box["label"], (
+        f"the hint is on screen but not part of the row it belongs to, so a screen reader reads the file "
+        f"name alone: {short_box['label']!r}; frame {shot}")
+    assert short_box["h"] <= 88, (
+        f"the file name plus its hint made the row {short_box['h']}px tall at {w}px, which is more than "
+        f"two lines of subtitle: the hint is wrapping into a paragraph; frame {shot}")

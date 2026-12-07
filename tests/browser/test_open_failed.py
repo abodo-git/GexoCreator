@@ -51,3 +51,18 @@ def test_a_file_that_cannot_be_opened_is_handed_over_as_a_path(app_factory, w, h
     a.page.wait_for_timeout(1200)
     assert words[2] not in a.texts(), (
         f"the dialog's own Close button did not dismiss it: {a.texts()[:400]}; frame {shot}")
+
+    # the sentence that explains the dialog is the longest line in it - 77 characters in Arabic - and it is
+    # what turns "could not open it" into something the user can act on. Asserted whole, because a clipped
+    # explanation is worse than none: it looks like it said something.
+    help_line = {"ar": 'لا يوجد على هذا الجهاز ما يفتحه. الملف في المسار أدناه: انسخه ثم افتحه بنفسك.', "en": 'Nothing on this machine could open it. The file is at the path below; copy it and open it yourself.'}[lang]
+    assert help_line in texts, (
+        f"the dialog says the file could not be opened but never says what to do: {texts[:600]}; frame {shot}")
+    helps = [n for n in ns if help_line in n["label"] and n["w"] > 0 and n["h"] > 0]
+    assert helps, (f"no box carries the help sentence; nodes were "
+                   f"{[(n['label'][:30], n['w'], n['h']) for n in ns if n['label']][:16]}; frame {shot}")
+    hbox = min(helps, key=lambda n: n["w"] * n["h"])
+    assert hbox["x"] >= 0 and hbox["x"] + hbox["w"] <= w, (
+        f"the help sentence runs past the {w}px viewport: {hbox}; frame {shot}")
+    assert hbox["y"] + hbox["h"] <= h, (
+        f"the help sentence is below the bottom of the {h}px screen: {hbox}; frame {shot}")

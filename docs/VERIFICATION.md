@@ -1658,3 +1658,20 @@ test_ui + test_publish + test_widths + test_errors 113 passed; browser publish s
 - What would actually shrink it: reuse one booted app for the tests that do not need a fresh home, and resize
   the viewport instead of booting again per width. That is a refactor of the fixture, not of the tests, and it
   is not being done tonight.
+
+## 2026-12-07 - the unreadable-project row's second line, at 360 in Arabic
+
+`broken_hint` and `open_failed_help` are now asserted whole in both languages, and both are off the allowlist
+(27 -> 25). The dialog's help sentence is fine at 360: 77 Arabic characters, four lines, inside the dialog and
+inside the screen.
+
+The unreadable-project row is not fine, and the frame shows it: `broken_project_ar360.png`, cropped 3x in
+`broken_rows_after_x3.png`. The shortened name is `a-save-that-stoppe...scenes.json`, and at 360 it breaks
+after the ellipsis, so line two reads (right to left) the hint, then the dot, then `scenes.json` at the far
+left. The name's two halves end up on either side of the hint instead of staying together. The short name on
+the row below it reads correctly, so this is specific to a name long enough to wrap.
+
+Wrapping the name in a bidi isolate (LRI..PDI, the helper `isolate()` already in app.py) changed the render
+by nothing - pixel-identical to before - so it is not an isolation problem. That patch was reverted rather
+than kept as an unproven fix. Next attempt should give the hint its own line, so the name owns a whole line
+and cannot be split by anything.

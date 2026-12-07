@@ -48,8 +48,6 @@ ALLOWED = {
     "resume_hint": "shown when a project stopped before its video; no browser test seeds a half-finished project",
     "demo": "the banner for an install with no API key; reachable, but no test asserts it",
     # sentences beside a control that is itself asserted
-    "broken_hint": "the hint beside an unreadable project; the row and its delete button are asserted, the sentence is not",
-    "open_failed_help": "the help line in the could-not-open dialog; the dialog, its path and its buttons are asserted, the sentence is not",
     "link_help": "the line under the credential fields; the form is asserted, the sentence is not",
     "last_scene": "the refusal when the last scene is deleted; the delete path is unit-tested, the message is not asserted",
     "scene_added": "the confirmation after adding a scene; the scene editor is walked, this message is not asserted",
