@@ -1302,8 +1302,10 @@ def main(page: ft.Page):
                                  ft.IconButton(ft.Icons.ARROW_DOWNWARD, tooltip=L("move_down"),
                                                disabled=i == len(p.scenes) - 1,
                                                on_click=lambda e, i=i: move_scene(i, 1)),
+                                 # enabled even on the last scene: the rule is enforced in del_scene, which
+                                 # refuses and says why. A greyed button with no reason reads as broken, and
+                                 # a disabled widget is not a guard anyway - it only covers this one caller.
                                  ft.IconButton(ft.Icons.DELETE_OUTLINE, tooltip=L("delete_scene"),
-                                               disabled=len(p.scenes) <= 1,
                                                on_click=lambda e, i=i: del_scene(i))], spacing=4))
         bar = ft.ProgressBar(value=0, visible=False, width=fit(720))   # the narration box's width: the bar reports on it
         status = ft.Text("")

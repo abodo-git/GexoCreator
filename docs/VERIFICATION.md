@@ -1718,3 +1718,20 @@ Two things the frames showed:
   disabled state. Its allowlist reason ("the delete path is unit-tested, the message is not asserted") was
   therefore wrong. The entry now says it is unreachable, and the choice is either to make the button live so
   it explains itself, or to delete the string and the branch with it.
+
+## 2026-12-07 - the credential dialog's help line (allowlist 22 -> 21) and the last scene (21 -> 20)
+
+`link_help` is covered by tests/browser/test_link_dialog.py: the publish view's Link account button opens the
+dialog, and the test asserts the help sentence whole, inside the viewport, inside the dialog's own box, and
+that Cancel closes it. Three cases (360 ar, 360 en, 1440 en). `link_dialog_ar360.png` shows it: the sentence
+sits under the two fields, inside the card.
+
+`last_scene` is now reachable, on the parent's decision. The delete button on a scene row no longer carries
+`disabled=len(scenes) <= 1`; the rule stays in `del_scene`, which refuses and says why. A disabled widget is
+not a guard - it covers one caller and nothing else - so the enforcement is logic and the UI only explains.
+tests/test_ui.py's pinned test now asserts the button is live, the tap says "Keep at least one scene.", no
+confirmation opens, and the project file still has its scene; tests/browser/test_scene_edits.py renders the
+same state at 360 ar and 1440 en and asserts the sentence on screen and one scene on disk.
+
+The coverage guard caught a stale entry of mine: `link_help` was still on the allowlist after its test landed,
+and the exact-equality comparison failed until it was pruned. That is the guard doing its job on its author.

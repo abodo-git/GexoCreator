@@ -714,9 +714,15 @@ def test_editor_will_not_delete_the_last_scene(page, monkeypatch, tmp_path):
     click(page, button(page, "Edit scenes"))
     click(page, by_tooltip(page, "Delete scene"))
     click(page, button(SimpleNamespace(controls=[page.dialogs[-1]]), "Delete"))
+    # the rule is in the handler, not in the widget: the button stays live and the tap explains itself
     btns = [c for c in walk(page.controls) if getattr(c, "tooltip", None) == "Delete scene"]
-    assert len(btns) == 1 and btns[0].disabled is True
-    assert len(_only(tmp_path).scenes) == 1
+    assert len(btns) == 1 and btns[0].disabled is False, "the last scene's delete button is dead, so the rule has no voice"
+    dialogs_before = len(page.dialogs)
+    click(page, by_tooltip(page, "Delete scene"))
+    assert "Keep at least one scene." in snack_text(page), (
+        "deleting the last scene said nothing: " + snack_text(page))
+    assert len(page.dialogs) == dialogs_before, "the last scene's delete opened a confirmation for a delete it will refuse"
+    assert len(_only(tmp_path).scenes) == 1, "the handler deleted the only scene in the project"
 
 
 def test_dashboard_lists_scheduled_posts_and_cancels_them(page, monkeypatch):
