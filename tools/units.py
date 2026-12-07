@@ -28,12 +28,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATE = os.path.join(ROOT, ".units-state.json")
 GLOB = "test_*.py"          # which suite: the unit files by default, the browser files with --browser
 SHARD_SECONDS = 100         # what one shard is aimed at, comfortably inside a 120 s call
-SHARD_TIMEOUT = 112         # a group that needs longer than this is split, not retried
-                            # 112 leaves the call's remaining seconds for the summary line, and a
-                            # browser shard with freshly added cases lands near 100
+SHARD_TIMEOUT = 95          # a group that needs longer than this is split, not retried
+                            # the call cap here is 120 s: a shard that timed out at 112 left no room for
+                            # the summary, so the whole call looked empty. 95 leaves room for the split and
+                            # the line that says what happened.
 UNKNOWN = 15                # a file with no measured cost yet
 GROWTH = 1.35               # a file edited since it was measured is assumed to have grown, not stayed
-MEASURE_TIMEOUT = 85        # a file that needs longer is "heavier than a window" and gets split by test id
+MEASURE_TIMEOUT = 80        # a file that needs longer is "heavier than a window" and gets split by test id
 SUMMARY = re.compile(r"(\d+) passed(?:, (\d+) failed)?(?:, (\d+) (?:skipped|error[s]?))?")
 
 
