@@ -1605,3 +1605,11 @@ test_ui + test_publish + test_widths + test_errors 113 passed; browser publish s
   honest. `run --budget N` spends one window on as many shards as fit and says which are still to come; a
   partial run prints "N of M shards green ... NOT a full pass" and exits non-zero, so it cannot be mistaken
   for the real thing.
+
+- Two things the first version of that runner got wrong, both found by running it. It keyed shard results by
+  position, so re-sharding after measuring moved files between groups and an old green answer could count
+  towards a full pass for a different set of files; results are keyed by the file set now, and the partition
+  is frozen for a commit. And a group that cannot finish inside the per-shard timeout is now **split in half
+  and the halves run**, rather than being retried from the top on the next attempt: that is how a 90 s group
+  became 49.6 s + 57.1 s + 1.2 s and finished. First whole-suite pass with it: 428 passed, 0 failed, 0 skipped
+  across 5 shards on 977757e in 278.5 s.
