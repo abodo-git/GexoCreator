@@ -519,8 +519,12 @@ def main(page: ft.Page):
             # middle, which still says which file it is: the start and the end both survive.
             name = os.path.basename(f)
             short = name if len(name) <= 30 else name[:18] + "\u2026" + name[-11:]
+            # the hint gets its own line. On one line with the name, at 360px in Arabic, the shortened name
+            # broke after its ellipsis and the hint landed between the two halves, so the row read
+            # "a-save-that-stoppe..." then the hint then "scenes.json" at the far edge. A bidi isolate around
+            # the name changed the render by nothing, so the fix is to stop the name sharing a line.
             rows.append(ft.ListTile(title=ft.Text(L("broken_project")),
-                                    subtitle=ft.Text(dots(short, L("broken_hint"))),
+                                    subtitle=ft.Text(short + "\n" + L("broken_hint")),
                                     leading=ft.Icon(ft.Icons.WARNING_AMBER),
                                     trailing=ft.IconButton(ft.Icons.DELETE_OUTLINE, tooltip=L("delete"), on_click=drop)))
         return reading_column(ft.Column([queue, ft.ListView(rows, expand=True)], spacing=6, expand=True))

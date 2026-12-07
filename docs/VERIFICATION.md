@@ -1675,3 +1675,11 @@ Wrapping the name in a bidi isolate (LRI..PDI, the helper `isolate()` already in
 by nothing - pixel-identical to before - so it is not an isolation problem. That patch was reverted rather
 than kept as an unproven fix. Next attempt should give the hint its own line, so the name owns a whole line
 and cannot be split by anything.
+
+Fix, same day: the hint now has its own line (`short + "\n" + L("broken_hint")`). At 360 the name owns its
+lines and nothing sits inside it - `broken_project_ar360.png` and `broken_project_en360.png` show the name
+head, then its tail on the next line, then the hint. Row heights measured through the semantics tree: 80px
+for the short name and 100px for the 52-character one at 360 in both languages, 80/80 at 1440. Both rows stay
+inside the 800px screen (y 152 and 252), so the taller row does not push the list into a fold. The test gained
+an English 360 case, since a long Latin name is the easier way to reach the wrap, and now asserts that neither
+row falls below the bottom of the screen.

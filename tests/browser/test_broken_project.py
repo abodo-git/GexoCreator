@@ -22,7 +22,7 @@ def _damage(home: str, name: str) -> str:
     return path
 
 
-@pytest.mark.parametrize("w,h,lang", [(360, 800, "ar"), (1440, 900, "en")])
+@pytest.mark.parametrize("w,h,lang", [(360, 800, "ar"), (360, 800, "en"), (1440, 900, "en")])
 def test_a_damaged_project_file_is_named_and_removable(app_factory, w, h, lang):
     def seed(home):
         seed_project(home, title="A project that loads")
@@ -53,10 +53,18 @@ def test_a_damaged_project_file_is_named_and_removable(app_factory, w, h, lang):
         if w == 1440:
             assert box["x"] >= 340 and box["x"] + box["w"] <= 1100, (
                 f"an unreadable-project row is outside the 760 column at 1440: {box}; frame {shot}")
+    # one extra line is expected and allowed: the hint has its own line, and the longest name still takes two
+    # lines for itself (measured 80px for a short name, 100px for the 52-character one, at 360 in both
+    # languages). What is not allowed is the row growing line by line with the title's length, which is what
+    # happened before the name was shortened.
     assert long_box["h"] <= short_box["h"] + 24, (
         f"a 52-character file name made its row {long_box['h']}px tall against {short_box['h']}px for a short "
         f"name: the name wraps instead of being shortened and the row grows with the title's length; "
         f"frame {shot}")
+    # a taller row must not push the list out of the screen: both damaged files stay visible at 360
+    for box in (short_box, long_box):
+        assert box["y"] + box["h"] <= h, (
+            f"a damaged-project row sits below the bottom of the {h}px screen: {box}; frame {shot}")
     assert "\u2026" in texts, f"the long file name is shown whole instead of shortened: {texts[:400]}; frame {shot}"
 
     # the row's second line is the sentence that says what to do about it, and at 360px a 22-character
