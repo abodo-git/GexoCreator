@@ -1345,10 +1345,20 @@ def main(page: ft.Page):
         # scroll view that half is clipped, so the first scene's label used to read as cut in half
         # the last view to share the reading column: its fields are sized for about 720px, so they sit inside
         # the 760 measure with their labels on the same left edge as every other view
-        return ft.Container(reading_column(ft.Column([ft.Container(height=18)] + undo_bar + cols +
-                                      [ft.Row([btn, save_btn, add_btn], spacing=8), bar, status],
-                                      spacing=10, scroll=ft.ScrollMode.AUTO, expand=True)),
-                            padding=ft.Padding(0, 8, 0, 0), expand=True)
+        def remember(e):
+            """The form is rebuilt on every structural edit, and a rebuilt scroll view starts at the top.
+
+            Add scene, delete and move all live at the bottom of a long form, so losing the offset threw the
+            user back to the top after every single edit and they had to find their place again. The offset is
+            kept here and restored by render() once the new view is in the page.
+            """
+            st["edit_scroll"] = float(getattr(e, "pixels", 0) or 0)
+
+        col = ft.Column([ft.Container(height=18)] + undo_bar + cols +
+                        [ft.Row([btn, save_btn, add_btn], spacing=8), bar, status],
+                        spacing=10, scroll=ft.ScrollMode.AUTO, expand=True, on_scroll=remember)
+        st["edit_col"] = col
+        return ft.Container(reading_column(col), padding=ft.Padding(0, 8, 0, 0), expand=True)
 
     VIEWS = [projects_view, new_view, publish_view, settings_view, edit_view]
     ICONS = [ft.Icons.DASHBOARD, ft.Icons.ADD_CIRCLE, ft.Icons.SEND, ft.Icons.SETTINGS]
@@ -1367,6 +1377,17 @@ def main(page: ft.Page):
         page.controls.append(ft.Column([title, body, nav], expand=True,
                                        horizontal_alignment=ft.CrossAxisAlignment.STRETCH))
         page.update()
+        keep = st.get("edit_scroll") if st["view"] == 4 else 0
+        if keep and st.get("edit_col") is not None:
+            async def scroll_back():
+                # the scrollable element is not in the DOM until the frame that draws it has landed, so a
+                # scroll_to issued straight after update() is silently dropped; give the frame its moment
+                await asyncio.sleep(0.35)
+                try:
+                    await st["edit_col"].scroll_to(offset=keep, duration=0)
+                except Exception:
+                    pass
+            page.run_task(scroll_back)
 
     page.on_resize = lambda e: render()      # keep the publish layout right after a resize or rotation
     render()

@@ -1735,3 +1735,21 @@ same state at 360 ar and 1440 en and asserts the sentence on screen and one scen
 
 The coverage guard caught a stale entry of mine: `link_help` was still on the allowlist after its test landed,
 and the exact-equality comparison failed until it was pruned. That is the guard doing its job on its author.
+
+## 2026-12-07 - the scene form keeps its place across a structural edit
+
+Every structural edit rebuilds the whole edit view, and a rebuilt scroll view starts at the top, so Add
+scene, delete and move - all of them at the bottom of a long form - threw the user back to the top after
+every edit. The form's Column now reports its offset (`on_scroll`), the offset is kept in the page state, and
+render() scrolls the new view back to it 0.35 s after the update, because the scrollable element is not in
+the DOM until the frame that draws it has landed.
+
+tests/browser/test_edit_scroll.py measures it at 360 in both languages: three scenes, scroll to the bottom,
+read scrollTop, tap Add scene, read it again. Measured 935 before and 935 after with scrollHeight growing
+1531 -> 2049, and the frames (`edit_scroll_before_ar360.png`, `edit_scroll_after_ar360.png`) show the same
+scene block in the same place. The test fails on the old build (both cases) and passes on this one.
+
+Known cost, not fixed: with the scroll preserved, the undo bar - which lives at the top of the form - is now
+off screen after an edit made at the bottom, so the "Scene added" message is not seen. The generic "Done"
+bar at the bottom still confirms something happened. Making the undo bar a fixed overlay is the next step
+for that, so the message and its Undo are visible wherever the user is.
