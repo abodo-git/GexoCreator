@@ -120,6 +120,13 @@ def dots(*parts: str) -> str:
     return DOT.join(parts)
 
 
+# Card text: one inner box and one gap, so every card's text sits inside its own border and the space
+# between a title and its description is the same everywhere. These two numbers are the only ones; a card
+# that wants different spacing is a card that should be using a different shell.
+CARD_PAD = 14           # inner padding of every card, on all four sides
+CARD_TITLE_GAP = 4      # from a title's last line to its description's first line
+
+
 def dir_text(text: str, ui_rtl: bool, **kw):
     """ft.Text that keeps the string's own reading order in either UI direction."""
     kw.setdefault("text_align", ft.TextAlign.RIGHT if ui_rtl else ft.TextAlign.LEFT)
@@ -678,7 +685,7 @@ def main(page: ft.Page):
                 buttons.insert(1, ft.OutlinedButton(offer["button"], icon=ft.Icons.SWAP_HORIZ,
                                                     on_click=lambda e: switch(problem)))
         rows.append(ft.Row(buttons, spacing=8, wrap=True))
-        return ft.Container(content=ft.Column(rows, spacing=6), padding=12, border_radius=10,
+        return ft.Container(content=ft.Column(rows, spacing=6), padding=CARD_PAD, border_radius=10,
                             bgcolor=ft.Colors.with_opacity(0.10, ft.Colors.AMBER))
 
     def named(control, label, shown, text=None):
@@ -815,7 +822,7 @@ def main(page: ft.Page):
                                    ft.Text(L("resume_hint"), size=12),
                                    ft.FilledButton(L("continue"), icon=ft.Icons.PLAY_ARROW,
                                                    on_click=lambda e, rp=rp: run_project(rp))], spacing=6),
-                padding=12, border_radius=10, bgcolor=ft.Colors.with_opacity(0.10, ft.Colors.BLUE))]
+                padding=CARD_PAD, border_radius=10, bgcolor=ft.Colors.with_opacity(0.10, ft.Colors.BLUE))]
             notice.visible = True
         if st.get("render_problem"):
             notice.controls = list(notice.controls) + [
@@ -857,7 +864,7 @@ def main(page: ft.Page):
             top.append(ft.Container(ft.Row([ft.Icon(ft.Icons.SCIENCE, size=18),
                                             dir_text(L("stand_in_help"), is_rtl(st["lang"]), size=13, expand=True)],
                                            spacing=8),
-                                    padding=12, border_radius=10,
+                                    padding=CARD_PAD, border_radius=10,
                                     bgcolor=ft.Colors.with_opacity(0.14, ft.Colors.RED_400)))
         if p.stage != "video":
             # a run that was closed or that failed mid-way lands here, with one tap to finish it
@@ -865,7 +872,7 @@ def main(page: ft.Page):
                                                ft.Row([ft.FilledButton(L("continue"), icon=ft.Icons.PLAY_ARROW,
                                                                        on_click=lambda e: run_project(p, pbar, pstatus)),
                                                        pbar, pstatus], spacing=8, wrap=True)], spacing=6),
-                                    padding=12, border_radius=10,
+                                    padding=CARD_PAD, border_radius=10,
                                     bgcolor=ft.Colors.with_opacity(0.10, ft.Colors.BLUE)))
         if st.get("render_problem"):
             prob = st["render_problem"]
