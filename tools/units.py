@@ -218,14 +218,19 @@ def _run(group, timeout):
             "files": list(group)}
 
 
-def _flatten(state, group):
-    """Every recorded result that counts towards this group: its own, or its parts' if it was split."""
-    rec = state["shards"].get(state.get("head") or "", {})
+def _flatten(state, group, head):
+    """Every recorded result that counts towards this group: its own, or its parts' if it was split.
+
+    `head` is the commit the results were filed under. It is not `state["head"]`, which is the tree key:
+    reading the totals from the key found no shards at all and closed a fully green suite as
+    "0 passed ... in 0s". The shards and their sum have to be read from the same place.
+    """
+    rec = state["shards"].get(head or "", {})
     kids = state.get("split", {}).get(_key(group))
     if kids:
         out = []
         for kid in kids:
-            out += _flatten(state, kid)
+            out += _flatten(state, kid, head)
         return out
     r = rec.get(_key(group))
     return [r] if r else []
@@ -243,7 +248,7 @@ def _group_green(state, head, group):
 def _combined(state, head, groups):
     done = []
     for g in groups:
-        done += _flatten(state, g)
+        done += _flatten(state, g, head)
     done = [d for d in done if d]
     total = {"passed": sum(s["passed"] for s in done), "failed": sum(s["failed"] for s in done),
              "skipped": sum(s["skipped"] for s in done), "seconds": round(sum(s["seconds"] for s in done), 1)}
