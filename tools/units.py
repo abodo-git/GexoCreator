@@ -33,6 +33,7 @@ SHARD_TIMEOUT = 112         # a group that needs longer than this is split, not 
                             # browser shard with freshly added cases lands near 100
 UNKNOWN = 15                # a file with no measured cost yet
 GROWTH = 1.35               # a file edited since it was measured is assumed to have grown, not stayed
+MEASURE_TIMEOUT = 85        # a file that needs longer is "heavier than a window" and gets split by test id
 SUMMARY = re.compile(r"(\d+) passed(?:, (\d+) failed)?(?:, (\d+) (?:skipped|error[s]?))?")
 
 
@@ -124,6 +125,21 @@ def _per_file(out):
             path = m.group(2).split("::")[0].replace("\\", "/")
             per[path] = per.get(path, 0.0) + float(m.group(1))
     return per
+
+
+def _nodes(path):
+    """The test ids inside one file, so a file too slow for one window can still be run in parts.
+
+    Splitting a test file to fit the harness would be the instrument dictating the shape of the suite, and the
+    next harness would have a different window and want a different split. pytest can run any subset of ids,
+    so the harness adapts instead: the file stays one file, and the parts are how it gets run.
+    """
+    try:
+        r = subprocess.run([sys.executable, "-m", "pytest", path, "--collect-only", "-q", "-p", "no:randomly"],
+                           cwd=ROOT, capture_output=True, text=True, timeout=60)
+    except subprocess.TimeoutExpired:
+        return []
+    return [ln.strip() for ln in (r.stdout or "").splitlines() if "::" in ln and ln.strip()]
 
 
 def _run(group, timeout):
@@ -244,9 +260,14 @@ def main(argv):
             for f in todo:
                 if time.time() - started > budget:
                     break
-                result = _run([f], SHARD_TIMEOUT)
+                result = _run([f], MEASURE_TIMEOUT)
                 if result is None:
-                    print(f"measure: {os.path.basename(f)} did not fit {SHARD_TIMEOUT}s on its own - run it by hand")
+                    # heavier than one window: record it as at least that heavy, so the planner gives it a
+                    # shard of its own and the shard splits by test id when it runs
+                    state.setdefault("durations", {})[f] = {"seconds": float(SHARD_TIMEOUT),
+                                                            "hash": _hash(f), "heavy": True}
+                    _save(state)
+                    print(f"measure: {os.path.basename(f)} is heavier than one window ({MEASURE_TIMEOUT}s+)")
                     continue
                 state.setdefault("durations", {})[f] = {"seconds": round(max(1.0, result["seconds"]), 1),
                                                         "hash": _hash(f)}
@@ -285,18 +306,31 @@ def main(argv):
             if known:      # already known not to fit: go straight to the parts instead of timing out again
                 return all(ensure(kid, label + "." + str(i)) for i, kid in enumerate(known, 1))
             result = _run(group, SHARD_TIMEOUT)
-            if result is None and len(group) > 1:
-                mid = len(group) // 2
-                kids = [group[:mid], group[mid:]]
-                state.setdefault("split", {})[_key(group)] = kids
-                _save(state)
-                print(f"{label}: did not fit {SHARD_TIMEOUT}s, split into {len(kids)} parts")
-                return all(ensure(kid, label + "." + str(i)) for i, kid in enumerate(kids, 1))
             if result is None:
-                print(f"{label}: {group[0]} did not fit {SHARD_TIMEOUT}s on its own - run it by hand")
+                kids = None
+                if len(group) > 1:
+                    mid = len(group) // 2
+                    kids = [group[:mid], group[mid:]]
+                elif len(group) == 1 and "::" not in group[0]:
+                    ids = _nodes(group[0])
+                    if len(ids) > 1:
+                        mid = len(ids) // 2
+                        kids = [ids[:mid], ids[mid:]]
+                if kids:
+                    state.setdefault("split", {})[_key(group)] = kids
+                    _save(state)
+                    print(f"{label}: did not fit {SHARD_TIMEOUT}s, split into {len(kids)} parts")
+                    return all(ensure(kid, label + "." + str(i)) for i, kid in enumerate(kids, 1))
+                print(f"{label}: {group[0]} did not fit {SHARD_TIMEOUT}s and has nothing to split - run it by hand")
                 return False
             done[_key(group)] = result
             per = result.get("per_file") or {}
+            if any("::" in f for f in group):
+                state.setdefault("part_seconds", {})[_key(group)] = result["seconds"]
+                _save(state)
+                print(f"{label}: {result['passed']} passed, {result['failed']} failed, {result['seconds']}s  "
+                      f"part of {group[0].split('::')[0]}")
+                return result["returncode"] == 0
             for f in group:
                 # the file's own measured seconds when pytest reported them, and only if it did not, its
                 # share of the group - with the hash it was measured at, so a later edit invalidates it
@@ -321,9 +355,19 @@ def main(argv):
     # recorded as 0 failed - and the only visible symptom was a total that came up short. A gate that does
     # not add up is a broken gate, so it says so out loud instead of printing a green.
     covered = set()
+    def files_of(group):
+        out = set()
+        for item in group:
+            out.add(item.split("::")[0])
+        kids = state.get("split", {}).get(_key(group))
+        if kids and _group_green(state, head, group):
+            for kid in kids:
+                out |= files_of(kid)
+        return out
+
     for g in groups:
         if _group_green(state, head, g):
-            covered |= set(g)
+            covered |= files_of(g)
     missing = sorted(set(_files()) - covered)
     if ran == len(groups) and missing:
         print(f"units: {len(missing)} file(s) are in the suite but inside no recorded shard: "

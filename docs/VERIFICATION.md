@@ -1780,3 +1780,18 @@ prints "N file(s) are in the suite but inside no recorded shard" with exit code 
 
 Unit half on b905101: 428 passed, 0 failed, 0 skipped across 4 shards in 265.2 s. Browser half: open - 21
 files must be measured once before shards can be sized, and that is ~15 minutes of Chrome boots.
+
+## 2026-12-07 - the runner adapts to a heavy file instead of the suite adapting to the runner
+
+The window is 112 s because a single command here is capped at 120 s: it is a consequence of how the work is
+run, not of what the tests need, and it cannot be raised. So the harness changed, not the tests.
+
+A file that cannot finish in one window is now split by pytest test id and its parts are run as separate
+groups - the file stays one file, the parts are how it gets run. A file heavier than the measuring window
+(85 s) is recorded as "heavier than a window" rather than left unmeasured, so it gets a shard of its own and
+splits when it runs. Nothing in the suite is cut in half by arithmetic.
+
+Measured so far (per-file seconds, stored keyed by a hash of each file): changes_show 95, publish_edges 80,
+demo_switch 65, publish_fold 63, edit_scroll 57, link_dialog 57, first_run 43, open_failed 43, line_breaks 42,
+broken_project 33, fallback_notice 33, row_cluster 31, last_row_clears_the_nav 15, settings_form 31, and four
+files heavier than a window: scene_edits, schedule_words, screens, snackbar_scroll.
