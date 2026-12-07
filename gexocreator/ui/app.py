@@ -1335,7 +1335,13 @@ def main(page: ft.Page):
         btn.on_click = go
         cols = []
         for head, (tt, nn, bb, im), (pal, tr, pz) in zip(heads, boxes, looks):
-            cols += [head, ft.Row([pal, tr, pz], spacing=8, wrap=True), nn, bb, im, ft.Divider()]
+            # the same wrapper the new-project form's seven got: a bare Flet Dropdown carries no semantics
+            # node, so on this screen a screen reader heard three controls and none of them had a name. The
+            # value is in the name and follows the control, so "Transition Fade" becomes "Transition Wipe".
+            pal_box = named(pal, L("palette"), L(f"palette_{pal.value}"), lambda v: L(f"palette_{v}"))
+            tr_box = named(tr, L("transition"), L("trans_" + tr.value), lambda v: L("trans_" + v))
+            pz_box = named(pz, L("pause_after"), pz.value)
+            cols += [head, ft.Row([pal_box, tr_box, pz_box], spacing=8, wrap=True), nn, bb, im, ft.Divider()]
         save_btn = ft.TextButton(L("save"), icon=ft.Icons.SAVE, on_click=save_look)
         stack = st.get("undo_stack") or []
         u = stack[-1] if stack else None

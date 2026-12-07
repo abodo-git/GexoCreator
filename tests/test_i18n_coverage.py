@@ -22,21 +22,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # key -> why it is allowed to have no test that mentions it
 ALLOWED = {
-    # a choice label inside a dropdown or a list of switches: the control is on a screen the suite walks,
-    # the label is one of several and asserting each one would restate the widget tree
-    "image": "an optional field label on the edit screen; the field is walked, the label is not asserted",
-    "logo": "an optional field label on the settings screen; the field is walked, the label is not asserted",
-    "music_off": "a music choice label; the dropdown is walked, the label is not asserted",
-    "music_upbeat": "a music choice label; the dropdown is walked, the label is not asserted",
-    "tone_energetic": "a tone choice label; the dropdown is walked, the label is not asserted",
-    "tone_friendly": "a tone choice label; the dropdown is walked, the label is not asserted",
-    "tone_serious": "a tone choice label; the dropdown is walked, the label is not asserted",
-    "trans_fade": "a transition choice label; the dropdown is walked, the label is not asserted",
-    "trans_slide": "a transition choice label; the dropdown is walked, the label is not asserted",
-    "trans_wipe": "a transition choice label; the dropdown is walked, the label is not asserted",
-    "trans_zoom": "a transition choice label; the dropdown is walked, the label is not asserted",
-    "vol_low": "a volume choice label; the dropdown is walked, the label is not asserted",
-    "vol_loud": "a volume choice label; the dropdown is walked, the label is not asserted",
+    # a choice label inside a dropdown: tests/browser/test_dropdown_labels.py opens each menu and reads the
+    # options off the screen, so the dropdown labels are covered and no longer listed here
     # a state that needs something the browser suite does not have: a render host, or a live model call
     "interrupted": "only after a render host restarts mid-job; the suite runs with no host",
     "queued": "only once a job is queued on a render host; the suite runs with no host",

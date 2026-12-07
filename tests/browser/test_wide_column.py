@@ -129,7 +129,13 @@ def test_the_edit_scenes_view_is_in_the_column_too(app_factory):
     im, nodes, moved = _settled_frame_and_nodes(a)
     assert not moved, "the canvas was still moving when the edit view was read"
     shot = a.shot("/downloads/wide_edit_1440.png")
-    scene = next((n for n in nodes if n["label"].startswith("Re-render") and n["w"] > 400), None)
+    # the column box, found by what it contains rather than by which child happens to come first: the
+    # scene screen's three dropdowns gained accessible names, which put "Palette Indigo" in front of the
+    # label this used to start with. The box is the one holding the action row and as wide as the column.
+    # the smallest box that holds the action row and is wider than the fields: the root node holds it too,
+    # at the full viewport width, and picking by "first match" picked the root.
+    boxes = [n for n in nodes if "Re-render" in (n["label"] or "") and 400 < n["w"] < W]
+    scene = min(boxes, key=lambda n: n["w"] * n["h"]) if boxes else None
     assert scene, f"the edit view is not on screen; labels were {[n['label'] for n in nodes if n['label']][:20]}"
     assert (scene["x"], scene["w"]) == (LEFT, COL), (
         f"the edit view's column is at x={scene['x']} w={scene['w']}, not {LEFT}/{COL}")
