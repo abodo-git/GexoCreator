@@ -264,6 +264,7 @@ def main(page: ft.Page):
     NAV_H = 80      # the bottom navigation bar: a snackbar that ignores it lands on the icons
     BTN_GAP = 12    # the gap between buttons that belong to one row: one number, so it cannot drift
     SNACK_MAX_W = 560   # a message, not an alert bar: past this a one-line confirmation reads as a stripe
+    UNDO_TOP = 56       # the undo bar sits under the app title, over the form, at any scroll position
 
     SNACK_SECONDS = 4       # how long a confirmation stays up
     SCROLL_GUARD_MS = 350   # how long after the list last moved a restore keeps its hands off
@@ -1338,9 +1339,28 @@ def main(page: ft.Page):
         save_btn = ft.TextButton(L("save"), icon=ft.Icons.SAVE, on_click=save_look)
         stack = st.get("undo_stack") or []
         u = stack[-1] if stack else None
-        undo_bar = ([ft.Container(ft.Row([ft.Text(u["msg"]), ft.TextButton(L("undo"), icon=ft.Icons.UNDO, on_click=undo)],
-                                         spacing=8, wrap=True),
-                                  bgcolor=ft.Colors.SECONDARY_CONTAINER, padding=10, border_radius=8)] if u else [])
+
+        def paint_undo(entry):
+            """The undo bar sits over the page, not in the form.
+
+            It used to be the first thing in the scrolling column, which meant that once the form kept its
+            scroll offset the bar was above the fold after every edit made at the bottom - the user kept
+            their place and lost the undo. Both of those are worse than the jump they replaced. As an
+            overlay it is visible wherever the user is, and it blocks nothing outside its own rectangle.
+            """
+            page_w = getattr(page, "width", None) or 0
+            inset = 12 if page_w <= SNACK_MAX_W + 24 else (page_w - SNACK_MAX_W) / 2
+            bar = ft.Container(
+                content=ft.Row([ft.Text(entry["msg"]), ft.TextButton(L("undo"), icon=ft.Icons.UNDO, on_click=undo)],
+                               spacing=8, wrap=True),
+                bgcolor=ft.Colors.SECONDARY_CONTAINER, padding=10, border_radius=8,
+                left=inset, right=inset, top=UNDO_TOP, on_click=lambda e: None)
+            st["undo_bar"] = bar
+            page.overlay.append(bar)
+
+        if u:
+            paint_undo(u)
+        undo_bar = []
         # a spacer first: a floating label is drawn above its field's box, and at the top of a
         # scroll view that half is clipped, so the first scene's label used to read as cut in half
         # the last view to share the reading column: its fields are sized for about 720px, so they sit inside
@@ -1366,6 +1386,12 @@ def main(page: ft.Page):
 
     def render():
         page.rtl = is_rtl(st["lang"])
+        stale = st.pop("undo_bar", None)
+        if stale is not None:
+            try:
+                page.overlay.remove(stale)
+            except ValueError:
+                pass
         page.controls.clear()
         nav = ft.NavigationBar(selected_index=min(st["view"], 3) if st["view"] != 4 else 2, destinations=[
             ft.NavigationBarDestination(icon=ICONS[i], label=L(KEYS[i])) for i in range(4)],

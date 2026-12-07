@@ -62,3 +62,14 @@ def test_adding_a_scene_at_the_bottom_keeps_the_form_where_it_was(app_factory, w
     assert after[2] > 0.5 * before[2], (
         f"adding a scene moved the form most of the way back up: {before[2]} -> {after[2]}; "
         f"frames {shot_before} and {shot_after}")
+    # keeping the place is only half of it: the undo bar has to be visible from where the user now is, or the
+    # edit is confirmed off screen and the way back from it is somewhere they cannot see
+    said = {"ar": "تمت إضافة مشهد", "en": "Scene added"}[lang]
+    spots = [n for n in a.nodes() if said in n["label"] and n["w"] > 0 and n["h"] > 0]
+    assert spots, (f"no box carries the undo message; frame {shot_after}")
+    box = min(spots, key=lambda n: n["w"] * n["h"])
+    assert box["y"] >= 0 and box["y"] + box["h"] <= h, (
+        f"the undo bar is off screen at y={box['y']} after an edit made at the bottom of the form, so the "
+        f"message and its Undo are invisible exactly when they are needed; frame {shot_after}")
+    assert box["x"] >= 0 and box["x"] + box["w"] <= w, (
+        f"the undo bar runs past the {w}px viewport: {box}; frame {shot_after}")

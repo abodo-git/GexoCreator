@@ -1753,3 +1753,13 @@ Known cost, not fixed: with the scroll preserved, the undo bar - which lives at 
 off screen after an edit made at the bottom, so the "Scene added" message is not seen. The generic "Done"
 bar at the bottom still confirms something happened. Making the undo bar a fixed overlay is the next step
 for that, so the message and its Undo are visible wherever the user is.
+
+Same chunk, second half: the undo bar is now an overlay, not the first thing in the scrolling column.
+
+Keeping the scroll offset alone was a trade, not a fix: the bar lives at the top of the form, so after an edit
+made at the bottom the user kept their place and lost the undo. Measured on 43d3849 (scroll restored, bar in
+the column) the bar sits at y=-801 on a 800px screen - off screen. It is now painted into page.overlay under
+the app title, at any scroll position, and render() drops the previous one before painting a new one.
+
+The test now asserts both halves at 360 in both languages: scrollTop kept, and the undo message on screen
+(0 <= y and y + h <= h). The bar assertion fails on 43d3849 with y=-801 and passes now.
