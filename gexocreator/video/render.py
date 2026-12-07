@@ -532,15 +532,27 @@ class SceneRenderer:
             else:
                 merged.append(list(c))
         # a word-count cut must not strand a function word at the end of a chunk ("...transformed my"):
-        # articles, prepositions, possessives and conjunctions belong with the phrase that follows them
+        # articles, prepositions, possessives and conjunctions belong with the phrase that follows them.
+        # One move per boundary is not enough: a cut can land on two of them ("...my sleep in a"), and
+        # moving only the last one still leaves the caption reading "...my sleep in". Keep moving until the
+        # chunk ends on a word that can carry it, and when the next chunk is already full, pull its first
+        # word back instead, so the bound pair stays together on one side of the break.
         fw = FUNCTION_WORDS.get(self.lang, FUNCTION_WORDS["en"])
         for k in range(len(merged) - 1):
             a, b = merged[k], merged[k + 1]
-            raw = timed[a[-1]][0]
-            bare = raw.strip('"\'»)”,،.؟!?:;').lower()
-            if (len(a) >= 3 and len(b) <= max_words and bare in fw
-                    and raw[-1:] not in ".,،؟!?:;"):
+            # 1. hand trailing function words forward while the next chunk has room
+            while len(a) >= 3 and len(b) < max_words:
+                raw = timed[a[-1]][0]
+                if _bare(raw) not in fw or raw[-1:] in ".,،؟!?:;":
+                    break
                 b.insert(0, a.pop())
+            # 2. still stranded because the next chunk is full: keep the bound pair on this side and pull
+            #    words forward until this chunk can carry its own break. b shrinks each step, so it ends.
+            while len(a) >= 3 and len(b) > 1:
+                raw = timed[a[-1]][0]
+                if _bare(raw) not in fw or raw[-1:] in ".,،؟!?:;":
+                    break
+                a.append(b.pop(0))
         self._ck, self._cv = key, merged
         return merged
 

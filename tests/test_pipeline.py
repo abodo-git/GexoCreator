@@ -239,7 +239,11 @@ def test_captions_never_end_on_a_function_word():
     reads as broken, so the article, preposition, possessive or conjunction moves to the next chunk."""
     from gexocreator.video.render import SceneRenderer, word_timing, FUNCTION_WORDS
     for lang, text in (("en", "Going to bed and waking up at the exact same time every day transformed my circadian rhythm."),
-                       ("ar", "الذهاب إلى النوم والاستيقاظ في نفس الوقت كل يوم غيّر إيقاعي اليومي.")):
+                       ("ar", "الذهاب إلى النوم والاستيقاظ في نفس الوقت كل يوم غيّر إيقاعي اليومي."),
+                       # two function words in a row at a word-count cut: "…my sleep in a" leaves "in"
+                       # stranded when only the last one moves, and that is the caption a viewer reads
+                       ("en", "This scene explains one part of three habits that improved my sleep in a simple, clear way."),
+                       ("ar", "ثلاث عادات حسّنت نومي في أسلوب بسيط وواضح.")):
         for aspect, (W, H) in ASPECTS.items():
             r = SceneRenderer(W, H, lang)
             tim = word_timing(text, 0.35, 6.0)
