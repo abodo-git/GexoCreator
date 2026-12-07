@@ -619,8 +619,59 @@ class SceneRenderer:
                 if _bare(raw) not in fw or raw[-1:] in ".,،؟!?:;":
                     break
                 a.append(b.pop(0))
+        merged = self._split_to_fit(merged, timed)
         self._ck, self._cv = key, merged
         return merged
+
+    def _caption_box(self):
+        """The caption's type size at full size, the width it may use, and the lines it may take."""
+        size0 = int(min(self.H * 0.052, self.W * 0.058))
+        return size0, self.W * 0.84, (3 if self.H > self.W else 2)
+
+    def _caption_fits(self, words):
+        """Whether these words fit the caption box after the renderer's own shrink, without the last
+        fallback that shows only the lines around the spoken word."""
+        size0, max_w, max_lines = self._caption_box()
+        f = font(size0, "bold")
+        lines = self._caption_lines(words, f, max_w, max_lines)
+        while len(lines) > max_lines and f.size > int(size0 * 0.62):
+            f = font(f.size - 2, "bold")
+            lines = self._caption_lines(words, f, max_w, max_lines)
+        return len(lines) <= max_lines
+
+    def _split_to_fit(self, chunks, timed):
+        """Break any caption that is too big for the box into captions that fit.
+
+        The renderer's last resort is to show only the lines around the spoken word, which makes the pill
+        drop words the viewer has already read and jump as the window follows the voice. Splitting at a word
+        boundary keeps every word on screen for the whole caption and keeps the run in order. Each piece takes
+        as many words as still fit, so a long-word run yields full captions rather than one word per caption.
+        """
+        out = []
+        for c in chunks:
+            rest = list(c)
+            while rest:
+                words = [timed[i][0] for i in rest]
+                if self._caption_fits(words):
+                    out.append(rest)
+                    break
+                lo, hi, best = 1, len(rest) - 1, 0
+                while lo <= hi:
+                    mid = (lo + hi) // 2
+                    if self._caption_fits([timed[i][0] for i in rest[:mid]]):
+                        best, lo = mid, mid + 1
+                    else:
+                        hi = mid - 1
+                # a single word too wide for the box cannot be helped by splitting; the renderer's shrink
+                # is the only thing that can carry it, so hand it over as it is
+                cut = best or 1
+                if best and len(rest) - best == 1 and best >= 3:
+                    # taking the most that fits would leave one word on its own, which is the stub this file
+                    # already avoids; an even break fits by construction and reads as two captions
+                    cut = (len(rest) + 1) // 2
+                out.append(rest[:cut])
+                rest = rest[cut:]
+        return out
 
     def _captions(self, img, timed, t, accent, text_alpha=1.0):
         """timed: list of (word, start, end) in scene time. Shows one caption chunk at a time."""
