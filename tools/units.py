@@ -26,6 +26,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATE = os.path.join(ROOT, ".units-state.json")
+GLOB = "test_*.py"          # which suite: the unit files by default, the browser files with --browser
 SHARD_SECONDS = 80          # what one shard is aimed at, comfortably inside a 120 s call
 SHARD_TIMEOUT = 90          # a group that needs longer than this is split, not retried
 UNKNOWN = 15                # a file with no measured cost yet
@@ -34,7 +35,7 @@ SUMMARY = re.compile(r"(\d+) passed(?:, (\d+) failed)?(?:, (\d+) (?:skipped|erro
 
 def _files():
     out = []
-    for path in sorted(glob.glob(os.path.join(ROOT, "tests", "test_*.py"))):
+    for path in sorted(glob.glob(os.path.join(ROOT, "tests", GLOB))):
         out.append(os.path.relpath(path, ROOT))
     return out
 
@@ -131,7 +132,14 @@ def _combined(state, head, groups):
 
 
 def main(argv):
-    cmd = argv[1] if len(argv) > 1 else "status"
+    global STATE, GLOB
+    if "--browser" in argv:
+        # the browser suite is the same problem: 21 minutes of Chrome boots, longer than any window, and a
+        # number that has to be tied to a commit to mean anything
+        STATE = os.path.join(ROOT, ".browser-state.json")
+        GLOB = os.path.join("browser", "test_*.py")
+    cmd = [a for a in argv[1:] if not a.startswith("--") and not a.replace(".", "").isdigit()]
+    cmd = cmd[0] if cmd else "status"
     budget = 100.0
     if "--budget" in argv:
         budget = float(argv[argv.index("--budget") + 1])

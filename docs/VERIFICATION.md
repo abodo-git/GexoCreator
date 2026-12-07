@@ -1613,3 +1613,15 @@ test_ui + test_publish + test_widths + test_errors 113 passed; browser publish s
   and the halves run**, rather than being retried from the top on the next attempt: that is how a 90 s group
   became 49.6 s + 57.1 s + 1.2 s and finished. First whole-suite pass with it: 428 passed, 0 failed, 0 skipped
   across 5 shards on 977757e in 278.5 s.
+
+## 2026-12-07 - the browser suite gets the same treatment, because 63 of 63 had gone stale
+
+- The last whole-browser-suite number was 63 of 63, taken on an older commit. Two browser files have been
+  added since, and both passed on their own, so "63 of 63" is true of the tree it was measured on and not
+  true of the code now. That is exactly the claim the unit runner was built to stop, so the browser suite runs
+  through the same tool: `python tools/units.py run --browser`, state in `.browser-state.json`, keyed by
+  commit and file set, a group that misses the 90 s timeout split in half instead of being retried.
+- The first browser group of five files did not fit 90 s and split itself, which is the runner behaving as
+  intended rather than a defect. A whole browser pass on the current commit has not finished yet and is
+  therefore **not claimed**. Until its combined line exists, the browser number for this tree is unknown, and
+  saying "63 of 63" about it would be repeating the mistake.

@@ -1,0 +1,20 @@
+{
+ "durations": {},
+ "head": "867b14b",
+ "shards": {
+  "867b14b": {}
+ },
+ "split": {
+  "68fed07304": [
+   [
+    "tests/browser/test_broken_project.py",
+    "tests/browser/test_changes_show.py"
+   ],
+   [
+    "tests/browser/test_fallback_notice.py",
+    "tests/browser/test_first_run.py",
+    "tests/browser/test_last_row_clears_the_nav.py"
+   ]
+  ]
+ }
+}
