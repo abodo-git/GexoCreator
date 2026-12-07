@@ -2,55 +2,55 @@
  "durations": {
   "tests/browser/test_broken_project.py": {
    "hash": "11212639d20e",
-   "seconds": 33.0
+   "seconds": 32.1
   },
   "tests/browser/test_changes_show.py": {
    "hash": "ae5d4fc06082",
-   "seconds": 95.4
+   "seconds": 93.2
   },
   "tests/browser/test_demo_switch.py": {
    "hash": "9d65dabd0c46",
-   "seconds": 64.7
+   "seconds": 62.3
   },
   "tests/browser/test_edit_scroll.py": {
    "hash": "32a0bcbd48d2",
-   "seconds": 57.3
+   "seconds": 55.8
   },
   "tests/browser/test_fallback_notice.py": {
    "hash": "40628798ac94",
-   "seconds": 33.4
+   "seconds": 32.4
   },
   "tests/browser/test_first_run.py": {
    "hash": "1beb201e4cf7",
-   "seconds": 42.8
+   "seconds": 42.3
   },
   "tests/browser/test_last_row_clears_the_nav.py": {
    "hash": "ce16458bc2e8",
-   "seconds": 15.4
+   "seconds": 14.9
   },
   "tests/browser/test_line_breaks.py": {
    "hash": "70d3a94742ba",
-   "seconds": 42.0
+   "seconds": 41.3
   },
   "tests/browser/test_link_dialog.py": {
    "hash": "d02fa4091347",
-   "seconds": 57.4
+   "seconds": 56.6
   },
   "tests/browser/test_open_failed.py": {
    "hash": "8dea7f398a58",
-   "seconds": 43.0
+   "seconds": 42.6
   },
   "tests/browser/test_publish_edges.py": {
    "hash": "e8de2de23669",
-   "seconds": 79.5
+   "seconds": 79.0
   },
   "tests/browser/test_publish_fold.py": {
    "hash": "236cda7db43b",
-   "seconds": 62.6
+   "seconds": 62.0
   },
   "tests/browser/test_row_cluster.py": {
    "hash": "b3103bdd328b",
-   "seconds": 31.2
+   "seconds": 30.4
   },
   "tests/browser/test_scene_edits.py": {
    "hash": "9fa8afd272bb",
@@ -59,8 +59,7 @@
   },
   "tests/browser/test_schedule_words.py": {
    "hash": "da51d1fcbeb2",
-   "heavy": true,
-   "seconds": 112.0
+   "seconds": 94.4
   },
   "tests/browser/test_screens.py": {
    "hash": "f6dd52e7472b",
@@ -69,7 +68,7 @@
   },
   "tests/browser/test_settings_form.py": {
    "hash": "36ec060cf8e9",
-   "seconds": 31.0
+   "seconds": 30.2
   },
   "tests/browser/test_snackbar_scroll.py": {
    "hash": "dde19891ac26",
@@ -78,27 +77,27 @@
   },
   "tests/browser/test_snackbar_width.py": {
    "hash": "433729ee11c1",
-   "seconds": 44.2
+   "seconds": 43.3
   },
   "tests/browser/test_stand_in_banner.py": {
    "hash": "06d55d2d56b3",
-   "seconds": 34.4
+   "seconds": 33.5
   },
   "tests/browser/test_switch_offer.py": {
    "hash": "1f2f7760c553",
-   "seconds": 28.6
+   "seconds": 27.9
   },
   "tests/browser/test_wide_column.py": {
    "hash": "e687b56346e9",
-   "seconds": 60.6
+   "seconds": 58.9
   },
   "tests/browser/test_wide_column_ar.py": {
    "hash": "0ff116c437df",
-   "seconds": 33.3
+   "seconds": 32.8
   },
   "tests/browser/test_zz_contrast.py": {
    "hash": "049c04f35fd9",
-   "seconds": 16.0
+   "seconds": 15.2
   }
  },
  "groups": [
@@ -159,38 +158,478 @@
    "tests/browser/test_last_row_clears_the_nav.py"
   ]
  ],
- "groups_head": "dcfa0ef",
- "head": "974a635",
+ "groups_head": "3d4e069",
+ "head": "3d4e069",
  "part_seconds": {
-  "3bad5326e0": 50.3
+  "103202ee0b": 72.5,
+  "133625a8cf": 63.0,
+  "187ab617a3": 62.3,
+  "2032104a01": 40.0,
+  "3b0a0b5f84": 52.1,
+  "3bad5326e0": 49.9,
+  "5abcedfb00": 53.7,
+  "88706d88a1": 46.9,
+  "c6a4e94140": 75.3,
+  "d0ebf26972": 23.1,
+  "d1ff550b08": 52.4,
+  "dc58eef2b1": 38.0
  },
  "shards": {
-  "974a635": {
+  "3d4e069": {
+   "053f28fd79": {
+    "failed": 0,
+    "files": [
+     "tests/browser/test_snackbar_width.py",
+     "tests/browser/test_open_failed.py"
+    ],
+    "last": "4 passed in 85.84s (0:01:25)",
+    "passed": 4,
+    "per_file": {
+     "tests/browser/test_open_failed.py": 42.550000000000004,
+     "tests/browser/test_snackbar_width.py": 43.26
+    },
+    "returncode": 0,
+    "seconds": 86.2,
+    "skipped": 0
+   },
+   "103202ee0b": {
+    "failed": 0,
+    "files": [
+     "tests/browser/test_schedule_words.py::test_the_arabic_phone_row_keeps_its_order_and_its_date",
+     "tests/browser/test_schedule_words.py::test_the_arabic_when_row_is_two_fields_and_each_holds_one_run",
+     "tests/browser/test_schedule_words.py::test_the_arabic_queue_row_at_1440_keeps_its_date_whole"
+    ],
+    "last": "3 passed in 72.17s (0:01:12)",
+    "passed": 3,
+    "per_file": {
+     "tests/browser/test_schedule_words.py": 72.16
+    },
+    "returncode": 0,
+    "seconds": 72.5,
+    "skipped": 0
+   },
+   "133625a8cf": {
+    "failed": 0,
+    "files": [
+     "tests/browser/test_scene_edits.py::test_adding_a_scene_says_so_and_the_undo_takes_it_back[1440-900-en]",
+     "tests/browser/test_scene_edits.py::test_deleting_the_last_scene_says_why_it_stays[360-800-ar]",
+     "tests/browser/test_scene_edits.py::test_deleting_the_last_scene_says_why_it_stays[1440-900-en]"
+    ],
+    "last": "3 passed in 62.65s (0:01:02)",
+    "passed": 3,
+    "per_file": {
+     "tests/browser/test_scene_edits.py": 62.62
+    },
+    "returncode": 0,
+    "seconds": 63.0,
+    "skipped": 0
+   },
+   "161f6e5d3b": {
+    "failed": 0,
+    "files": [
+     "tests/browser/test_first_run.py",
+     "tests/browser/test_line_breaks.py"
+    ],
+    "last": "16 passed in 83.64s (0:01:23)",
+    "passed": 16,
+    "per_file": {
+     "tests/browser/test_first_run.py": 42.31999999999999,
+     "tests/browser/test_line_breaks.py": 41.27
+    },
+    "returncode": 0,
+    "seconds": 84.0,
+    "skipped": 0
+   },
+   "187ab617a3": {
+    "failed": 0,
+    "files": [
+     "tests/browser/test_screens.py::test_every_control_is_inside_the_viewport_with_a_hit_area",
+     "tests/browser/test_screens.py::test_the_scene_rows_icon_buttons_are_on_screen_and_tappable",
+     "tests/browser/test_screens.py::test_no_label_overflows_the_box_it_sits_in",
+     "tests/browser/test_screens.py::test_tapping_a_project_row_opens_that_project"
+    ],
+    "last": "4 passed in 61.91s (0:01:01)",
+    "passed": 4,
+    "per_file": {
+     "tests/browser/test_screens.py": 61.89999999999999
+    },
+    "returncode": 0,
+    "seconds": 62.3,
+    "skipped": 0
+   },
+   "2032104a01": {
+    "failed": 0,
+    "files": [
+     "tests/browser/test_screens.py::test_the_ask_for_a_project_line_is_centred_like_the_projects_empty_state[1440-900-en]",
+     "tests/browser/test_screens.py::test_the_ask_for_a_project_line_is_centred_like_the_projects_empty_state[360-800-ar]",
+     "tests/browser/test_screens.py::test_the_ask_for_a_project_line_is_centred_like_the_projects_empty_state[1440-900-ar]"
+    ],
+    "last": "3 passed in 39.65s",
+    "passed": 3,
+    "per_file": {
+     "tests/browser/test_screens.py": 39.63999999999999
+    },
+    "returncode": 0,
+    "seconds": 40.0,
+    "skipped": 0
+   },
+   "26d5adb489": {
+    "failed": 0,
+    "files": [
+     "tests/browser/test_broken_project.py",
+     "tests/browser/test_row_cluster.py"
+    ],
+    "last": "5 passed in 62.53s (0:01:02)",
+    "passed": 5,
+    "per_file": {
+     "tests/browser/test_broken_project.py": 32.06000000000001,
+     "tests/browser/test_row_cluster.py": 30.43
+    },
+    "returncode": 0,
+    "seconds": 62.9,
+    "skipped": 0
+   },
+   "37f8b84d7a": {
+    "failed": 0,
+    "files": [
+     "tests/browser/test_stand_in_banner.py",
+     "tests/browser/test_fallback_notice.py"
+    ],
+    "last": "4 passed in 65.97s (0:01:05)",
+    "passed": 4,
+    "per_file": {
+     "tests/browser/test_fallback_notice.py": 32.44,
+     "tests/browser/test_stand_in_banner.py": 33.480000000000004
+    },
+    "returncode": 0,
+    "seconds": 66.4,
+    "skipped": 0
+   },
+   "3adc62e5cc": {
+    "failed": 0,
+    "files": [
+     "tests/browser/test_demo_switch.py"
+    ],
+    "last": "5 passed in 62.34s (0:01:02)",
+    "passed": 5,
+    "per_file": {
+     "tests/browser/test_demo_switch.py": 62.309999999999995
+    },
+    "returncode": 0,
+    "seconds": 62.7,
+    "skipped": 0
+   },
+   "3b0a0b5f84": {
+    "failed": 0,
+    "files": [
+     "tests/browser/test_snackbar_scroll.py::test_a_confirmation_does_not_move_the_page_it_confirms",
+     "tests/browser/test_snackbar_scroll.py::test_a_confirmation_does_not_yank_a_list_the_user_is_reading"
+    ],
+    "last": "2 passed in 51.72s",
+    "passed": 2,
+    "per_file": {
+     "tests/browser/test_snackbar_scroll.py": 51.660000000000004
+    },
+    "returncode": 0,
+    "seconds": 52.1,
+    "skipped": 0
+   },
    "3bad5326e0": {
     "failed": 0,
     "files": [
      "tests/browser/test_scene_edits.py::test_adding_a_scene_says_so_and_the_undo_takes_it_back[360-800-ar]",
      "tests/browser/test_scene_edits.py::test_adding_a_scene_says_so_and_the_undo_takes_it_back[360-800-en]"
     ],
-    "last": "2 passed in 49.95s",
+    "last": "2 passed in 49.60s",
     "passed": 2,
     "per_file": {
-     "tests/browser/test_scene_edits.py": 49.93
+     "tests/browser/test_scene_edits.py": 49.55
     },
     "returncode": 0,
-    "seconds": 50.3,
+    "seconds": 49.9,
+    "skipped": 0
+   },
+   "4b9892eff8": {
+    "failed": 0,
+    "files": [
+     "tests/browser/test_settings_form.py",
+     "tests/browser/test_switch_offer.py",
+     "tests/browser/test_zz_contrast.py",
+     "tests/browser/test_last_row_clears_the_nav.py"
+    ],
+    "last": "6 passed in 88.25s (0:01:28)",
+    "passed": 6,
+    "per_file": {
+     "tests/browser/test_last_row_clears_the_nav.py": 14.94,
+     "tests/browser/test_settings_form.py": 30.18,
+     "tests/browser/test_switch_offer.py": 27.85,
+     "tests/browser/test_zz_contrast.py": 15.23
+    },
+    "returncode": 0,
+    "seconds": 88.6,
+    "skipped": 0
+   },
+   "518c5b48c5": {
+    "failed": 0,
+    "files": [
+     "tests/browser/test_edit_scroll.py"
+    ],
+    "last": "2 passed in 55.87s",
+    "passed": 2,
+    "per_file": {
+     "tests/browser/test_edit_scroll.py": 55.839999999999996
+    },
+    "returncode": 0,
+    "seconds": 56.2,
+    "skipped": 0
+   },
+   "5abcedfb00": {
+    "failed": 0,
+    "files": [
+     "tests/browser/test_screens.py::test_the_resume_card_continue_actually_continues",
+     "tests/browser/test_screens.py::test_the_no_key_card_agrees_with_the_switch_beside_it",
+     "tests/browser/test_screens.py::test_publish_scrolls_as_one_screen_and_its_last_control_clears_the_tab_bar",
+     "tests/browser/test_screens.py::test_publish_shows_the_cover_image_inside_the_viewport"
+    ],
+    "last": "4 passed in 53.43s",
+    "passed": 4,
+    "per_file": {
+     "tests/browser/test_screens.py": 53.42
+    },
+    "returncode": 0,
+    "seconds": 53.7,
+    "skipped": 0
+   },
+   "7729a26aa2": {
+    "failed": 0,
+    "files": [
+     "tests/browser/test_changes_show.py"
+    ],
+    "last": "5 passed in 93.24s (0:01:33)",
+    "passed": 5,
+    "per_file": {
+     "tests/browser/test_changes_show.py": 93.17
+    },
+    "returncode": 0,
+    "seconds": 93.6,
+    "skipped": 0
+   },
+   "7c1fbd8009": {
+    "failed": 0,
+    "files": [
+     "tests/browser/test_wide_column_ar.py"
+    ],
+    "last": "1 passed in 32.87s",
+    "passed": 1,
+    "per_file": {
+     "tests/browser/test_wide_column_ar.py": 32.839999999999996
+    },
+    "returncode": 0,
+    "seconds": 33.2,
+    "skipped": 0
+   },
+   "88706d88a1": {
+    "failed": 0,
+    "files": [
+     "tests/browser/test_snackbar_scroll.py::test_the_page_stays_live_under_the_confirmation",
+     "tests/browser/test_snackbar_scroll.py::test_the_user_can_scroll_under_the_confirmation_and_keeps_where_they_stop"
+    ],
+    "last": "2 passed in 46.52s",
+    "passed": 2,
+    "per_file": {
+     "tests/browser/test_snackbar_scroll.py": 46.489999999999995
+    },
+    "returncode": 0,
+    "seconds": 46.9,
+    "skipped": 0
+   },
+   "9991ffacca": {
+    "failed": 0,
+    "files": [
+     "tests/browser/test_schedule_words.py"
+    ],
+    "last": "5 passed in 94.43s (0:01:34)",
+    "passed": 5,
+    "per_file": {
+     "tests/browser/test_schedule_words.py": 94.41
+    },
+    "returncode": 0,
+    "seconds": 94.8,
+    "skipped": 0
+   },
+   "b903fd85af": {
+    "failed": 0,
+    "files": [
+     "tests/browser/test_link_dialog.py"
+    ],
+    "last": "3 passed in 56.67s",
+    "passed": 3,
+    "per_file": {
+     "tests/browser/test_link_dialog.py": 56.64000000000001
+    },
+    "returncode": 0,
+    "seconds": 57.0,
+    "skipped": 0
+   },
+   "c6a4e94140": {
+    "failed": 0,
+    "files": [
+     "tests/browser/test_scene_edits.py::test_adding_a_scene_says_so_and_the_undo_takes_it_back[360-800-ar]",
+     "tests/browser/test_scene_edits.py::test_adding_a_scene_says_so_and_the_undo_takes_it_back[360-800-en]",
+     "tests/browser/test_scene_edits.py::test_adding_a_scene_says_so_and_the_undo_takes_it_back[1440-900-en]"
+    ],
+    "last": "3 passed in 74.87s (0:01:14)",
+    "passed": 3,
+    "per_file": {
+     "tests/browser/test_scene_edits.py": 74.85
+    },
+    "returncode": 0,
+    "seconds": 75.3,
+    "skipped": 0
+   },
+   "d0ebf26972": {
+    "failed": 0,
+    "files": [
+     "tests/browser/test_schedule_words.py::test_the_stranded_dot_rule_reads_a_dot_and_a_comma_differently",
+     "tests/browser/test_schedule_words.py::test_the_reminder_wording_is_on_the_screen_at_360_and_fits_its_row"
+    ],
+    "last": "2 passed in 22.73s",
+    "passed": 2,
+    "per_file": {
+     "tests/browser/test_schedule_words.py": 22.720000000000002
+    },
+    "returncode": 0,
+    "seconds": 23.1,
+    "skipped": 0
+   },
+   "d1ff550b08": {
+    "failed": 0,
+    "files": [
+     "tests/browser/test_screens.py::test_the_publish_tab_asks_for_a_project_instead_of_denying_the_user_has_any",
+     "tests/browser/test_screens.py::test_a_first_run_still_says_there_are_no_projects",
+     "tests/browser/test_screens.py::test_the_arabic_publish_tab_asks_for_a_project_too",
+     "tests/browser/test_screens.py::test_the_ask_for_a_project_line_is_centred_like_the_projects_empty_state[360-800-en]"
+    ],
+    "last": "4 passed in 52.09s",
+    "passed": 4,
+    "per_file": {
+     "tests/browser/test_screens.py": 52.08
+    },
+    "returncode": 0,
+    "seconds": 52.4,
+    "skipped": 0
+   },
+   "dc58eef2b1": {
+    "failed": 0,
+    "files": [
+     "tests/browser/test_scene_edits.py::test_deleting_the_last_scene_says_why_it_stays[360-800-ar]",
+     "tests/browser/test_scene_edits.py::test_deleting_the_last_scene_says_why_it_stays[1440-900-en]"
+    ],
+    "last": "2 passed in 37.70s",
+    "passed": 2,
+    "per_file": {
+     "tests/browser/test_scene_edits.py": 37.69
+    },
+    "returncode": 0,
+    "seconds": 38.0,
+    "skipped": 0
+   },
+   "dd2ef5f821": {
+    "failed": 0,
+    "files": [
+     "tests/browser/test_publish_edges.py"
+    ],
+    "last": "4 passed in 79.02s (0:01:19)",
+    "passed": 4,
+    "per_file": {
+     "tests/browser/test_publish_edges.py": 78.99000000000001
+    },
+    "returncode": 0,
+    "seconds": 79.4,
+    "skipped": 0
+   },
+   "ee33c14ad4": {
+    "failed": 0,
+    "files": [
+     "tests/browser/test_publish_fold.py"
+    ],
+    "last": "4 passed in 62.10s (0:01:02)",
+    "passed": 4,
+    "per_file": {
+     "tests/browser/test_publish_fold.py": 62.03
+    },
+    "returncode": 0,
+    "seconds": 62.5,
+    "skipped": 0
+   },
+   "f076858977": {
+    "failed": 0,
+    "files": [
+     "tests/browser/test_wide_column.py"
+    ],
+    "last": "4 passed in 58.93s",
+    "passed": 4,
+    "per_file": {
+     "tests/browser/test_wide_column.py": 58.92
+    },
+    "returncode": 0,
+    "seconds": 59.2,
     "skipped": 0
    }
   }
  },
  "split": {
+  "314b885762": [
+   [
+    "tests/browser/test_wide_column_ar.py"
+   ],
+   [
+    "tests/browser/test_broken_project.py",
+    "tests/browser/test_row_cluster.py"
+   ]
+  ],
+  "7790cd14f4": [
+   [
+    "tests/browser/test_screens.py::test_every_control_is_inside_the_viewport_with_a_hit_area",
+    "tests/browser/test_screens.py::test_the_scene_rows_icon_buttons_are_on_screen_and_tappable",
+    "tests/browser/test_screens.py::test_no_label_overflows_the_box_it_sits_in",
+    "tests/browser/test_screens.py::test_tapping_a_project_row_opens_that_project"
+   ],
+   [
+    "tests/browser/test_screens.py::test_the_resume_card_continue_actually_continues",
+    "tests/browser/test_screens.py::test_the_no_key_card_agrees_with_the_switch_beside_it",
+    "tests/browser/test_screens.py::test_publish_scrolls_as_one_screen_and_its_last_control_clears_the_tab_bar",
+    "tests/browser/test_screens.py::test_publish_shows_the_cover_image_inside_the_viewport"
+   ],
+   [
+    "tests/browser/test_screens.py::test_the_publish_tab_asks_for_a_project_instead_of_denying_the_user_has_any",
+    "tests/browser/test_screens.py::test_a_first_run_still_says_there_are_no_projects",
+    "tests/browser/test_screens.py::test_the_arabic_publish_tab_asks_for_a_project_too",
+    "tests/browser/test_screens.py::test_the_ask_for_a_project_line_is_centred_like_the_projects_empty_state[360-800-en]"
+   ],
+   [
+    "tests/browser/test_screens.py::test_the_ask_for_a_project_line_is_centred_like_the_projects_empty_state[1440-900-en]",
+    "tests/browser/test_screens.py::test_the_ask_for_a_project_line_is_centred_like_the_projects_empty_state[360-800-ar]",
+    "tests/browser/test_screens.py::test_the_ask_for_a_project_line_is_centred_like_the_projects_empty_state[1440-900-ar]"
+   ]
+  ],
+  "9ede6f4867": [
+   [
+    "tests/browser/test_snackbar_scroll.py::test_a_confirmation_does_not_move_the_page_it_confirms",
+    "tests/browser/test_snackbar_scroll.py::test_a_confirmation_does_not_yank_a_list_the_user_is_reading"
+   ],
+   [
+    "tests/browser/test_snackbar_scroll.py::test_the_page_stays_live_under_the_confirmation",
+    "tests/browser/test_snackbar_scroll.py::test_the_user_can_scroll_under_the_confirmation_and_keeps_where_they_stop"
+   ]
+  ],
   "ce7e9d4b7e": [
    [
     "tests/browser/test_scene_edits.py::test_adding_a_scene_says_so_and_the_undo_takes_it_back[360-800-ar]",
-    "tests/browser/test_scene_edits.py::test_adding_a_scene_says_so_and_the_undo_takes_it_back[360-800-en]"
+    "tests/browser/test_scene_edits.py::test_adding_a_scene_says_so_and_the_undo_takes_it_back[360-800-en]",
+    "tests/browser/test_scene_edits.py::test_adding_a_scene_says_so_and_the_undo_takes_it_back[1440-900-en]"
    ],
    [
-    "tests/browser/test_scene_edits.py::test_adding_a_scene_says_so_and_the_undo_takes_it_back[1440-900-en]",
     "tests/browser/test_scene_edits.py::test_deleting_the_last_scene_says_why_it_stays[360-800-ar]",
     "tests/browser/test_scene_edits.py::test_deleting_the_last_scene_says_why_it_stays[1440-900-en]"
    ]

@@ -242,9 +242,22 @@ def main(argv):
             print(f"shard {i}: ~{cost:.0f}s  {detail}")
         return 0
 
+    if cmd == "run" and "--allow-dirty" not in argv:
+        dirty = subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True).stdout
+        dirty = [ln for ln in dirty.splitlines() if ln.strip() and ".units-state" not in ln
+                 and ".browser-state" not in ln]
+        if dirty:
+            print("units: the tree has uncommitted changes, so a green here would be a green for no commit: "
+                  + "; ".join(dirty[:4]))
+            return 4
+
     head = _head()
     if state.get("head") != head:
-        state = {"durations": state.get("durations", {}), "shards": {}, "head": head}
+        # a split is a property of the file ("this one does not fit a window"), not of the commit, so it is
+        # kept across heads: otherwise every new head pays the same 95 s timeout again just to learn what the
+        # last head already knew
+        state = {"durations": state.get("durations", {}), "shards": {}, "head": head,
+                 "split": state.get("split", {}), "part_seconds": state.get("part_seconds", {})}
     done = state["shards"].setdefault(head, {})
 
     if cmd == "run":
@@ -315,8 +328,12 @@ def main(argv):
                 elif len(group) == 1 and "::" not in group[0]:
                     ids = _nodes(group[0])
                     if len(ids) > 1:
-                        mid = len(ids) // 2
-                        kids = [ids[:mid], ids[mid:]]
+                        # a file that is already known to be heavier than a window goes straight to quarters:
+                        # halves of a 209 s file are still over the window, and each attempt costs the whole
+                        # timeout to learn that
+                        k = 4 if len(ids) >= 8 else 2
+                        size = -(-len(ids) // k)
+                        kids = [ids[i:i + size] for i in range(0, len(ids), size)]
                 if kids:
                     state.setdefault("split", {})[_key(group)] = kids
                     _save(state)
