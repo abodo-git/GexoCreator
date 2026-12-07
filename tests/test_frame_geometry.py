@@ -126,3 +126,47 @@ def test_the_bullet_dot_is_centred_on_the_first_line_in_both_languages(aspect):
                        ("en", "A rule about Notion [Pro] and how to use it daily")):
         off = _dot_offset(lang, aspect, text)
         assert abs(off) <= 0.2, f"{lang} {aspect}: the dot sits {off:+.2f} em from the middle of its line"
+
+
+STRESS = {
+    "en": ("The habit of the morning and the evening in a way that is of the body and of the mind "
+           "in the same time of the day with the same care and the same attention to the rest of it."),
+    "ar": ("عادات من في على عن مع و أو ثم لكن بل قد هذا هذه ذلك تلك التي الذي كان كانت هو هي ما لا أن إن."),
+}
+
+
+@pytest.mark.parametrize("aspect", list(ASPECTS))
+@pytest.mark.parametrize("lang", ["en", "ar"])
+def test_the_longest_caption_the_chunker_can_make_clears_the_bars(aspect, lang):
+    """How much room the caption pill needs is a fact about the chunker, not a constant.
+
+    The pill grows upward as a chunk wraps, so a chunker change that makes longer chunks can push it into
+    the audio bars with nothing failing. This renders the longest chunk the chunker can produce - from a
+    sentence built to end on function words, which is what the chunker is allowed to extend - and measures
+    the air between the bars' lowest pixel and the pill's top edge on the frame itself.
+    """
+    from gexocreator.video.render import word_timing
+
+    W, H = ASPECTS[aspect]
+    sc = Scene(title="Caption check", style=0,
+               bullets=["Pick ONE simple habit", "Keep it under 2 minutes", "Avoid habit burnout"])
+    r = SceneRenderer(W, H, lang)
+    timed = word_timing(STRESS[lang], 0.35, 20.0)
+    longest = max(r._caption_chunks(timed, 5 if H > W else 7), key=len)
+    t = (timed[longest[0]][1] + timed[longest[-1]][2]) / 2
+    frame = r.frame(sc, t, 20.0, 0, accent_words=timed, bars=[0.6] * 28, progress=0.0).convert("RGB")
+    a = np.asarray(frame).astype(int)
+
+    dark = a.max(axis=2) < 70                      # the pill is the only near-black block low in the frame
+    rows = np.where(dark[int(H * 0.55):].sum(axis=1) > W * 0.30)[0]
+    assert len(rows), f"{aspect} {lang}: no caption pill found in the lower half"
+    box_top = int(rows.min()) + int(H * 0.55)
+
+    accent = (np.abs(a[:box_top - 4] - np.array(PALETTES[0][2])).sum(axis=2) < 90)
+    bar_rows = np.where(accent.sum(axis=1) > W * 0.10)[0]
+    assert len(bar_rows), f"{aspect} {lang}: no audio bars found above the caption"
+    gap = box_top - int(bar_rows.max())
+    assert gap >= H * 0.02, (
+        f"{aspect} {lang}: the longest chunk ({len(longest)} words) puts the caption's top edge "
+        f"{gap}px under the bars' lowest pixel; the reservation assumes shorter chunks than the "
+        f"chunker can now make")
