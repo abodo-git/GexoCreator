@@ -1425,8 +1425,11 @@ def main(page: ft.Page):
     render()
 
     def ticker():
+        # 60 s in the app; GEXO_TICK_SECONDS exists so a test can watch the queue run without waiting a
+        # minute for the first tick. The default is unchanged, so nothing about the app's behaviour moves.
+        wait = float(os.environ.get("GEXO_TICK_SECONDS") or 60)
         while True:
-            time.sleep(60)
+            time.sleep(wait)
             try:
                 done = scheduler.run_due(OUT)
                 if done:

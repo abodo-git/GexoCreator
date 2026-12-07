@@ -6,6 +6,7 @@ that answers them is a small class and a thread, and the states stop being unrea
 """
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
@@ -13,12 +14,16 @@ class StubHost:
     """`queued_polls` polls say "queued", then `outcome` decides how the job ends."""
 
     def __init__(self, queued_polls: int = 3, outcome: str = "done", error: str = "",
-                 project_bytes: bytes = b"{}", video_bytes: bytes = b"\x00\x00\x00\x18ftypmp42"):
+                 project_bytes: bytes = b"{}", video_bytes: bytes = b"\x00\x00\x00\x18ftypmp42",
+                 first_poll_delay: float = 0.0):
         self.queued_polls = queued_polls
         self.outcome = outcome
         self.error = error
         self.project_bytes = project_bytes
         self.video_bytes = video_bytes
+        # a host that takes a moment to answer the first poll leaves the app's own "writing the script" line
+        # on screen long enough to be read - which is what the local demo run shows for a fraction of a frame
+        self.first_poll_delay = first_poll_delay
         self.polls = 0
         self.submitted = []
         host = self
@@ -48,6 +53,8 @@ class StubHost:
             def do_GET(self):
                 if self.path == "/jobs/job-1":
                     host.polls += 1
+                    if host.polls == 1 and host.first_poll_delay:
+                        time.sleep(host.first_poll_delay)
                     if host.polls <= host.queued_polls:
                         self._send(200, json.dumps({"status": "running", "stage": "queued", "progress": 0}))
                     elif host.outcome == "interrupted":
