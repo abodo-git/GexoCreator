@@ -1683,3 +1683,14 @@ for the short name and 100px for the 52-character one at 360 in both languages, 
 inside the 800px screen (y 152 and 252), so the taller row does not push the list into a fold. The test gained
 an English 360 case, since a long Latin name is the easier way to reach the wrap, and now asserts that neither
 row falls below the bottom of the screen.
+
+## 2026-12-07 - the demo switch (allowlist 25 -> 24)
+
+The allowlist entry read "the banner for an install with no API key". It is not a banner: it is a switch on
+the new-project form whose state decides whether the script and the voice are real. The new test opens the
+form in a fresh home with no key and asserts the label whole in both languages, that the switch reads on
+(`aria-checked`), that the label fits the 360 viewport and the 760 column at 1440, and that it stays on one
+line. `demo_switch_ar360.png` shows it: one line, switch on, beside "start with a hook".
+
+The same frame shows `hook_first` - "ابدأ بجملة جاذبة (هوك)" - also rendered and still on the allowlist. That
+is the next one, and its frame already exists.

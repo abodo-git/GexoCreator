@@ -46,7 +46,6 @@ ALLOWED = {
     "manual_only": "a platform row that can only be posted by hand; no browser test seeds that registry state",
     "reminded": "the line after a reminder is exported by hand; the reminder path is unit-tested, this line is not asserted",
     "resume_hint": "shown when a project stopped before its video; no browser test seeds a half-finished project",
-    "demo": "the banner for an install with no API key; reachable, but no test asserts it",
     # sentences beside a control that is itself asserted
     "link_help": "the line under the credential fields; the form is asserted, the sentence is not",
     "last_scene": "the refusal when the last scene is deleted; the delete path is unit-tested, the message is not asserted",
