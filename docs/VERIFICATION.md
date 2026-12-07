@@ -1643,3 +1643,18 @@ test_ui + test_publish + test_widths + test_errors 113 passed; browser publish s
   comparing, so a sentence wrapped across lines still counts as covered.
 - The allowlist entry for `stand_in_help` is gone: the state is covered now, which is what the exact-equality
   comparison in `tests/test_i18n_coverage.py` exists to force.
+
+## 2026-12-07 - where test_screens.py's 209 seconds actually go
+
+- Asked whether the browser suite is slow because it waits or because it works. Measured with
+  `--durations=0`: setup 0.1 s, call 201.7 s, teardown 7.5 s across 15 tests. The fixture is not the cost; the
+  test bodies are.
+- A throwaway test that boots the app and asserts nothing else took **8.35 s**. That is one boot: server,
+  browser, first page load. Fifteen tests at that price is about 125 s of the 209 s - roughly 60 percent is
+  starting up.
+- The fixed sleeps in that file total 10.8 s over 15 tests (5 percent), so replacing sleeps with conditions
+  would buy about ten seconds, not a hundred. The remaining ~73 s is real measurement: clicks, scrolls, node
+  reads and frames.
+- What would actually shrink it: reuse one booted app for the tests that do not need a fresh home, and resize
+  the viewport instead of booting again per width. That is a refactor of the fixture, not of the tests, and it
+  is not being done tonight.
