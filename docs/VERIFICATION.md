@@ -1625,3 +1625,21 @@ test_ui + test_publish + test_widths + test_errors 113 passed; browser publish s
   intended rather than a defect. A whole browser pass on the current commit has not finished yet and is
   therefore **not claimed**. Until its combined line exists, the browser number for this tree is unknown, and
   saying "63 of 63" about it would be repeating the mistake.
+
+## 2026-12-07 - the stand-in banner, the longest sentence the app shows
+
+- "stand_in_help" is the longest string in the app (146 characters Arabic, 157 English) and it sits in a
+  banner across the top of the Publish view. It had never been rendered. Now it is, at 360 in Arabic and 1440
+  in English, on a seeded stand-in project: `/downloads/stand_in_banner_ar360.png`,
+  `/downloads/stand_in_banner_en1440.png`.
+- It is fine. At 360 the Arabic sentence wraps to four lines, right-aligned, inside the banner and inside the
+  viewport; at 1440 the English one takes two lines inside the 760 column. Nothing clipped, nothing outside,
+  the whole sentence present in both languages - asserted, not just seen, so the text has to survive whole.
+- Two mistakes of mine on the way there, both worth recording because they are the same mistake twice. I
+  typed the Arabic sentence into the test from the frame instead of from the source, and it differed by a
+  tanween; and my first attempt at wrapping the English literal across lines dropped the spaces at the line
+  breaks, so the assertion compared against a sentence with words run together. The literals are now generated
+  from `gexocreator/core/i18n.py` rather than typed, and the coverage check joins adjacent literals before
+  comparing, so a sentence wrapped across lines still counts as covered.
+- The allowlist entry for `stand_in_help` is gone: the state is covered now, which is what the exact-equality
+  comparison in `tests/test_i18n_coverage.py` exists to force.

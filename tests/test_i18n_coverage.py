@@ -47,7 +47,6 @@ ALLOWED = {
     "reminded": "the line after a reminder is exported by hand; the reminder path is unit-tested, this line is not asserted",
     "resume_hint": "shown when a project stopped before its video; no browser test seeds a half-finished project",
     "demo": "the banner for an install with no API key; reachable, but no test asserts it",
-    "stand_in_help": "shown for a project rendered by the stand-in backend; no browser test seeds a stand-in project",
     # sentences beside a control that is itself asserted
     "broken_hint": "the hint beside an unreadable project; the row and its delete button are asserted, the sentence is not",
     "open_failed_help": "the help line in the could-not-open dialog; the dialog, its path and its buttons are asserted, the sentence is not",
@@ -73,6 +72,16 @@ def _used_keys(en):
     return used
 
 
+def _plain(text):
+    """One spelling for comparison: adjacent string literals joined, and any run of whitespace as one space.
+
+    Without this a sentence wrapped across two literals in a test - which is how a long sentence is written -
+    never matches, and the check would report a covered string as uncovered.
+    """
+    joined = re.sub(r"""(['"])\s*\1""", "", text)      # a literal split across lines, single or double quoted
+    return re.sub(r"\s+", " ", joined)
+
+
 def _test_text():
     out = []
     for path in glob.glob(os.path.join(ROOT, "tests", "**", "*.py"), recursive=True):
@@ -88,7 +97,7 @@ def uncovered():
         value = en.get(key)
         assert value is not None, f"the app asks for {key!r}, which is not in the English strings"
         probe = value.split("{")[0].strip() if "{" in value else value
-        if probe and probe not in text:
+        if probe and _plain(probe) not in _plain(text):
             missing[key] = value
     return missing
 

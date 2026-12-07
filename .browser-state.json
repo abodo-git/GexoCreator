@@ -1,8 +1,49 @@
 {
- "durations": {},
- "head": "867b14b",
+ "durations": {
+  "tests/browser/test_broken_project.py": 22.5
+ },
+ "groups": [
+  [
+   "tests/browser/test_broken_project.py",
+   "tests/browser/test_changes_show.py",
+   "tests/browser/test_fallback_notice.py",
+   "tests/browser/test_first_run.py",
+   "tests/browser/test_last_row_clears_the_nav.py"
+  ],
+  [
+   "tests/browser/test_line_breaks.py",
+   "tests/browser/test_open_failed.py",
+   "tests/browser/test_publish_edges.py",
+   "tests/browser/test_publish_fold.py",
+   "tests/browser/test_row_cluster.py"
+  ],
+  [
+   "tests/browser/test_schedule_words.py",
+   "tests/browser/test_screens.py",
+   "tests/browser/test_settings_form.py",
+   "tests/browser/test_snackbar_scroll.py",
+   "tests/browser/test_snackbar_width.py"
+  ],
+  [
+   "tests/browser/test_switch_offer.py",
+   "tests/browser/test_wide_column.py",
+   "tests/browser/test_wide_column_ar.py",
+   "tests/browser/test_zz_contrast.py"
+  ]
+ ],
+ "groups_head": "6d21a41",
+ "head": "6d21a41",
  "shards": {
-  "867b14b": {}
+  "6d21a41": {
+   "624cee6686": {
+    "failed": 0,
+    "last": "2 passed in 22.15s",
+    "passed": 2,
+    "returncode": 0,
+    "seconds": 22.5,
+    "skipped": 0
+   }
+  }
  },
  "split": {
   "68fed07304": [
@@ -14,6 +55,14 @@
     "tests/browser/test_fallback_notice.py",
     "tests/browser/test_first_run.py",
     "tests/browser/test_last_row_clears_the_nav.py"
+   ]
+  ],
+  "e918f0bce0": [
+   [
+    "tests/browser/test_broken_project.py"
+   ],
+   [
+    "tests/browser/test_changes_show.py"
    ]
   ]
  }
