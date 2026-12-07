@@ -24,7 +24,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ALLOWED = {
     # a choice label inside a dropdown or a list of switches: the control is on a screen the suite walks,
     # the label is one of several and asserting each one would restate the widget tree
-    "hook_first": "an option label on the new-project screen; the screen is walked, the label is not asserted",
     "image": "an optional field label on the edit screen; the field is walked, the label is not asserted",
     "logo": "an optional field label on the settings screen; the field is walked, the label is not asserted",
     "music_off": "a music choice label; the dropdown is walked, the label is not asserted",

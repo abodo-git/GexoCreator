@@ -1694,3 +1694,8 @@ line. `demo_switch_ar360.png` shows it: one line, switch on, beside "start with 
 
 The same frame shows `hook_first` - "ابدأ بجملة جاذبة (هوك)" - also rendered and still on the allowlist. That
 is the next one, and its frame already exists.
+
+The hook switch, same screen, allowlist 24 -> 23. 38 characters in English, 22 in Arabic, on by default, and
+the frame shows it on one line at 360 in both languages (`hook_switch_en360.png`, `hook_switch_ar360.png`).
+The English 360 case exists because a long Latin label is the easier way to reach a wrap, and its absence was
+the gap the earlier chunk's test had.
