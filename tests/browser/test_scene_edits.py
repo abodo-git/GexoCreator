@@ -1,0 +1,68 @@
+"""Adding a scene says so, and the thing it says can be undone.
+
+`scene_added` is the message on the undo bar after a scene is added - the only place the app tells the user
+that a structural edit happened at all, and the only way back from one. No test had ever rendered it, so the
+bar itself, its Undo button and the undo's effect on the project file were all unverified.
+"""
+import json
+import os
+
+import pytest
+
+from .harness import seed_project
+
+WORDS = {
+    "ar": {"open": "تعديل المشاهد", "add": 'إضافة مشهد', "added": 'تمت إضافة مشهد',
+            "undo": 'تراجع', "publish": 'النشر'},
+    "en": {"open": 'Edit scenes', "add": 'Add scene', "added": 'Scene added',
+            "undo": 'Undo', "publish": 'Publish'},
+}
+
+
+def _scene_count(home: str) -> int:
+    d = os.path.join(home, "projects")
+    files = [f for f in os.listdir(d) if f.endswith(".json")]
+    assert len(files) == 1, f"expected one project on disk, found {files}"
+    with open(os.path.join(d, files[0]), encoding="utf-8") as f:
+        return len(json.load(f).get("scenes") or [])
+
+
+@pytest.mark.parametrize("w,h,lang", [(360, 800, "ar"), (360, 800, "en"), (1440, 900, "en")])
+def test_adding_a_scene_says_so_and_the_undo_takes_it_back(app_factory, w, h, lang):
+    wd = WORDS[lang]
+    a = app_factory(seed=lambda home: seed_project(home, title="A project to edit"),
+                    lang=lang, size={"width": w, "height": h})
+    a.page.wait_for_timeout(1500)
+    a.click_label("A project to edit")
+    a.click_label(wd["publish"])
+    a.click_label(wd["open"])
+    assert _scene_count(a.home) == 1, "the seeded project did not start with one scene"
+
+    a.click_label(wd["add"])
+    a.page.wait_for_timeout(800)
+    shot = a.shot(f"/downloads/scene_added_{lang}{w}.png",
+                  proves=f"the undo bar after adding a scene, at {w} in {lang}")
+    assert _scene_count(a.home) == 2, (
+        f"Add scene did not add a scene to the project file: {a.texts()[:400]}; frame {shot}")
+    texts = a.texts()
+    assert wd["added"] in texts, (
+        f"the app added a scene without saying so, so the only way to notice or undo it is to go looking: "
+        f"{texts[:600]}; frame {shot}")
+    ns = a.nodes()
+    boxes = [n for n in ns if wd["added"] in n["label"] and n["w"] > 0 and n["h"] > 0]
+    assert boxes, (f"no box carries the message; nodes were "
+                   f"{[(n['label'][:30], n['w'], n['h']) for n in ns if n['label']][:16]}; frame {shot}")
+    box = min(boxes, key=lambda n: n["w"] * n["h"])
+    assert box["x"] >= 0 and box["x"] + box["w"] <= w, (
+        f"the undo bar runs past the {w}px viewport: {box}; frame {shot}")
+    assert box["y"] + box["h"] <= h, (
+        f"the undo bar is below the bottom of the {h}px screen: {box}; frame {shot}")
+
+    a.click_label(wd["undo"])
+    a.page.wait_for_timeout(800)
+    shot2 = a.shot(f"/downloads/scene_undone_{lang}{w}.png",
+                   proves=f"the same screen after Undo, at {w} in {lang}")
+    assert _scene_count(a.home) == 1, (
+        f"Undo said nothing and changed nothing: the project still has 2 scenes; frame {shot2}")
+    assert wd["added"] not in a.texts(), (
+        f"the undo bar is still on screen after it was used: {a.texts()[:400]}; frame {shot2}")

@@ -1699,3 +1699,22 @@ The hook switch, same screen, allowlist 24 -> 23. 38 characters in English, 22 i
 the frame shows it on one line at 360 in both languages (`hook_switch_en360.png`, `hook_switch_ar360.png`).
 The English 360 case exists because a long Latin label is the easier way to reach a wrap, and its absence was
 the gap the earlier chunk's test had.
+
+## 2026-12-07 - the undo bar after adding a scene (allowlist 23 -> 22), and a dead string
+
+`scene_added` is now covered: tests/browser/test_scene_edits.py opens a seeded project, goes to the scene
+editor, taps Add scene, and asserts three things - the project file really gained a scene (2 on disk), the
+undo bar says so, and the bar's Undo takes it back (1 on disk again, bar gone). Three cases: 360 Arabic, 360
+English, 1440 English. `scene_added_ar360.png` shows the bar: "تمت إضافة مشهد" with the Undo button beside it,
+inside the 360 viewport.
+
+Two things the frames showed:
+
+* every structural edit re-renders the whole edit view, and the view comes back at the top. A user who was at
+  the bottom (where Add scene lives) is thrown to the top and has to scroll back. Not fixed; it is why the
+  undo bar is visible at all in the 360 frame.
+* `last_scene` is dead code. The delete button is built with `disabled=len(scenes) <= 1`, so with one scene
+  left the tap never fires `del_scene` and the message never appears; tests/test_ui.py:718 asserts that
+  disabled state. Its allowlist reason ("the delete path is unit-tested, the message is not asserted") was
+  therefore wrong. The entry now says it is unreachable, and the choice is either to make the button live so
+  it explains itself, or to delete the string and the branch with it.

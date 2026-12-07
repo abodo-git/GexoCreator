@@ -47,8 +47,11 @@ ALLOWED = {
     "resume_hint": "shown when a project stopped before its video; no browser test seeds a half-finished project",
     # sentences beside a control that is itself asserted
     "link_help": "the line under the credential fields; the form is asserted, the sentence is not",
-    "last_scene": "the refusal when the last scene is deleted; the delete path is unit-tested, the message is not asserted",
-    "scene_added": "the confirmation after adding a scene; the scene editor is walked, this message is not asserted",
+    # not "the message is not asserted" - the message cannot be reached at all. The delete button on the
+    # scene row is built with disabled=len(scenes) <= 1 (gexocreator/ui/app.py), so with one scene left the
+    # tap never fires del_scene, and tests/test_ui.py asserts that button is disabled. The string is dead
+    # until either the button is made live to explain itself or the string is deleted with the branch.
+    "last_scene": "unreachable: the delete button is disabled when one scene is left, so this message never shows",
 }
 
 
