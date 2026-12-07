@@ -1795,3 +1795,10 @@ Measured so far (per-file seconds, stored keyed by a hash of each file): changes
 demo_switch 65, publish_fold 63, edit_scroll 57, link_dialog 57, first_run 43, open_failed 43, line_breaks 42,
 broken_project 33, fallback_notice 33, row_cluster 31, last_row_clears_the_nav 15, settings_form 31, and four
 files heavier than a window: scene_edits, schedule_words, screens, snackbar_scroll.
+
+**Rule: size a timeout for the report, not for the work.** A window that ends exactly when the work would
+have ended leaves no room for the line saying what happened, and a call that prints nothing reads as nothing
+to report rather than as a failure. Both of this runner's quiet failures came from that: a shard timing out at
+112 s inside a 120 s call, and a summary parser that read "3 failed, 272 passed" as a pass. Whatever runs a
+long job must have room, in the same call, to say how it went - and must say something even when it says
+nothing happened.
