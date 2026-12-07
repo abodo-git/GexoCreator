@@ -576,7 +576,6 @@ def main(page: ft.Page):
         names = {"script": "step_script", "voice": "step_voice", "video": "step_video"}
         order = ["script", "voice", "video"]
         st.pop("render_problem", None)
-        st.pop("resume_project", None)
         if bar is not None:
             bar.visible = True; bar.value = 0
         if status is not None:
@@ -820,15 +819,6 @@ def main(page: ft.Page):
                         logo_path=config.load_settings().get("logo_path", ""))
             run_project(p, bar, status, int(nscenes.value), fb_line)
         btn.on_click = go
-        if st.get("resume_project"):
-            rp = st["resume_project"]
-            notice.controls = [ft.Container(
-                content=ft.Column([dir_text(rp.title or rp.idea, is_rtl(st["lang"]), size=14),
-                                   ft.Text(L("resume_hint"), size=12),
-                                   ft.FilledButton(L("continue"), icon=ft.Icons.PLAY_ARROW,
-                                                   on_click=lambda e, rp=rp: run_project(rp))], spacing=6),
-                padding=CARD_PAD, border_radius=10, bgcolor=ft.Colors.with_opacity(0.10, ft.Colors.BLUE))]
-            notice.visible = True
         if st.get("render_problem"):
             notice.controls = list(notice.controls) + [
                 problem_card(st["render_problem"],
