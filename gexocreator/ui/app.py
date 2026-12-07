@@ -531,7 +531,12 @@ def main(page: ft.Page):
                 ft.PopupMenuItem(content=ft.Text(L("delete")), icon=ft.Icons.DELETE_OUTLINE, on_click=rm)])
             ui_rtl = is_rtl(st["lang"])
             shot = poster_src(p)
-            rows.append(ft.ListTile(title=dir_text(p.title or p.idea, ui_rtl),
+            # one line, always. ListTile switches to its three-line layout when a title wraps, and that
+            # layout is taller and spaces the subtitle further from the title, so a list of projects read
+            # as rows of two different sizes (64 px and 108 px at 430 wide, pitch 18 against 26). The row
+            # is scanned, so it keeps one size; the whole title is one tap away on the detail screen.
+            rows.append(ft.ListTile(title=dir_text(p.title or p.idea, ui_rtl, max_lines=1,
+                                                  overflow=ft.TextOverflow.ELLIPSIS),
                                     # no "Stage:" label: with it the line was 240px against the card's 180,
                                     # so it wrapped and the separator was left alone at the end of the line.
                                     # The value says what it is ("Video ready"), and without the label the
