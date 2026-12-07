@@ -166,6 +166,60 @@ class SceneRenderer:
             lines.append(cur)
         return lines
 
+    def _balanced_caption(self, words, f, max_w, k):
+        """Split one caption chunk into k lines of nearly equal width, or None to keep the greedy wrap.
+
+        Greedy filling leaves the last line with whatever did not fit, so a caption can read
+        "This scene explains one part of" / "three": nothing is clipped and nothing collides, but a viewer
+        reads a one-word line as a mistake. Among the splits into the same number of lines that fit the
+        frame, this keeps the one with no widow (a last line under half the widest, or a single word when
+        the chunk could have given it company), no line that ends on a word the next line needs, and then
+        the smallest spread between the widest and the narrowest line. Returns word lists, in order, so the
+        karaoke highlight keeps walking the chunk from its first word to its last; None when no such split
+        exists, and the caller keeps the greedy wrap rather than growing the pill."""
+        n = len(words)
+        if k < 2 or n < k or n > 14:
+            return None
+        widths = {}
+        def line_w(i, j):
+            if (i, j) not in widths:
+                widths[(i, j)] = f.getlength(shape(" ".join(words[i:j]), self.rtl))
+            return widths[(i, j)]
+        best = None
+        for mask in range(1 << (n - 1)):
+            cuts = [0] + [j + 1 for j in range(n - 1) if mask >> j & 1] + [n]
+            if len(cuts) - 1 != k:
+                continue
+            ws = [line_w(cuts[i], cuts[i + 1]) for i in range(k)]
+            if max(ws) > max_w:
+                continue
+            if any(bound_break(words, c, self.rtl) for c in cuts[1:-1]):
+                continue
+            widest, thinnest = max(ws), min(ws)
+            last_words = cuts[-1] - cuts[-2]
+            widow = last_words < 2 or ws[-1] < 0.5 * widest
+            score = (1 if widow else 0, round(widest - thinnest), round(widest))
+            if best is None or score < best[0]:
+                best = (score, cuts)
+        if best is None or best[0][0]:
+            return None                      # no widow-free split: leave the wrap alone
+        cuts = best[1]
+        return [words[cuts[i]:cuts[i + 1]] for i in range(k)]
+
+    def _caption_lines(self, words, f, max_w, max_lines):
+        """The caption's lines: a greedy wrap, then a balanced break when that wrap fits the cap.
+
+        Balancing only ever redistributes the same words over the same number of lines, so it cannot make
+        the pill taller than the cap or wider than the frame; when no widow-free split exists the greedy
+        wrap stands. The words come back in their original order, so the karaoke highlight still walks the
+        chunk from its first word to its last."""
+        lines = self._wrap(words, f, max_w)
+        if 1 < len(lines) <= max_lines:
+            balanced = self._balanced_caption(words, f, max_w, len(lines))
+            if balanced is not None:
+                lines = balanced
+        return lines
+
     def _motif(self, d, style, t, accent):
         """Per-style animated background motif (kept low-contrast so text stays readable)."""
         W, H = self.W, self.H
@@ -578,13 +632,13 @@ class SceneRenderer:
         f = font(size0, "bold")
         words = [w for w, _, _ in chunk]
         max_w = W * 0.84
-        lines = self._wrap(words, f, max_w)
         # the layout reserves room for this many lines above the caption's bottom edge; a chunk of
         # very long words that wraps further would grow the pill up into the bars
         max_lines = 3 if H > W else 2
+        lines = self._caption_lines(words, f, max_w, max_lines)
         while len(lines) > max_lines and f.size > int(size0 * 0.62):
             f = font(f.size - 2, "bold")
-            lines = self._wrap(words, f, max_w)
+            lines = self._caption_lines(words, f, max_w, max_lines)
         if len(lines) > max_lines:
             # still too tall: show the lines around the word being spoken, not the whole chunk
             first, n_seen = 0, 0
