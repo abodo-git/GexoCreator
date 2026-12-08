@@ -126,3 +126,29 @@ def test_the_arabic_cap_sentence_ends_at_the_model_role_not_its_id():
     assert "10" in ar, ar
     en = friendly(e, "en")
     assert "gemini-3.8-flash-tts" in en, en
+
+
+def test_a_spent_text_model_is_not_offered_a_voice_switch():
+    """نصٌّ انتهت حصته اليوم ليس سؤال تحويل صوت: زر "تحويل موديل الصوت" لا يصلح شيئاً، لأن الرفض جاء من
+    نداء النص. البطاقة كانت تعرض تحويلاً إلى صوت لا علاقة له بالفشل، وهو أسوأ من لا شيء."""
+    from gexocreator.core import errors
+    from gexocreator.core.gemini import QuotaError
+
+    e = QuotaError("HTTP 429: limit: 20, model: gemini-3.8-flash", 1550.0,
+                   limit=20, model="gemini-3.8-flash", per_day=True)
+    assert errors.switch_offer(e, [0] * 4, "gemini-3.8-flash") == {}
+    # وصوتٌ منتهٍ يبقى يعرض التحويل إلى الصوت الآخر
+    v = QuotaError("HTTP 429: limit: 10, model: gemini-3.8-flash-tts", 1550.0,
+                   limit=10, model="gemini-3.8-flash-tts", per_day=True)
+    assert errors.switch_offer(v, [0] * 4, "gemini-3.8-flash-tts")["button"]
+
+
+def test_a_spent_text_model_is_not_offered_a_voice_switch_even_with_a_voice_pinned():
+    """الشكل الذي تناديه الشاشة فعلاً: المشروع مثبّت على صوت، والرفض جاء من نداء النص. التحويل المعروض
+    هنا يغيّر الصوت ولا يمسّ النص الذي فشل، فيجب ألّا يُعرض."""
+    from gexocreator.core import errors
+    from gexocreator.core.gemini import QuotaError
+
+    e = QuotaError("HTTP 429: limit: 20, model: gemini-3.8-flash", 1550.0,
+                   limit=20, model="gemini-3.8-flash", per_day=True)
+    assert errors.switch_offer(e, [0] * 4, "gemini-3.8-flash-tts") == {}

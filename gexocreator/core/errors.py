@@ -238,6 +238,11 @@ def switch_offer(exc, scenes, pinned: str, caps=None, lang: str = "en") -> dict:
         return {}
     if not pinned:
         return {}
+    # النموذج الذي رفض هو ما يحدّد نوع السؤال، لا ما ثُبّت عليه المشروع: مشروع مثبّت على صوت يمكن أن
+    # يرفضه النص (الحصة واحدة للمفتاح). وتحويل الصوت لا يمسّ نداء النص الذي فشل، فلا يُعرض.
+    failed = getattr(exc, "model", "") or pinned
+    if failed not in VOICE_MODELS or pinned not in VOICE_MODELS:
+        return {}
     other = other_tts_model(pinned)
     if not other:
         return {}
