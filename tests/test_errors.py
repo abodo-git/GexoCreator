@@ -110,3 +110,19 @@ def test_the_fallback_notice_says_why_and_what_is_next_in_both_languages():
     why, ids = fallback_notice("gemini-3.8-flash", busy, "gemini-3.6-flash", "ar").split("\n")
     assert not any("a" <= ch.lower() <= "z" for ch in why), why
     assert not any("\u0600" <= ch <= "\u06ff" for ch in ids), ids
+
+
+def test_the_arabic_cap_sentence_ends_at_the_model_role_not_its_id():
+    """على 360 ينكسر معرّف الموديل داخل الجملة العربية في منتصفه: "gemini-3.8-" ثم "flash-tts."، وهو
+    سطر يصعب قراءته. فالجملة تنتهي بدور النموذج، والاسم يبقى في سطر العرض وحده، حيث لا ينكسر.
+    في الإنجليزية يبقى الاسم: هناك يجلس كاملاً في آخر سطر من الجملة، فلا سبب لإزالته."""
+    from gexocreator.core.gemini import QuotaError
+
+    e = QuotaError("HTTP 429: limit: 10, model: gemini-3.8-flash-tts", 1550.0,
+                   limit=10, model="gemini-3.8-flash-tts", per_day=True)
+    ar = friendly(e, "ar")
+    assert "gemini-3.8-flash-tts" not in ar, ar
+    assert "للنموذج الحالي" in ar, ar
+    assert "10" in ar, ar
+    en = friendly(e, "en")
+    assert "gemini-3.8-flash-tts" in en, en
