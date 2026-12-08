@@ -169,6 +169,37 @@ def _next_live_voice(backend, spent: str) -> str:
     return next((m for m in chain if m != spent and not spent_until(m)), "")
 
 
+def stage_proof(p: Project, backend, on_fallback=None) -> Project:
+    """One language-only pass between the writer and the voice.
+
+    What gets voiced and captioned is the corrected text, never the draft: a wrong word reaches the voice and
+    the burned captions and cannot be fixed afterwards. The writer's own line stays on the scene as
+    draft_narration, so a proofread that changed the meaning can be seen rather than argued about. A proofread
+    that fails, or comes back the wrong shape, is not a failed project: the draft is used and the notice says
+    so. A half-applied proofread would be worse than none, so a bad row rejects the whole answer."""
+    if not hasattr(backend, "proofread") or not p.scenes:
+        return p
+    payload = {"scenes": [{"title": sc.title, "narration": sc.narration, "bullets": list(sc.bullets)}
+                          for sc in p.scenes]}
+    try:
+        fixed = backend.proofread(payload, p.lang)
+    except Exception:
+        fixed = None
+    rows = (fixed or {}).get("scenes") or []
+    ok = len(rows) == len(p.scenes) and all(isinstance(r, dict) and (r.get("narration") or "").strip() for r in rows)
+    if not ok:
+        if on_fallback:
+            on_fallback("", "proof_failed", "")
+        return p
+    for sc, row in zip(p.scenes, rows):
+        sc.draft_narration = sc.narration
+        sc.narration = row["narration"].strip()
+        if isinstance(row.get("bullets"), list) and row["bullets"]:
+            sc.bullets = [str(b) for b in row["bullets"]]
+    p.proofed = True
+    return p
+
+
 def stage_voice(p: Project, backend, workdir: str, progress=None, cache_dir: str = "", save=None,
                 on_fallback=None) -> Project:
     """Narrate every scene. With a cache_dir the audio is keyed by the backend, the voice and the exact
@@ -269,6 +300,9 @@ def run_all(p: Project, workdir: str, demo=False, progress=None, n_scenes=5, cac
     save = lambda: naming.save_project(p, workdir)
     if p.stage == "new":
         stage_script(p, b, n_scenes); save()
+    if p.stage == "script" and not getattr(p, "proofed", False):
+        # مرة واحدة: مشروع عاد إلى هذه المرحلة لا يُراجع نصه من جديد
+        stage_proof(p, b, on_fallback=on_fallback); save()
     if p.stage == "script":
         stage_voice(p, b, workdir, pr("voice"), cache_dir=cache_dir or os.path.join(workdir, CACHE), save=save,
                     on_fallback=on_fallback)

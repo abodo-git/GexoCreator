@@ -211,6 +211,20 @@ word for word, and the first scene's title is its shortest form (max 6 words). T
 delivers on the hook at once. The last scene ends with one short call to action."""
 
 
+PROOF_PROMPT = """You are a copy editor. The JSON below is the script of a short video in {lang_name}.
+Fix ONLY language: spelling, grammar and agreement, and any sentence that is broken or unfinished.
+Keep the meaning of every sentence. Keep the same number of scenes, the same keys and the same JSON shape.
+Do not add, remove or reorder scenes, do not shorten for style, do not rewrite what is already correct.
+Return JSON only, with exactly the same structure.
+
+{payload}
+"""
+
+
+def build_proof_prompt(payload: str, lang: str) -> str:
+    return PROOF_PROMPT.format(lang_name="Arabic" if lang == "ar" else "English", payload=payload)
+
+
 def build_script_prompt(idea, lang, tone, n_scenes=5, hook=False, note=""):
     return SCRIPT_PROMPT.format(idea=idea, lang_name="Arabic" if lang == "ar" else "English", tone=tone, n=n_scenes,
                                 hook_field=HOOK_FIELD if hook else "", hook_rules=HOOK_RULES if hook else "",
@@ -461,6 +475,35 @@ class GeminiBackend:
         except (KeyError, IndexError, ValueError) as e:
             raise GeminiError(f"bad script response: {e}")
 
+    def proofread(self, script: dict, lang: str) -> dict:
+        """One language-only pass over the writer's script, before anything is voiced or captioned.
+
+        Measured on a real run: the writer produced "الميالتونين" beside "الميلاتونين" in one scene, "غلباً"
+        for "غالباً" and a clause with no verb. A wrong word reaches the voice and the burned captions and
+        cannot be fixed afterwards, so the correction has to happen between the two."""
+        prompt = build_proof_prompt(json.dumps(script, ensure_ascii=False), lang)
+        text_models, _ = self._models()
+        said = {}
+
+        def call(m):
+            r = _post(m, self.key, {
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {"responseMimeType": "application/json"}})
+            said["model"] = m
+            said["usage"] = r
+            return r
+
+        attempts = []
+        r = _first_ok(text_models, call, attempts=attempts, notice=self._notice)
+        self._remember("proofread", said.get("model", ""), said.get("usage") or {})
+        self._keep_attempts(attempts)
+        try:
+            txt = r["candidates"][0]["content"]["parts"][0]["text"]
+            return json.loads(txt.strip().strip("`").replace("json\n", "", 1) if txt.strip().startswith("```") else txt)
+        except (KeyError, IndexError, ValueError) as e:
+            raise GeminiError(f"bad proofread response: {e}")
+
+
     def tts(self, text: str, voice: str, out_wav: str) -> float:
         _, tts_models = self._models()
         said = {}
@@ -494,6 +537,10 @@ class GeminiBackend:
 
 class MockBackend:
     """Offline backend: deterministic script, tone-based speech stand-in with realistic duration."""
+
+    def proofread(self, script: dict, lang: str) -> dict:
+        return script          # the stand-in writer cannot misspell, so there is nothing to correct
+
 
     def script(self, idea: str, lang: str, tone: str, n_scenes: int = 5, hook: bool = False, note: str = "") -> dict:
         d = self._script(idea, lang, n_scenes)

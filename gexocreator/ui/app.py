@@ -604,7 +604,8 @@ def main(page: ft.Page):
             """Says a model was swapped while it is happening: which one, why, and what is being tried.
             The line stays in st so the finished screen can still say it. A fallback the user only learns
             about afterwards is the silence that made "why did my script come from 3.6" unanswerable."""
-            text = fallback_notice(model, reason, nxt, st.get("lang", "en"))
+            # مراجعة اللغة ليست تبديل موديل: لا "من → إلى" فيها، والجملة تقول ما حدث للنص
+            text = L("proof_failed") if reason == "proof_failed" else fallback_notice(model, reason, nxt, st.get("lang", "en"))
             st["fallback_notice"] = text
             # Its own line, not the status line: the very next progress tick rewrites that one, so a
             # notice written there was on screen for milliseconds and the frame test could not find it.

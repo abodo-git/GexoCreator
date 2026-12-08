@@ -624,3 +624,79 @@ def test_a_spent_voice_with_nothing_live_left_still_stops_and_leaves_the_card(tm
     p.scenes = [Scene(narration="سطر")]
     with _pytest.raises(QuotaError):
         pipeline.stage_voice(p, B(), str(tmp_path))
+
+
+def test_the_proofread_pass_corrects_what_gets_voiced_and_keeps_the_draft(tmp_path):
+    """ما يُسجَّل ويُكتب في الكابشن هو النص المصحَّح، لا المسودة، والمسودة تبقى على المشهد ليُرى ما غيّرته
+    المراجعة."""
+    from gexocreator.core.pipeline import stage_proof
+    from gexocreator.core.project import Project, Scene
+
+    class B:
+        def proofread(self, script, lang):
+            rows = [dict(s) for s in script["scenes"]]
+            rows[0]["narration"] = "نص مصحَّح"
+            rows[0]["bullets"] = ["نقطة مصحَّحة"]
+            return {"scenes": rows}
+
+    p = Project(title="proof", idea="x", lang="ar")
+    p.scenes = [Scene(narration="نص بخطأ", bullets=["نقطة"]), Scene(narration="سطر سليم")]
+    stage_proof(p, B())
+    assert p.proofed is True
+    assert p.scenes[0].narration == "نص مصحَّح", p.scenes[0].narration
+    assert p.scenes[0].draft_narration == "نص بخطأ", p.scenes[0].draft_narration
+    assert p.scenes[0].bullets == ["نقطة مصحَّحة"]
+    assert p.scenes[1].narration == "سطر سليم" and p.scenes[1].draft_narration == "سطر سليم"
+
+
+def test_a_failed_proofread_keeps_the_writers_text_and_says_so(tmp_path):
+    """مراجعة تفشل ليست مشروعاً فاشلاً: يبقى نص الكاتب، واللافتة تقول إن المراجعة لم تصل."""
+    from gexocreator.core.i18n import t
+    from gexocreator.core.pipeline import stage_proof
+    from gexocreator.core.project import Project, Scene
+
+    said = []
+
+    class B:
+        def proofread(self, script, lang):
+            raise RuntimeError("HTTP 503: busy")
+
+    p = Project(title="fail", idea="x", lang="ar")
+    p.scenes = [Scene(narration="نص الكاتب")]
+    stage_proof(p, B(), on_fallback=lambda m, why, nxt: said.append(why))
+    assert p.scenes[0].narration == "نص الكاتب"
+    assert p.proofed is False
+    assert said == ["proof_failed"], said
+    # والجملة التي تظهر في اللافتة موجودة بالعربية والإنجليزية
+    assert t("en", "proof_failed") == "The proofread pass did not answer, so the writer's own wording was used."
+    assert t("ar", "proof_failed") == "لم تصل مراجعة اللغة، فاستُخدم نص الكاتب كما هو."
+
+
+def test_a_half_proofread_is_rejected_whole(tmp_path):
+    """ردٌّ ناقص الصفوف أو بصف فارغ لا يُطبَّق نصفه: نصف تصحيح أسوأ من لا شيء."""
+    from gexocreator.core.pipeline import stage_proof
+    from gexocreator.core.project import Project, Scene
+
+    class B:
+        def proofread(self, script, lang):
+            return {"scenes": [{"narration": "سطر أول مصحَّح"}]}      # صف واحد لثلاثة مشاهد
+
+    p = Project(title="half", idea="x", lang="ar")
+    p.scenes = [Scene(narration="أ"), Scene(narration="ب"), Scene(narration="ج")]
+    stage_proof(p, B())
+    assert [s.narration for s in p.scenes] == ["أ", "ب", "ج"]
+    assert p.proofed is False
+
+
+def test_a_resumed_project_does_not_get_proofread_twice(tmp_path):
+    """المراجعة مرة واحدة لكل نص: مشروع أُعيد فتحه بعد التصحيح لا يُراجع من جديد، وإلا غيّر النص بعد أن سُجّل."""
+    from gexocreator.core.project import Project, Scene
+
+    p = Project(title="resume", idea="x", lang="ar", stage="script", proofed=True)
+    p.scenes = [Scene(narration="نص مصحَّح", draft_narration="نص بخطأ")]
+    path = str(tmp_path / "project.json")
+    p.save(path)
+    back = Project.load(path)
+    assert back.proofed is True
+    assert back.scenes[0].narration == "نص مصحَّح"
+    assert back.scenes[0].draft_narration == "نص بخطأ"

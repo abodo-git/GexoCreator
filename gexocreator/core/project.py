@@ -17,6 +17,7 @@ class Scene:
     pause: float = 0.0             # extra silent seconds after the narration, before the next scene
     image_path: str = ""           # optional background picture (cover-fit, darkened)
     voice_model: str = ""          # which model actually voiced this line: "" until it is voiced
+    draft_narration: str = ""      # the writer's own line, kept when the proofread pass changed it
 
 
 @dataclass
@@ -41,6 +42,7 @@ class Project:
     music: str = "calm"            # calm | upbeat | off
     music_volume: float = 1.0      # multiplies the music level: 0.6 low, 1.0 normal, 1.6 loud
     stage: str = "new"             # new | script | voice | video | done
+    proofed: bool = False          # the language pass ran on this script (it runs once)
     backend: str = ""              # which backend made it: gemini (real) | stand-in (offline mock)
     created: float = field(default_factory=time.time)
 
