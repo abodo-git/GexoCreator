@@ -123,12 +123,16 @@ def test_no_switch_button_when_the_other_model_cannot_take_the_lines(app_factory
     says the other model cannot do it today and there is no button to press - read on pixels, because the
     sentence and the button are two separate controls and the sentence alone is not the promise."""
     def seed(home):
+        import time as _t
         os.makedirs(os.path.join(home, "secrets"), exist_ok=True)
         with open(os.path.join(home, "secrets", "gemini_key"), "w") as f:
             f.write("stub-key")
+        # الصوت الحالي منتهٍ، والآخر سعته 10 أسطر والمشروع 12: البطاقة التي تُقاس هي بطاقة الصوت
+        # المنتهي مع سبب رفض التحويل. الحالة التي يُرفض فيها كل صوت تنتهي ببطاقة أخرى بلا تحويل أصلاً.
         with open(os.path.join(home, "settings.json"), "w") as f:
             json.dump({"ui_lang": "en", "text_model": "", "tts_model": "",
-                       "tts_caps": {OTHER: 10}}, f)
+                       "tts_caps": {OTHER: 10},
+                       "tts_bench": {"gemini-3.8-flash-tts": _t.time() + 3600}}, f)
         p = seed_project(home, title="Tight project", stage="script",
                          voice_model="gemini-3.8-flash-tts")
         from gexocreator.core.project import Project, Scene
@@ -141,7 +145,7 @@ def test_no_switch_button_when_the_other_model_cannot_take_the_lines(app_factory
     a.click_label("Tight project")
     assert a.wait_for_text("stopped before its video"), a.texts()[:400]
     a.click_label("Continue")
-    assert a.wait_for_text("daily limit for this key is used up", timeout=40), a.texts()[:600]
+    assert a.wait_for_text("no requests left today", timeout=40), a.texts()[:600]
 
     a.page.wait_for_timeout(1500)
     texts = " ".join(n["label"] for n in a.nodes() if n["label"])
