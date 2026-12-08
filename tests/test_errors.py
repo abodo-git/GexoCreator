@@ -1,6 +1,6 @@
 import re
 
-from gexocreator.core.errors import classify, friendly
+from gexocreator.core.errors import ERR, classify, friendly
 
 
 def test_classify():
@@ -10,7 +10,11 @@ def test_classify():
     assert classify(RuntimeError("network: [Errno -2]")) == "net"
     assert classify(RuntimeError("ffmpeg not found on PATH")) == "ffmpeg"
     assert classify(ValueError("boom")) == "other"
-    assert "boom" in friendly(ValueError("boom")) and friendly(RuntimeError("HTTP 401"), "ar") != friendly(RuntimeError("HTTP 401"), "en")
+    # The card never carries the exception's own words: an internal message printed itself into an Arabic
+    # card once, and it read as a program that broke rather than one that ran out of an allowance.
+    assert "boom" not in friendly(ValueError("boom"))
+    assert friendly(ValueError("boom")) == ERR["en"]["other"]
+    assert friendly(RuntimeError("HTTP 401"), "ar") != friendly(RuntimeError("HTTP 401"), "en")
 
 
 def test_the_messages_say_what_to_do_and_retry_resumes():

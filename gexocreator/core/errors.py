@@ -204,6 +204,7 @@ def friendly(exc, lang="en") -> str:
         if model in VOICE_MODELS:
             return words["model_gone_voice"]
         return words["model_gone_text"].format(model=model)
+    log_error(exc, k)
     msg = ERR.get(lang, ERR["en"])[k]
     if k == "quota_wait":
         # Only a spent daily allowance comes back at a clock time. A per-minute burst limit is a short
@@ -214,7 +215,30 @@ def friendly(exc, lang="en") -> str:
         msg = msg.format(seconds=int(round(exc.retry_after)))
     if k in ("quota", "quota_wait"):
         msg = _with_cap(msg, exc, lang)
-    return msg if k != "other" else f"{msg}: {str(exc)[:160]}"
+    # The card never carries the exception's own words. Measured on the browser gate: an internal
+    # RuntimeError printed itself into an Arabic card as "حدث خطأ: no voice model could read this project
+    # today", which reads as a program that broke rather than one that ran out of a daily allowance. The
+    # sentence says what happened and what to do; the detail is in the log.
+    return msg
+
+
+def log_error(exc, kind: str = "") -> str:
+    """Write the technical detail of a failure where a person can read it, and return where.
+
+    A card is a sentence for the user; this is the other half of the same event. It never raises: a failure
+    to log must not turn one visible problem into two."""
+    import datetime as dt
+    import traceback
+    try:
+        from .config import path
+        target = path("errors.log")
+        stamp = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        body = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))[-2000:]
+        with open(target, "a", encoding="utf-8") as f:
+            f.write(f"{stamp} [{kind or 'error'}] {type(exc).__name__}: {str(exc)[:500]}\n{body}\n")
+        return target
+    except Exception:
+        return ""
 
 
 def _with_cap(msg: str, exc, lang: str) -> str:

@@ -259,7 +259,10 @@ def stage_voice(p: Project, backend, workdir: str, progress=None, cache_dir: str
             if save:
                 save()
     else:
-        raise RuntimeError("no voice model could read this project today")
+        # ليس عطلاً: حصة اليوم انتهت. الرسالة التي تصل البطاقة تقول ذلك وتقول متى تعود، ولا تسمّي موديلاً
+        # لم يختره المستخدم، ولا تترك استثناءً داخلياً يطبع نفسه في واجهة عربية.
+        from .gemini import SpentVoice
+        raise SpentVoice("no voice model could read this project today", model=p.voice_model or "")
     p.stage = "voice"
     return p
 
