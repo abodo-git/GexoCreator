@@ -22,8 +22,10 @@ def _state(u, groups, passed):
     head = "27ee173"
     state = {"head": "tree-9bcec00e726b", "split": {}, "shards": {head: {}}}
     for group, n in zip(groups, passed):
+        # "expected" is part of the record now: a shard is green only if it ran the number of tests it
+        # holds, so a fixture that leaves it out describes a shard that is green by accident
         state["shards"][head][u._key(group)] = {
-            "passed": n, "failed": 0, "skipped": 0, "seconds": 91.9, "returncode": 0}
+            "passed": n, "failed": 0, "skipped": 0, "seconds": 91.9, "returncode": 0, "expected": n}
     return state, head
 
 

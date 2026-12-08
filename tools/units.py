@@ -28,10 +28,14 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATE = os.path.join(ROOT, ".units-state.json")
 GLOB = "test_*.py"          # which suite: the unit files by default, the browser files with --browser
 SHARD_SECONDS = 100         # what one shard is aimed at, comfortably inside a 120 s call
-SHARD_TIMEOUT = 95          # a group that needs longer than this is split, not retried
+SHARD_TIMEOUT = 95          # the most a shard is ever allowed, whatever window it was given
                             # the call cap here is 120 s: a shard that timed out at 112 left no room for
-                            # the summary, so the whole call looked empty. 95 leaves room for the split and
-                            # the line that says what happened.
+                            # the summary, so the whole call looked empty.
+WINDOW = 110                # seconds this call has, minus what the summary needs. --window lowers it.
+                            # The shard timeout is derived from it (window - 15) instead of being fixed,
+                            # because a shard timeout longer than the window means the window kills the
+                            # run mid-shard and the work is thrown away: measured here, that cost a whole
+                            # window after every source change and made the browser gate unreachable.
 UNKNOWN = 15                # a file with no measured cost yet
 GROWTH = 1.35               # a file edited since it was measured is assumed to have grown, not stayed
 MEASURE_TIMEOUT = 80        # a file that needs longer is "heavier than a window" and gets split by test id
@@ -134,17 +138,69 @@ def _cost(state, path):
     return seconds if rec.get("hash") == _hash(path) else seconds * GROWTH
 
 
-def _shards(state):
-    """Files grouped so each group's measured cost lands under SHARD_SECONDS. Greedy, biggest first."""
+def _shards(state, seconds=SHARD_SECONDS):
+    """Files grouped so each group's measured cost lands under `seconds`. Greedy, biggest first.
+
+    `seconds` is the window actually on offer, not a constant: a plan built for 100 s shards run in a 73 s
+    window produces shards that time out and split every time, which is the cost this is here to avoid."""
     files = sorted(_files(), key=lambda f: -_cost(state, f))
     groups, load = [], []
     for f in files:
         cost = _cost(state, f)
-        if not groups or (load and load[-1] + cost > SHARD_SECONDS and len(groups) < len(files)):
+        if not groups or (load and load[-1] + cost > seconds and len(groups) < len(files)):
             groups.append([f]); load.append(cost)
         else:
             groups[-1].append(f); load[-1] += cost
     return groups, load
+
+
+def _collected(state, path):
+    """How many tests this file has, from pytest's own collection, cached by the file's own bytes.
+
+    A green is a claim about a number of tests. Without the number, a shard that ran four of its twelve
+    tests and exited 0 is indistinguishable from a shard that ran twelve - and that is the one shape of
+    false green this runner can produce on its own."""
+    rec = (state.get("collected") or {}).get(path)
+    h = _hash(path)
+    if rec and rec.get("hash") == h and isinstance(rec.get("n"), int):
+        return rec["n"]
+    ids = _nodes(path)
+    if not ids:
+        return None
+    state.setdefault("collected", {})[path] = {"hash": h, "n": len(ids)}
+    _save(state)
+    return len(ids)
+
+
+def _expected(state, group):
+    """How many tests this group is supposed to run, or None when collection could not say."""
+    if any("::" in item for item in group):
+        return len(group)
+    total = 0
+    for f in group:
+        n = _collected(state, f)
+        if n is None:
+            return None
+        total += n
+    return total
+
+
+def _ran(rec):
+    return int(rec.get("passed") or 0) + int(rec.get("failed") or 0) + int(rec.get("skipped") or 0)
+
+
+def _count_ok(state, group, rec):
+    """A recorded result counts only when it ran exactly the number of tests the group was supposed to have."""
+    want = rec.get("expected")
+    if want is None:
+        want = _expected(state, group)
+    return want is not None and _ran(rec) == want
+
+
+def _shard_timeout(window):
+    """A shard may not outlive the window it runs in: a shard timeout longer than the window means the window
+    kills the run mid-shard and that shard's work is thrown away."""
+    return int(max(20, min(SHARD_TIMEOUT, window - 15)))
 
 
 def _key(group):
@@ -237,9 +293,12 @@ def _flatten(state, group, head):
 
 
 def _group_green(state, head, group):
-    """A group is green when its own run passed, or when every part it was split into passed."""
+    """A group is green when its own run passed and ran the tests it was supposed to, or when every part it
+    was split into did. A run that exits 0 having run fewer tests than the group holds is not green: the
+    count is the only thing standing between a cut-short shard and a false green."""
     rec = state["shards"].get(head, {})
-    if rec.get(_key(group), {}).get("returncode") == 0:
+    own = rec.get(_key(group)) or {}
+    if own.get("returncode") == 0 and _count_ok(state, group, own):
         return True
     kids = state.get("split", {}).get(_key(group))
     return bool(kids) and all(_group_green(state, head, kid) for kid in kids)
@@ -272,13 +331,18 @@ def main(argv):
     budget = 100.0
     if "--budget" in argv:
         budget = float(argv[argv.index("--budget") + 1])
+    window = WINDOW
+    if "--window" in argv:
+        window = float(argv[argv.index("--window") + 1])
+    shard_timeout = _shard_timeout(window)
+    target_seconds = max(20, shard_timeout - 10)     # size shards for the window that is really on offer
     state = _load()
     head = _head()
     key = _tree_key()
     # the partition is frozen for a commit: re-sharding after every measured shard would move files between
     # groups, and a green answer for a set of files that no longer exists is not a green answer for this tree
     if state.get("groups_head") != key or not state.get("groups"):
-        groups, load = _shards(state)
+        groups, load = _shards(state, target_seconds)
         state["groups"], state["groups_head"] = groups, key
         _save(state)
     else:
@@ -348,12 +412,13 @@ def main(argv):
                 return 2
             # the partition was frozen from guesses; with real numbers it has to be rebuilt
             state["groups"], state["groups_head"] = None, None
-            groups, load = _shards(state)
+            groups, load = _shards(state, target_seconds)
             state["groups"], state["groups_head"] = groups, key
             _save(state)
 
         def green(group):
-            if done.get(_key(group), {}).get("returncode") == 0:
+            own = done.get(_key(group)) or {}
+            if own.get("returncode") == 0 and _count_ok(state, group, own):
                 return True
             kids = state.get("split", {}).get(_key(group))
             return bool(kids) and all(green(kid) for kid in kids)
@@ -372,7 +437,7 @@ def main(argv):
             known = state.get("split", {}).get(_key(group))
             if known:      # already known not to fit: go straight to the parts instead of timing out again
                 return all(ensure(kid, label + "." + str(i)) for i, kid in enumerate(known, 1))
-            result = _run(group, SHARD_TIMEOUT)
+            result = _run(group, shard_timeout)
             if result is None:
                 kids = None
                 if len(group) > 1:
@@ -390,11 +455,22 @@ def main(argv):
                 if kids:
                     state.setdefault("split", {})[_key(group)] = kids
                     _save(state)
-                    print(f"{label}: did not fit {SHARD_TIMEOUT}s, split into {len(kids)} parts")
+                    print(f"{label}: did not fit {shard_timeout}s, split into {len(kids)} parts")
                     return all(ensure(kid, label + "." + str(i)) for i, kid in enumerate(kids, 1))
-                print(f"{label}: {group[0]} did not fit {SHARD_TIMEOUT}s and has nothing to split - run it by hand")
+                print(f"{label}: {group[0]} did not fit {shard_timeout}s and has nothing to split - run it by hand")
                 return False
+            want = _expected(state, group)
+            result["expected"] = want
             done[_key(group)] = result
+            if want is None:
+                print(f"{label}: collection could not say how many tests {group[0]} holds - "
+                      f"{result['passed']} ran, count unverified, NOT green")
+                return False
+            if _ran(result) != want:
+                print(f"{label}: ran {_ran(result)} of {want} tests ({result['passed']} passed, "
+                      f"{result['failed']} failed) - a count gap is not a pass")
+                _save(state)
+                return False
             per = result.get("per_file") or {}
             if any("::" in f for f in group):
                 state.setdefault("part_seconds", {})[_key(group)] = result["seconds"]
@@ -444,9 +520,25 @@ def main(argv):
         print(f"units: {len(missing)} file(s) are in the suite but inside no recorded shard: "
               f"{' '.join(os.path.basename(f) for f in missing)} - NOT a full pass")
         return 3
+    want_all = 0
+    unknown = []
+    for g in groups:
+        n = _expected(state, g)
+        if n is None:
+            unknown.append(g[0].split("::")[0])
+        else:
+            want_all += n
+    got_all = total["passed"] + total["failed"] + total["skipped"]
+    if ran == len(groups) and total["failed"] == 0 and (unknown or got_all != want_all):
+        print(f"units: every shard ran but the count does not add up - {got_all} tests ran, "
+              f"{want_all} expected"
+              + (f", collection failed for {' '.join(sorted(set(unknown)))}" if unknown else "")
+              + " - NOT a full pass")
+        return 3
     if ran == len(groups) and total["failed"] == 0:
         print(f"units: {total['passed']} passed, 0 failed, {total['skipped']} skipped across {ran} shards "
-              f"on {key} ({head}) in {total['seconds']}s - the whole suite, every shard, same tree; {_ignoring()}")
+              f"on {key} ({head}) in {total['seconds']}s - the whole suite, every shard, same tree, "
+              f"{got_all} of {want_all} tests counted; {_ignoring()}")
         return 0
     if ran == len(groups):
         print(f"units: {total['failed']} FAILED of {total['passed'] + total['failed']} across {ran} shards on {key} ({head})")
