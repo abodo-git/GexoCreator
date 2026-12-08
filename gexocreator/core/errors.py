@@ -14,6 +14,10 @@ ERR = {
            "switch_cost": "Switch: {n} requests, every line.",
            "switch_cost_one": "Switch: 1 request, every line.",
            "switch_cost_none": "Switch: no lines yet, so nothing is re-recorded.",
+           "text_switch_cost": "Switch: 1 request, for the whole script.",
+           "text_switch_regen": "The script is written again, so the wording will differ.",
+           "text_switch_maybe": "So it may have one too.",
+           "text_switch_button": "Switch text model and write again",
            "switch_cap_known": "Its last refusal said a cap of {cap} a day.",
            "switch_cap_unknown": "Its daily cap is not published.",
            "switch_maybe_wall": "So it may hit the same wall.",
@@ -42,6 +46,10 @@ ERR = {
            "switch_cost": "التحويل: {n} طلبات لكل سطر.",
            "switch_cost_one": "التحويل: طلب واحد لكل سطر.",
            "switch_cost_none": "التحويل: لا سطور بعد، فلا شيء يُعاد تسجيله.",
+           "text_switch_cost": "التحويل: طلب واحد للنص كله.",
+           "text_switch_regen": "يُكتب السيناريو من جديد، فقد تختلف الصياغة.",
+           "text_switch_maybe": "فقد يكون له حد أيضاً.",
+           "text_switch_button": "تحويل موديل النص وإعادة الكتابة",
            "switch_cap_known": "آخر رفض منه ذكر حدا {cap} في اليوم.",
            "switch_cap_unknown": "حده اليومي غير منشور.",
            "switch_maybe_wall": "فقد يصطدم بنفس الحد.",
@@ -275,3 +283,36 @@ def switch_offer(exc, scenes, pinned: str, caps=None, lang: str = "en") -> dict:
                   words["switch_maybe_wall"] if kind == "quota_wait" else words["switch_maybe_has_one"]]
     return {"model": other, "requests": n, "cap": cap, "lines": lines, "text": " ".join(lines),
             "button": words["switch_voice"] if fits else ""}
+
+
+def text_switch_offer(exc, caps=None, lang: str = "en", available=None) -> dict:
+    """What switching this project to another TEXT model would cost, or {} when there is nothing honest.
+
+    A text model that is spent is a different question from a voice: nothing is re-recorded, the script is
+    written again from scratch, so the words will differ. That is why the offer says so instead of calling
+    itself a retry - a retry would promise the same script, and the app cannot deliver the same script.
+
+    An offer needs somewhere to go: a different text model that the key can actually use and that is not
+    already spent today. Offering a switch to the model that just refused is the same dead end wearing a
+    different coat."""
+    from .gemini import TEXT_FALLBACKS, spent_until
+
+    kind = classify(exc)
+    if kind != "quota_wait" or not getattr(exc, "per_day", False):
+        return {}
+    failed = _model_named(exc)
+    if failed not in TEXT_FALLBACKS:
+        return {}
+    pool = [m for m in (available or TEXT_FALLBACKS) if m in TEXT_FALLBACKS and m != failed]
+    other = next((m for m in pool if not spent_until(m)), "")
+    if not other:
+        return {}
+    words = ERR.get(lang, ERR["en"])
+    cap = (caps or {}).get(other)
+    lines = [words["switch_lead"], other, words["text_switch_cost"], words["text_switch_regen"]]
+    if cap:
+        lines.append(words["switch_cap_known"].format(cap=cap))
+    else:
+        lines += [words["switch_cap_unknown"], words["text_switch_maybe"]]
+    return {"model": other, "requests": 1, "cap": cap, "lines": lines, "text": " ".join(lines),
+            "button": words["text_switch_button"]}

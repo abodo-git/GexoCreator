@@ -152,3 +152,48 @@ def test_a_spent_text_model_is_not_offered_a_voice_switch_even_with_a_voice_pinn
     e = QuotaError("HTTP 429: limit: 20, model: gemini-3.8-flash", 1550.0,
                    limit=20, model="gemini-3.8-flash", per_day=True)
     assert errors.switch_offer(e, [0] * 4, "gemini-3.8-flash-tts") == {}
+
+
+def test_a_spent_text_model_offers_the_other_text_model_and_says_the_script_is_written_again(monkeypatch):
+    """نصٌّ منتهٍ: التحويل إلى موديل نص آخر يعني كتابة السيناريو من جديد، فالصياغة تختلف. البطاقة تقول
+    ذلك ولا تسمّيه إعادة محاولة، وتقول ثمنه وحدّه المجهول."""
+    from gexocreator.core import errors, gemini
+    from gexocreator.core.gemini import QuotaError
+    monkeypatch.setattr(gemini, "_COOL", {})
+
+    e = QuotaError("HTTP 429: limit: 20, model: gemini-3.8-flash", 1550.0,
+                   limit=20, model="gemini-3.8-flash", per_day=True)
+    offer = errors.text_switch_offer(e, lang="en")
+    assert offer, "a spent text model with a live alternative got no offer"
+    assert offer["model"] != "gemini-3.8-flash", offer
+    assert offer["model"] in gemini.TEXT_FALLBACKS, offer
+    assert offer["requests"] == 1, offer
+    assert "written again" in offer["text"], offer["text"]
+    assert "wording will differ" in offer["text"], offer["text"]
+    assert "not published" in offer["text"], offer["text"]
+    assert offer["button"], offer
+    ar = errors.text_switch_offer(e, lang="ar")
+    assert "يُكتب السيناريو من جديد" in ar["text"], ar["text"]
+
+
+def test_a_spent_text_model_with_no_live_alternative_gets_no_offer(monkeypatch):
+    """لا بديل حيّ: كل موديلات النص الأخرى مستهلكة اليوم. عرض زر يقود إلى موديل منتهٍ هو نفس العيب."""
+    from gexocreator.core import errors, gemini
+    from gexocreator.core.gemini import QuotaError
+    monkeypatch.setattr(gemini, "_COOL", {m: 10 ** 12 for m in gemini.TEXT_FALLBACKS})
+
+    e = QuotaError("HTTP 429: limit: 20, model: gemini-3.8-flash", 1550.0,
+                   limit=20, model="gemini-3.8-flash", per_day=True)
+    assert errors.text_switch_offer(e) == {}
+    # وحدَها واحداً حياً فيعود العرض
+    monkeypatch.setattr(gemini, "_COOL", {m: 10 ** 12 for m in gemini.TEXT_FALLBACKS
+                                          if m != "gemini-3.5-flash"})
+    assert errors.text_switch_offer(e)["model"] == "gemini-3.5-flash"
+
+
+def test_a_voice_refusal_is_not_a_text_switch_question():
+    from gexocreator.core import errors
+    from gexocreator.core.gemini import QuotaError
+    e = QuotaError("HTTP 429: limit: 10, model: gemini-3.8-flash-tts", 1550.0,
+                   limit=10, model="gemini-3.8-flash-tts", per_day=True)
+    assert errors.text_switch_offer(e) == {}
