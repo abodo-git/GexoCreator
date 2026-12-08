@@ -73,10 +73,21 @@ def stub(monkeypatch):
 
 @pytest.mark.parametrize("w,h", [(360, 800), (1440, 900)])
 def test_the_quota_card_says_what_a_switch_costs(app_factory, stub, w, h):
+    """الصوت الحالي منتهٍ والآخر ما زال متاحاً: البطاقة تقول متى تعود الحصة وتعرض التحويل بثمنه.
+
+    الحالة التي لا يبقى فيها تحويل - الصوتان منتهيان - بطاقتها أخرى: تقول إن الطلبات تعود غداً ولا
+    تعرض تحويلاً إلى صوت منتهٍ. هذا الاختبار يقيس الحالة التي يوجد فيها خيار، وهي الحالة التي يوجد
+    من أجلها سطر الثمن."""
+
     def seed(home):
+        import time as _t
         os.makedirs(os.path.join(home, "secrets"), exist_ok=True)
         with open(os.path.join(home, "secrets", "gemini_key"), "w") as f:
             f.write("stub-key")
+        # الصوت الحالي وحده منتهٍ اليوم، فالآخر ما زال خياراً حقيقياً
+        with open(os.path.join(home, "settings.json"), "w") as f:
+            json.dump({"ui_lang": "en", "text_model": "", "tts_model": "",
+                       "tts_bench": {"gemini-3.8-flash-tts": _t.time() + 3600}}, f)
         p = seed_project(home, title="Quota project", stage="script",
                          voice_model="gemini-3.8-flash-tts")
         # twelve lines: the number that decides whether the other model's cap can take the switch
@@ -90,7 +101,7 @@ def test_the_quota_card_says_what_a_switch_costs(app_factory, stub, w, h):
     a.click_label("Quota project")
     assert a.wait_for_text("stopped before its video"), a.texts()[:400]
     a.click_label("Continue")
-    assert a.wait_for_text("daily limit for this key is used up", timeout=40), a.texts()[:600]
+    assert a.wait_for_text("no requests left today", timeout=40), a.texts()[:600]
 
     a.page.wait_for_timeout(1500)
     texts = " ".join(n["label"] for n in a.nodes() if n["label"])
