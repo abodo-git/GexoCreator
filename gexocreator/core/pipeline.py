@@ -20,7 +20,7 @@ def backend_tag(backend) -> str:
     return "stand-in" if isinstance(backend, MockBackend) else "gemini"
 
 
-def get_backend(demo: bool = False, on_fallback=None):
+def get_backend(demo: bool = False, on_fallback=None, text_model: str = ""):
     key = config.get_secret("gemini_key")
     if demo:
         return MockBackend()
@@ -29,7 +29,9 @@ def get_backend(demo: bool = False, on_fallback=None):
         raise MissingKey("missing API key")
     s = config.load_settings()
     # on_fallback lets the screen say a model was swapped while it is being swapped
-    return GeminiBackend(key, s.get("text_model", ""), s.get("tts_model", ""), on_fallback=on_fallback)
+    # a project that switched writer keeps it: the setting is the default, not the law
+    return GeminiBackend(key, text_model or s.get("text_model", ""), s.get("tts_model", ""),
+                         on_fallback=on_fallback)
 
 
 GREETINGS = ("in this video", "welcome", "hello", "hi ", "hey ", "today we", "today, we", "let's talk", "i'm ", "i am ",
@@ -180,7 +182,7 @@ def run_all(p: Project, workdir: str, demo=False, progress=None, n_scenes=5, cac
             on_fallback=None) -> Project:
     """progress(step_name, fraction). Resumable: the stage the project reached is skipped, and voice
     comes back from cache_dir, so a retry after a failure or a restart does not start over."""
-    b = get_backend(demo, on_fallback)
+    b = get_backend(demo, on_fallback, getattr(p, "text_model", ""))
     pr = (lambda step: (lambda f: progress and progress(step, f)))
     if progress: progress("script", 0)
     save = lambda: naming.save_project(p, workdir)

@@ -4,7 +4,7 @@ import asyncio, copy, glob, json, os, shutil, subprocess, sys, threading, uuid
 import flet as ft
 from ..core import config
 from ..core.i18n import t, is_rtl
-from ..core.errors import classify, fallback_notice, friendly, switch_offer
+from ..core.errors import classify, fallback_notice, friendly, switch_offer, text_switch_offer
 from ..core.project import Project, Scene
 from ..core.pipeline import run_all, render_variant, MissingKey
 from ..core.gemini import VOICES, QuotaError, SpentVoice, bench, bench_snapshot, spent_until
@@ -692,7 +692,12 @@ def main(page: ft.Page):
                                         # فالزر يعيد البطاقة نفسها ولا يفعل شيئاً
                                         "no_retry": classify(ex) in ("model_gone", "spent_voice"),
                                         "offer": switch_offer(ex, p.scenes, getattr(p, "voice_model", ""),
-                                                              caps, st["lang"])}
+                                                              caps, st["lang"]),
+                                        # نصٌّ منتهٍ: موديل نص آخر يعني سيناريو جديداً، فكل سطر يُسجَّل
+                                        # من جديد أيضاً. الثمن يُحسب بعدد السطور القائمة، لا يُفترض.
+                                        "text_offer": text_switch_offer(
+                                            ex, caps, st["lang"], lines_now=len(p.scenes or []),
+                                            available=(config.load_settings().get("text_ok") or None))}
             render()
         threading.Thread(target=work, daemon=True).start()
 
@@ -710,7 +715,20 @@ def main(page: ft.Page):
         st["current"] = p
         run_project(p, bar, status, n_scenes, fb)
 
-    def problem_card(problem, retry, switch=None):
+    def switch_text(problem, bar=None, status=None, n_scenes=None, fb=None):
+        """موديل نص آخر: تحويل لا إعادة محاولة. السيناريو يُكتب من جديد، والمرحلة تعود إلى البداية، وكل
+        سطر يُسجَّل بصوت جديد لأن مفتاح الذاكرة الصوتية هو نص السطر نفسه."""
+        p = problem.get("project")
+        offer = problem.get("text_offer") or {}
+        if p is None or not offer.get("model"):
+            return
+        p.text_model = offer["model"]
+        p.stage = "new"          # بلا هذا يُعاد استخدام السيناريو القديم ولا يُكتب شيء من جديد
+        naming.save_project(p, OUT)
+        st["current"] = p
+        run_project(p, bar, status, n_scenes, fb)
+
+    def problem_card(problem, retry, switch=None, text_switch=None):
         """The failure in plain words, with a way out. Retry resumes that same project: the scenes
         it already voiced come back from the cache instead of being recorded again."""
         proj = problem.get("project")
@@ -734,6 +752,14 @@ def main(page: ft.Page):
                 # على بطاقة النموذج المسحوب التحويل هو أول زر: هو الوحيد الذي يحلّ الحالة.
                 buttons.insert(0 if gone else 1, ft.OutlinedButton(offer["button"], icon=ft.Icons.SWAP_HORIZ,
                                                                   on_click=lambda e: switch(problem)))
+        toffer = problem.get("text_offer") or {}
+        if toffer:
+            # سطور العرض، وآخرها سطر العاقبة: "يُكتب السيناريو من جديد" يجلس مباشرة فوق صف الأزرار،
+            # فالزر نفسه يمكن أن يبقى قصيراً ("تحويل موديل النص") بلا أن يفقد المعنى.
+            rows += [dir_text(line, is_rtl(st["lang"]), size=13) for line in toffer.get("lines", [])]
+            if text_switch is not None and toffer.get("button"):
+                buttons.insert(0 if gone else 1, ft.OutlinedButton(toffer["button"], icon=ft.Icons.EDIT_NOTE,
+                                                                  on_click=lambda e: text_switch(problem)))
         rows.append(ft.Row(buttons, spacing=8, wrap=True))
         return ft.Container(content=ft.Column(rows, spacing=6), padding=CARD_PAD, border_radius=10,
                             bgcolor=ft.Colors.with_opacity(0.10, ft.Colors.AMBER))
@@ -901,7 +927,8 @@ def main(page: ft.Page):
                 problem_card(st["render_problem"],
                              lambda prob: run_project(prob["project"], bar, status, int(nscenes.value), fb_banner)
                              if prob.get("project") is not None else go(None),
-                             switch=lambda prob: switch_voice(prob, bar, status, int(nscenes.value), fb_line))]
+                             switch=lambda prob: switch_voice(prob, bar, status, int(nscenes.value), fb_banner),
+                             text_switch=lambda prob: switch_text(prob, bar, status, int(nscenes.value), fb_banner))]
             notice.visible = True
         form = ft.Column([idea, idea_note, ft.Row([lang_box, aspect_box], wrap=True),
                           ft.Row([voice_box, nscenes_box], wrap=True), tone_box,
@@ -954,7 +981,8 @@ def main(page: ft.Page):
             prob = st["render_problem"]
             top.append(problem_card(prob, lambda prob: run_project(prob["project"], pbar, pstatus)
                                     if prob.get("project") is not None else None,
-                                    switch=lambda prob: switch_voice(prob, pbar, pstatus)))
+                                    switch=lambda prob: switch_voice(prob, pbar, pstatus),
+                                    text_switch=lambda prob: switch_text(prob, pbar, pstatus)))
 
         cover = cover_src(p)
         # a poster frame is the play control everywhere else in the world: the picture plays the
@@ -1269,6 +1297,10 @@ def main(page: ft.Page):
                 s0 = config.load_settings()
                 text_ok = pick_available(names, ([s0.get("text_model")] if s0.get("text_model") else []) + TEXT_FALLBACKS)
                 voice_ok = pick_available(names, ([s0.get("tts_model")] if s0.get("tts_model") else []) + TTS_FALLBACKS)
+                # ما يخدمه المفتاح فعلاً، محفوظاً: بطاقة التحويل لا تستطيع نداء الشبكة، فلا تَعِد بموديل
+                # لم يُتحقّق أنه متاح. بلا هذا السجل تعود البطاقة إلى سلسلة التطبيق وحدها.
+                s0["text_ok"], s0["tts_ok"] = list(text_ok), list(voice_ok)
+                config.save_settings(s0)
                 models_box.controls = [
                     ft.Text(f"{L('text_model_list')}: {', '.join(text_ok) or L('none_available')}", size=12),
                     ft.Text(f"{L('tts_model_list')}: {', '.join(voice_ok) or L('none_available')}", size=12)]

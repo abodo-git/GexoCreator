@@ -15,9 +15,10 @@ ERR = {
            "switch_cost_one": "Switch: 1 request, every line.",
            "switch_cost_none": "Switch: no lines yet, so nothing is re-recorded.",
            "text_switch_cost": "Switch: 1 request, for the whole script.",
+           "text_switch_cost_lines": "Switch: {n} requests: the script, then every line voiced again.",
            "text_switch_regen": "The script is written again, so the wording will differ.",
            "text_switch_maybe": "So it may have one too.",
-           "text_switch_button": "Switch text model and write again",
+           "text_switch_button": "Switch text model",
            "switch_cap_known": "Its last refusal said a cap of {cap} a day.",
            "switch_cap_unknown": "Its daily cap is not published.",
            "switch_maybe_wall": "So it may hit the same wall.",
@@ -47,9 +48,10 @@ ERR = {
            "switch_cost_one": "التحويل: طلب واحد لكل سطر.",
            "switch_cost_none": "التحويل: لا سطور بعد، فلا شيء يُعاد تسجيله.",
            "text_switch_cost": "التحويل: طلب واحد للنص كله.",
+           "text_switch_cost_lines": "التحويل: {n} طلبات: النص، ثم كل سطر بصوت جديد.",
            "text_switch_regen": "يُكتب السيناريو من جديد، فقد تختلف الصياغة.",
            "text_switch_maybe": "فقد يكون له حد أيضاً.",
-           "text_switch_button": "تحويل موديل النص وإعادة الكتابة",
+           "text_switch_button": "تحويل موديل النص",
            "switch_cap_known": "آخر رفض منه ذكر حدا {cap} في اليوم.",
            "switch_cap_unknown": "حده اليومي غير منشور.",
            "switch_maybe_wall": "فقد يصطدم بنفس الحد.",
@@ -285,7 +287,7 @@ def switch_offer(exc, scenes, pinned: str, caps=None, lang: str = "en") -> dict:
             "button": words["switch_voice"] if fits else ""}
 
 
-def text_switch_offer(exc, caps=None, lang: str = "en", available=None) -> dict:
+def text_switch_offer(exc, caps=None, lang: str = "en", available=None, lines_now: int = 0) -> dict:
     """What switching this project to another TEXT model would cost, or {} when there is nothing honest.
 
     A text model that is spent is a different question from a voice: nothing is re-recorded, the script is
@@ -309,10 +311,17 @@ def text_switch_offer(exc, caps=None, lang: str = "en", available=None) -> dict:
         return {}
     words = ERR.get(lang, ERR["en"])
     cap = (caps or {}).get(other)
-    lines = [words["switch_lead"], other, words["text_switch_cost"], words["text_switch_regen"]]
+    # الثمن الحقيقي: طلب للنص، ثم كل سطر يُسجَّل من جديد. مفتاح الذاكرة الصوتية هو نص السطر، فالصياغة
+    # الجديدة تعني أن كل سطر يفقد صوته المحفوظ. قول "طلب واحد" لمشروع له سطور يخفي معظم الفاتورة.
+    n = 1 + max(0, int(lines_now or 0))
+    cost = words["text_switch_cost"] if lines_now <= 0 else words["text_switch_cost_lines"].format(n=n)
+    lines = [words["switch_lead"], other, cost]
     if cap:
         lines.append(words["switch_cap_known"].format(cap=cap))
     else:
         lines += [words["switch_cap_unknown"], words["text_switch_maybe"]]
-    return {"model": other, "requests": 1, "cap": cap, "lines": lines, "text": " ".join(lines),
+    # سطر العاقبة ملاصق للزر: الزر نفسه قصير ("تحويل موديل النص")، فالسطر فوقه هو ما يقول إن النص
+    # يُكتب من جديد. لو فصله سطر الثمن أو الحدّ عن الزر لصار الزر يحتاج أن يحمل المعنى كله.
+    lines.append(words["text_switch_regen"])
+    return {"model": other, "requests": n, "cap": cap, "lines": lines, "text": " ".join(lines),
             "button": words["text_switch_button"]}

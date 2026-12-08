@@ -405,7 +405,7 @@ def test_a_voice_run_that_dies_keeps_the_scenes_it_already_voiced(tmp_path, monk
     p = Project(idea="x")
     pipeline.stage_script(p, MockBackend(), 3)
     dying = Flaky()
-    monkeypatch.setattr(pipeline, "get_backend", lambda demo=False, on_fallback=None: dying)
+    monkeypatch.setattr(pipeline, "get_backend", lambda demo=False, on_fallback=None, text_model="": dying)
     with pytest.raises(RuntimeError):
         pipeline.run_all(p, str(tmp_path), demo=False)
 
@@ -436,7 +436,26 @@ def test_the_project_records_which_backend_made_it(tmp_path, monkeypatch):
         def script(self, *a, **k): return MockBackend().script(*a, **k)
         def tts(self, *a, **k): return MockBackend().tts(*a, **k)
 
-    monkeypatch.setattr(pipeline, "get_backend", lambda demo=False, on_fallback=None: Realish())
+    monkeypatch.setattr(pipeline, "get_backend", lambda demo=False, on_fallback=None, text_model="": Realish())
     real = Project(idea="y")
     pipeline.run_all(real, str(tmp_path), demo=False)
     assert real.backend == "gemini"
+
+
+def test_a_project_that_switched_writer_passes_that_writer_to_the_backend(tmp_path, monkeypatch):
+    """التحويل إلى موديل نص آخر يُحفظ على المشروع، والتشغيل يمرّره إلى الخلفية بدل إعدادات التطبيق:
+    وإلا صار التحويل زينة في الواجهة بلا أثر على من يكتب النص."""
+    from gexocreator.core import pipeline
+    from gexocreator.core.project import Project
+
+    seen = {}
+
+    def fake(demo=False, on_fallback=None, text_model=""):
+        seen["text_model"] = text_model
+        raise RuntimeError("stop here: the wiring is what is under test")
+
+    monkeypatch.setattr(pipeline, "get_backend", fake)
+    p = Project(idea="a topic", text_model="gemini-3.6-flash")
+    with pytest.raises(RuntimeError):
+        pipeline.run_all(p, str(tmp_path))
+    assert seen["text_model"] == "gemini-3.6-flash", seen
