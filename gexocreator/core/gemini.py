@@ -13,6 +13,17 @@ class GeminiError(RuntimeError):
     pass
 
 
+class ModelGone(GeminiError):
+    """HTTP 404 naming a model: the name this project was recorded with no longer exists.
+
+    It is not a bug and it is not busy - it never comes back. The model is carried on the error so the
+    screen can name it and offer the only honest way out, which is the user's choice to re-record."""
+
+    def __init__(self, msg, model=""):
+        super().__init__(msg)
+        self.model = model
+
+
 class QuotaError(GeminiError):
     """HTTP 429. retry_after is the wait the API itself asked for, or None when it gave none
     (an exhausted daily quota never clears by waiting a minute).
@@ -46,7 +57,15 @@ def _wait(body):
     return None
 
 
+_MODEL_ID = re.compile(r"models/([\w.\-]+)")
+
+
 def _error(code, body):
+    if code == 404:
+        m = _MODEL_ID.search(body)
+        if m:
+            return ModelGone(f"HTTP 404: {body}", model=m.group(1))
+        return GeminiError(f"HTTP 404: {body}")
     if code == 429:
         lim = _LIMIT.search(body)
         low = body.lower()

@@ -685,7 +685,8 @@ def main(page: ft.Page):
             # the cost of the switch sits above its button, so the number is read before the tap. One short
             # line each, because a long sentence wraps and can leave one word alone on its last line.
             rows += [dir_text(line, is_rtl(st["lang"]), size=13) for line in offer.get("lines", [])]
-            if switch is not None:
+            # لا زر حين لا يتسع البديل لسطور المشروع: زر يفشل في المنتصف يترك المشروع بصوتين.
+            if switch is not None and offer.get("button"):
                 buttons.insert(1, ft.OutlinedButton(offer["button"], icon=ft.Icons.SWAP_HORIZ,
                                                     on_click=lambda e: switch(problem)))
         rows.append(ft.Row(buttons, spacing=8, wrap=True))

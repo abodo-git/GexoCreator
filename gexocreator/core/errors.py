@@ -2,6 +2,8 @@
 
 Every message says what happened and what to do next. Retry resumes the project from the last
 finished scene, so the wording promises that rather than asking for a fresh start."""
+import re
+
 from .i18n import t
 
 ERR = {
@@ -17,6 +19,8 @@ ERR = {
            "quota_reset": "Gemini's daily limit for this key is used up. It comes back at {when} (your time), and the scenes already voiced are kept. The allowance is not rolling: what is left of it ends at midnight Pacific.",
            "quota": "Gemini's daily quota looks used up. Waiting will not clear it: check the plan and billing on this key, then press Retry once it resets.",
            "quota_cap": "This key allows {limit} requests a day for {model}.",
+           "model_gone": "The model this was recorded with is no longer available: {model}. Nothing was lost - the lines already voiced are kept, and the export still uses them.",
+           "switch_wont_fit": "That model allows {cap} requests a day and this project has {n} lines, so it cannot record them today.",
            "busy": "Gemini is overloaded right now. Press Retry in a moment - the scenes already voiced are kept.",
            "net": "Lost the connection to Gemini. Check the network, then press Retry - the scenes already voiced are kept.",
            "ffmpeg": "ffmpeg is not installed or not on PATH. Install it to render video.",
@@ -37,6 +41,8 @@ ERR = {
            "quota_reset": "الحصة اليومية لهذا المفتاح انتهت. تعود في {when} بتوقيتك، والمشاهد التي سُجل صوتها محفوظة. الحصة ليست متجددة: ما يتبقى منها ينتهي عند منتصف الليل بتوقيت المحيط الهادئ.",
            "quota": "يبدو أن الحصة اليومية لـ Gemini انتهت. الانتظار لن يحلها: راجع خطة المفتاح والفوترة، ثم اضغط إعادة المحاولة بعد تجددها.",
            "quota_cap": "هذا المفتاح يسمح بـ {limit} طلباً في اليوم للنموذج {model}.",
+           "model_gone": "النموذج الذي سُجّل به هذا المشروع لم يعد متاحاً: {model}. لم يضع شيء - السطور التي سُجّل صوتها محفوظة، والتصدير يستخدمها.",
+           "switch_wont_fit": "حدّه {cap} طلباً في اليوم وهذا المشروع {n} سطراً، فلا يستطيع تسجيلها اليوم.",
            "busy": "Gemini مشغول الآن. اضغط إعادة المحاولة بعد قليل، والمشاهد التي سُجل صوتها محفوظة.",
            "net": "انقطع الاتصال بـ Gemini. راجع الشبكة ثم اضغط إعادة المحاولة، والمشاهد التي سُجل صوتها محفوظة.",
            "ffmpeg": "ffmpeg غير مثبت أو غير موجود في PATH. ثبّته لتصيير الفيديو.",
@@ -55,6 +61,8 @@ def classify(exc) -> str:
         return "ffmpeg"
     if "HTTP 401" in s or "HTTP 403" in s or "API key" in s:
         return "key"
+    if type(exc).__name__ == "ModelGone" or ("HTTP 404" in s and "is not found for api version" in low):
+        return "model_gone"
     if getattr(exc, "retry_after", None) is not None:
         return "quota_wait"
     if "HTTP 429" in s or "quota" in low or "rate limit" in low:
@@ -149,8 +157,19 @@ def fallback_notice(model: str, reason: str, nxt: str, lang: str = "en") -> str:
     return f"{why}\n{model} → {nxt}" if nxt else f"{why}\n{model} → {words['none']}"
 
 
+def _model_named(exc) -> str:
+    """The model id the refusal named, whether the error carries it or only spells it in the text."""
+    said = getattr(exc, "model", "") or ""
+    if said:
+        return said
+    m = re.search(r"models/([\w.\-]+)", str(exc))
+    return m.group(1) if m else ""
+
+
 def friendly(exc, lang="en") -> str:
     k = classify(exc)
+    if k == "model_gone":
+        return ERR.get(lang, ERR["en"])["model_gone"].format(model=_model_named(exc))
     msg = ERR.get(lang, ERR["en"])[k]
     if k == "quota_wait":
         # Only a spent daily allowance comes back at a clock time. A per-minute burst limit is a short
@@ -180,9 +199,21 @@ def switch_offer(exc, scenes, pinned: str, caps=None, lang: str = "en") -> dict:
     short wait, and a project with no pinned model has nothing to switch from. The request count is every
     line, because a project-wide switch re-records all of them - that is the point of it, and it is the
     number that decides whether the other model's cap can take it."""
-    if classify(exc) != "quota_wait" or not getattr(exc, "per_day", False) or not pinned:
+    from .gemini import TTS_FALLBACKS, other_tts_model
+
+    kind = classify(exc)
+    if kind == "quota_wait":
+        if not getattr(exc, "per_day", False):
+            return {}
+    elif kind == "model_gone":
+        # A retired model is a switch question only when a voice model went: a text model has no voice
+        # to re-record, and offering one would be inventing work.
+        if _model_named(exc) not in TTS_FALLBACKS:
+            return {}
+    else:
         return {}
-    from .gemini import other_tts_model
+    if not pinned:
+        return {}
     other = other_tts_model(pinned)
     if not other:
         return {}
@@ -194,8 +225,15 @@ def switch_offer(exc, scenes, pinned: str, caps=None, lang: str = "en") -> dict:
     # The model name is its own line: it has no spaces, so it cannot wrap and cannot leave one word alone.
     # A bare id means nothing on its own, so it gets a lead-in. The lead and the id are separate lines
     # because "Would switch to <id>" does not fit one line at 360 and the id would be left alone on the last.
+    fits = cap is None or n <= cap
     lines = [words["switch_lead"], other, words["switch_cost"].format(n=n)]
-    lines += [words["switch_cap_known"].format(cap=cap)] if cap else [
-        words["switch_cap_unknown"], words["switch_maybe_wall"]]
+    if cap and not fits:
+        # Offering a button that must die partway leaves the project in two voices, which is the exact
+        # outcome the pin exists to prevent. Say it does not fit instead.
+        lines += [words["switch_wont_fit"].format(cap=cap, n=n)]
+    elif cap:
+        lines += [words["switch_cap_known"].format(cap=cap)]
+    else:
+        lines += [words["switch_cap_unknown"], words["switch_maybe_wall"]]
     return {"model": other, "requests": n, "cap": cap, "lines": lines, "text": " ".join(lines),
-            "button": words["switch_voice"]}
+            "button": words["switch_voice"] if fits else ""}
