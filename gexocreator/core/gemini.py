@@ -182,8 +182,20 @@ def build_script_prompt(idea, lang, tone, n_scenes=5, hook=False, note=""):
                                 note=("\n\n" + note) if note else "")
 
 
-# Newest first, checked against https://ai.google.dev/gemini-api/docs/models on 2026-12-06. A name the key
-# cannot use answers 404 and the next one is tried, so a stale entry costs a round trip rather than the run.
+# Newest first. A name the key cannot use answers 404 and the next one is tried, so a stale entry costs a
+# round trip rather than the run - but it still costs one, inside a walk that retries for up to 90 s, so a
+# dead name is a stall rather than an error the user can read. What decides membership is the key's own
+# models.list, not a docs page and not a paraphrase of one. Two mistakes worth not repeating, both made on
+# 2026-12-08 against this very list:
+#
+# 1. A 429 is not a dead model. gemini-3.8-flash-tts answered 429 "requests per day limit exceeded on Free
+#    Tier" on 2026-12-06 (docs/VERIFICATION.md); it supports generateContent and works, the free tier's ten
+#    requests a day were spent. Reading that refusal as a dead name is how a working model gets deleted.
+# 2. A name missing from a summary of the list is not missing from the list. gemini-3.1-flash-lite was
+#    removed for a day on that reading and put back: it is in the key's list, and nothing has shown it
+#    failing.
+#
+# Being listed is still not the same as answering, so a name earns its place by answering once.
 TEXT_FALLBACKS = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest"]
 TTS_FALLBACKS = ["gemini-3.8-flash-tts", "gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts"]
 
