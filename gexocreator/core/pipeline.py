@@ -1,6 +1,6 @@
 """Pipeline: idea -> script -> voice -> video. Each stage is resumable and saves the project."""
 from __future__ import annotations
-import hashlib, os, shutil, wave
+import hashlib, os, shutil, time, wave
 from .project import Project, Scene
 from . import naming
 from .gemini import GeminiBackend, MockBackend
@@ -102,6 +102,32 @@ def wav_duration(path: str) -> float:
         return w.getnframes() / float(w.getframerate())
 
 
+MINUTE_WAIT_MAX = 70          # a per-minute refusal longer than this is a different problem, not a pause
+MINUTE_TRIES = 2              # how many times one line may be re-asked after such a pause
+
+
+def _tts_with_pause(backend, text: str, voice: str, out: str, tries: int = MINUTE_TRIES) -> float:
+    """Read one line, and if the key's per-minute limit refuses it, wait the pause the API itself named and
+    ask again before giving up on the whole run.
+
+    Measured on a real run: a 5-scene project is 5 voice calls back to back, the free tier's lite voice allows
+    3 a minute, and the fourth line ended the run with "retry in 27.6s" and a card. Nothing was wrong with the
+    project - the app asked faster than the key allows. Waiting is what a person would do, and the number
+    waited is the API's own, never a guess. A spent DAILY allowance is not waited out: that one comes back at
+    a clock time hours away, and the card offers the voice switch for it."""
+    from .gemini import QuotaError
+
+    for attempt in range(tries + 1):
+        try:
+            return backend.tts(text, voice, out)
+        except QuotaError as e:
+            wait = float(getattr(e, "retry_after", 0) or 0)
+            if getattr(e, "per_day", False) or wait <= 0 or wait > MINUTE_WAIT_MAX or attempt == tries:
+                raise
+            time.sleep(wait + 1.0)
+    raise AssertionError("unreachable")
+
+
 def stage_voice(p: Project, backend, workdir: str, progress=None, cache_dir: str = "", save=None) -> Project:
     """Narrate every scene. With a cache_dir the audio is keyed by the backend, the voice and the exact
     narration text, so a re-render re-voices only the scenes whose text changed and reuses the rest -
@@ -130,7 +156,7 @@ def stage_voice(p: Project, backend, workdir: str, progress=None, cache_dir: str
             shutil.copyfile(key, out)
             sc.duration = wav_duration(out)
         else:
-            sc.duration = backend.tts(sc.narration, p.voice, out)
+            sc.duration = _tts_with_pause(backend, sc.narration, p.voice, out)
             sc.voice_model = getattr(backend, "last_usage", {}).get("model") or p.voice_model
             if key:
                 shutil.copyfile(out, key)

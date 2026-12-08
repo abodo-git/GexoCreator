@@ -459,3 +459,71 @@ def test_a_project_that_switched_writer_passes_that_writer_to_the_backend(tmp_pa
     with pytest.raises(RuntimeError):
         pipeline.run_all(p, str(tmp_path))
     assert seen["text_model"] == "gemini-3.6-flash", seen
+
+
+def test_a_per_minute_voice_limit_is_waited_out_instead_of_ending_the_run(tmp_path, monkeypatch):
+    """قياس على تشغيل حقيقي: خمسة مشاهد = خمسة نداءات صوت متتالية، والحد المجاني للصوت الخفيف ثلاثة في
+    الدقيقة، فأنهى السطر الرابع التشغيل كله ببطاقة "أعد المحاولة بعد 27 ثانية". لا شيء كان معطوباً في
+    المشروع؛ التطبيق سأل أسرع مما يسمح المفتاح. الانتظار هو ما يفعله إنسان، والرقم من الرفض نفسه."""
+    import time as _time
+    import wave as _wave
+
+    from gexocreator.core import pipeline
+    from gexocreator.core.gemini import QuotaError
+    from gexocreator.core.project import Project, Scene
+
+    waits = []
+    monkeypatch.setattr(_time, "sleep", lambda s: waits.append(s))
+
+    class B:
+        last_usage = {}
+
+        def __init__(self):
+            self.calls = 0
+
+        def tts(self, text, voice, out):
+            self.calls += 1
+            if self.calls == 4:
+                raise QuotaError("HTTP 429: limit: 3, model: gemini-3.8-flash-lite-tts", 27.6,
+                                 limit=3, model="gemini-3.8-flash-lite-tts", per_day=False)
+            with _wave.open(out, "wb") as w:
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(24000)
+                w.writeframes(b"\x00\x00" * 2400)
+            return 0.1
+
+    p = Project(title="pause", idea="x", lang="ar")
+    p.scenes = [Scene(narration=f"سطر رقم {i}") for i in range(5)]
+    b = B()
+    pipeline.stage_voice(p, b, str(tmp_path))
+    assert p.stage == "voice", p.stage
+    assert b.calls == 6, b.calls          # the refused line was asked twice, not dropped
+    assert waits and 27 <= waits[0] <= 29, waits
+    assert all(sc.duration > 0 for sc in p.scenes), [sc.duration for sc in p.scenes]
+
+
+def test_a_spent_daily_voice_is_not_waited_out(tmp_path, monkeypatch):
+    """الحصة اليومية تعود بعد ساعات: الانتظار هنا تعليق للتطبيق، والبطاقة تعرض التحويل بدلاً منه."""
+    import time as _time
+
+    import pytest as _pytest
+
+    from gexocreator.core import pipeline
+    from gexocreator.core.gemini import QuotaError
+    from gexocreator.core.project import Project, Scene
+
+    waits = []
+    monkeypatch.setattr(_time, "sleep", lambda s: waits.append(s))
+
+    class B:
+        last_usage = {}
+
+        def tts(self, text, voice, out):
+            raise QuotaError("HTTP 429: limit: 10", 58000.0, limit=10, model="m", per_day=True)
+
+    p = Project(title="spent", idea="x", lang="ar")
+    p.scenes = [Scene(narration="سطر")]
+    with _pytest.raises(QuotaError):
+        pipeline.stage_voice(p, B(), str(tmp_path))
+    assert waits == [], waits
