@@ -701,6 +701,23 @@ def main(page: ft.Page):
         return ft.Container(content=ft.Column(rows, spacing=6), padding=CARD_PAD, border_radius=10,
                             bgcolor=ft.Colors.with_opacity(0.10, ft.Colors.AMBER))
 
+    def show_problem_card(scroller, to_end: bool):
+        """بطاقة الفشل تحمل فعلها الوحيد في آخرها، ووضع البطاقة في الشاشة لا يكفي: الزر نفسه يجب أن يكون
+        داخلها، وإلا صار الفشل انحشاراً على بُعد تمريرة واحدة. عمود النموذج الجديد بطاقته آخر عناصره،
+        فالنهاية هي موضعه؛ وعمود المشروع بطاقته بعد العنوان، فأوله هو موضعه. والتمرير مهمة لا سطر، لأن
+        scroll_to بعد update مباشرة يُسقَط."""
+        if not hasattr(scroller, "scroll_to") or not hasattr(page, "run_task"):
+            return
+
+        async def later():
+            await asyncio.sleep(0.35)
+            try:
+                await scroller.scroll_to(offset=-1 if to_end else 0, duration=300)
+            except Exception:
+                pass
+
+        page.run_task(later)
+
     def named(control, label, shown, text=None):
         """A dropdown Flet puts no semantics node on is unreachable for a screen reader and unpressable for
         a test: the form had seven of them. The wrapper is the node. The accessible name is the label, so
@@ -839,6 +856,10 @@ def main(page: ft.Page):
                           ft.Row([voice_box, nscenes_box], wrap=True), tone_box,
                           ft.Row([music_box, music_vol_box], wrap=True), hook_sw, demo, btn,
                           bar, status, fb_line, notice], spacing=10, scroll=ft.ScrollMode.AUTO, expand=True)
+        prob = st.get("render_problem")
+        if prob and not prob.get("shown"):
+            prob["shown"] = True
+            show_problem_card(form, to_end=True)
         # the fourth view to agree on where the column is: the form keeps its own 410px measure inside the
         # reading column, so its fields start on the same left edge as the caption box and the settings form
         return reading_column(form)
@@ -1158,6 +1179,10 @@ def main(page: ft.Page):
                              on_scroll=on_list_scroll, scroll_interval=100)
         # a fresh list starts at an offset nobody knows, so it must not inherit the last view's
         scroll_state["col"], scroll_state["pixels"] = scroller, None
+        prob = st.get("render_problem")
+        if prob and not prob.get("shown"):
+            prob["shown"] = True
+            show_problem_card(scroller, to_end=False)
         return scroller
 
     def settings_view():

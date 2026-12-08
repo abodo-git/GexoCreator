@@ -271,3 +271,38 @@ def test_a_retired_text_model_card_names_it_and_points_at_settings(app_factory, 
     assert "Switch voice model" not in buttons, buttons
     assert "Settings" in buttons, buttons
     a.shot("/downloads/retired_text_model_360.png")
+
+
+def test_the_card_puts_its_action_inside_the_viewport_when_it_appears(app_factory, text_gone_stub):
+    """The requirement is not that the card is on screen, it is that the card's primary action is: a card
+    whose only button sits below the fold is the same dead end one scroll later. At 360x600 the form above
+    the card is long enough to push the button out, so this is where the property is stated."""
+    H = 600
+
+    def seed(home):
+        os.makedirs(os.path.join(home, "secrets"), exist_ok=True)
+        with open(os.path.join(home, "secrets", "gemini_key"), "w") as f:
+            f.write("stub-key")
+
+    a = app_factory(seed=seed, size={"width": 360, "height": H})
+    a.click_label("New project", exact=True)
+    a.page.evaluate("() => { const t = document.querySelector('textarea'); if (t) t.scrollIntoView({block: 'center'}); }")
+    a.page.wait_for_timeout(400)
+    js = """() => { const t = document.querySelector('textarea');
+                      if (!t) return null; const r = t.getBoundingClientRect();
+                      return {x: Math.round(r.x), y: Math.round(r.y)}; }"""
+    box = a.page.evaluate(js)
+    assert box, f"no idea field on the new-project screen: {a.texts()[:300]}"
+    a.type_into(box["x"] + 10, box["y"] + 10, "a topic with no writer")
+    assert a.click_label("Generate video", exact=True), "there is no Generate video button"
+    assert a.wait_for_text("no longer available", timeout=70), a.texts()[:600]
+
+    a.page.wait_for_timeout(1600)          # the scroll is a task with a delay in it
+    nodes = a.nodes()
+    said = next(n for n in nodes if "no longer available" in (n["label"] or ""))
+    cand = [n for n in nodes if n["role"] == "button" and n["label"] == "Settings" and n["y"] >= said["y"]]
+    assert cand, f"no Settings button below the card's sentence: {[(n['label'], n['y']) for n in nodes if n['role'] == 'button']}"
+    b = cand[0]
+    assert b["y"] >= 0 and b["y"] + b["h"] <= H, (
+        f"the card's only action is outside the viewport: y={b['y']} h={b['h']} in {H}px")
+    a.shot("/downloads/card_action_in_view_360x600.png")
