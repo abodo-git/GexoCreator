@@ -191,6 +191,15 @@ def stage_proof(p: Project, backend, on_fallback=None) -> Project:
         if on_fallback:
             on_fallback("", "proof_failed", "")
         return p
+    # الأرقام لا تُلمس: نصٌّ يُقرأ بصوت ويُكتب في الكابشن، ورقمٌ تغيّر في المراجعة يمرّ إلى الفيديو بلا أن
+    # يلاحظه أحد. ردٌّ غيّر رقماً يُرفض كله، كردٍّ ناقص الصفوف تماماً.
+    from .proof import numbers_kept
+    for sc, row in zip(p.scenes, rows):
+        fixed_bullets = row.get("bullets") if isinstance(row.get("bullets"), list) and row["bullets"] else sc.bullets
+        if not numbers_kept(sc.narration, sc.bullets, row["narration"], fixed_bullets):
+            if on_fallback:
+                on_fallback("", "proof_numbers", "")
+            return p
     for sc, row in zip(p.scenes, rows):
         sc.draft_narration = sc.narration
         sc.narration = row["narration"].strip()

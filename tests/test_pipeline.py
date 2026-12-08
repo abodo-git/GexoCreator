@@ -700,3 +700,28 @@ def test_a_resumed_project_does_not_get_proofread_twice(tmp_path):
     assert back.proofed is True
     assert back.scenes[0].narration == "نص مصحَّح"
     assert back.scenes[0].draft_narration == "نص بخطأ"
+
+
+def test_a_proofread_that_changes_a_figure_is_rejected_whole():
+    """ردٌّ غيّر رقماً يُرفض كله: لا نصف تصحيح، والنص الذي يُقرأ ويُكتب في الكابشن يبقى نص الكاتب."""
+    from gexocreator.core.i18n import t
+    from gexocreator.core.pipeline import stage_proof
+    from gexocreator.core.project import Project, Scene
+
+    said = []
+
+    class B:
+        def proofread(self, script, lang):
+            rows = [dict(s) for s in script["scenes"]]
+            rows[0]["narration"] = "سبعون بالمئة 60% من الناس لا ينامون"     # الرقم تغيّر من 70 إلى 60
+            rows[1]["narration"] = "سطر ثانٍ مصحَّح"
+            return {"scenes": rows}
+
+    p = Project(title="figures", idea="x", lang="ar")
+    p.scenes = [Scene(narration="سبعون بالمئة 70% من الناس لا ينامون"), Scene(narration="سطر ثانٍ")]
+    stage_proof(p, B(), on_fallback=lambda m, why, nxt: said.append(why))
+    assert p.proofed is False
+    assert [s.narration for s in p.scenes] == ["سبعون بالمئة 70% من الناس لا ينامون", "سطر ثانٍ"]
+    assert said == ["proof_numbers"], said
+    assert t("en", "proof_numbers") == "The proofread pass changed a number, so the writer's own wording was used."
+    assert t("ar", "proof_numbers") == "غيّرت مراجعة اللغة رقماً، فاستُخدم نص الكاتب كما هو."

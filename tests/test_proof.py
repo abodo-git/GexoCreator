@@ -47,3 +47,29 @@ def test_the_recorded_scene_reports_only_the_misspelling():
     scene = ("الضوء الأزرق يخدع عقلك ويمنع إفراز هرمون الميالتونين المهدئ. "
              "تحفيز هرمون الميلاتونين يجعلك تنام بساعة أبكر وبسرعة أكبر الليلة، وليلا هادئة")
     assert same_word_two_ways(scene) == [("الميالتونين", "الميلاتونين")]
+
+
+def test_the_figures_have_to_come_back_unchanged():
+    """المراجعة تُصلح اللغة، لا الأرقام: نصٌّ يُقرأ ويُكتب في الكابشن، ورقمٌ تغيّر يمرّ إلى الفيديو."""
+    from gexocreator.core.proof import numbers_kept
+
+    draft = "سبعون بالمئة من الناس ينامون أقل من سبع ساعات، أي 70% منهم"
+    assert numbers_kept(draft, [], draft + " كل ليلة", []) is True
+    assert numbers_kept(draft, [], draft.replace("70%", "60%"), []) is False          # رقم تغيّر
+    assert numbers_kept(draft, [], draft.replace(" أي 70% منهم", ""), []) is False     # رقم حُذف
+    assert numbers_kept(draft, [], draft + " خلال 30 يوماً", []) is False              # رقم أُضيف
+    assert numbers_kept("أولاً 5 ثم 10", [], "أولاً 10 ثم 5", []) is False             # ترتيب مختلف
+
+
+def test_the_same_figure_in_arabic_digits_is_not_a_change():
+    """٧٠٪ و70% رقم واحد: تغيير شكل الأرقام ليس تغييراً للرقم."""
+    from gexocreator.core.proof import numbers_kept
+
+    assert numbers_kept("نحو ٧٠٪ من البالغين", [], "نحو 70% من البالغين", []) is True
+
+
+def test_a_figure_in_a_bullet_counts_too():
+    from gexocreator.core.proof import numbers_kept
+
+    assert numbers_kept("ساعة واحدة", ["7 ساعات"], "ساعة واحدة", ["8 ساعات"]) is False
+    assert numbers_kept("ساعة واحدة", ["7 ساعات"], "ساعة واحدة", ["7 ساعات"]) is True

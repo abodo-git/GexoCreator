@@ -10,6 +10,8 @@ from __future__ import annotations
 import re
 
 _WORD = re.compile(r"[\u0621-\u064A]+")
+_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+_FIGURE = re.compile(r"\d+(?:[.,]\d+)?\s*[%٪]?")
 
 
 def words(text: str) -> list:
@@ -69,3 +71,21 @@ def same_word_two_ways(text: str, min_len: int = 4, min_prefix: int = 4) -> list
                 pairs.append((other, w))
         seen.append(w)
     return pairs
+
+
+def numbers(text: str) -> list:
+    """Every figure in this text, in order, with its percent sign and in one spelling: Arabic-Indic digits read
+    as the same figure as Latin ones, so "٧٠٪" and "70%" are the same number and a change of base is not a
+    change of figure."""
+    return [n.replace("٪", "%").replace(" ", "") for n in _FIGURE.findall((text or "").translate(_DIGITS))]
+
+
+def numbers_kept(draft: str, draft_bullets, fixed: str, fixed_bullets) -> bool:
+    """True when the corrected scene carries the same figures as the draft, in the same order.
+
+    The proofread edits text that is spoken and burned into the captions: a model that fixes "تهيئه" can also
+    "fix" a 70% into a 60% or a duration into another duration, and nothing downstream would catch it - the
+    voice reads it, the caption shows it, the video ships. So the figures have to come back unchanged."""
+    a = numbers(draft) + [n for b in (draft_bullets or []) for n in numbers(str(b))]
+    b = numbers(fixed) + [n for b in (fixed_bullets or []) for n in numbers(str(b))]
+    return a == b
