@@ -292,6 +292,24 @@ def _flatten(state, group, head):
     return [r] if r else []
 
 
+def _split_covers(state, group, kids):
+    """Whether a recorded split still names every test the file holds now.
+
+    A part list is a list of test ids, captured when the file was first too slow for one window. The file
+    keeps changing, so the list can go stale: a test added afterwards is collected, belongs to no part, and
+    a shard whose parts all ran green is reported green with that test never run. That is how the whole
+    suite came up 123 tests of 124 while every shard said green. Halves of a multi-file shard are file
+    lists, not test ids, and cannot go stale this way."""
+    if len(group) != 1 or "::" in group[0]:
+        return True
+    have = [x for kid in kids for x in kid if "::" in x]
+    n = _collected(state, group[0])
+    if n is None or len(have) != n or len(set(have)) != len(have):
+        return False
+    ids = _nodes(group[0])
+    return set(have) == set(ids) if ids else True
+
+
 def _group_green(state, head, group):
     """A group is green when its own run passed and ran the tests it was supposed to, or when every part it
     was split into did. A run that exits 0 having run fewer tests than the group holds is not green: the
@@ -301,7 +319,7 @@ def _group_green(state, head, group):
     if own.get("returncode") == 0 and _count_ok(state, group, own):
         return True
     kids = state.get("split", {}).get(_key(group))
-    return bool(kids) and all(_group_green(state, head, kid) for kid in kids)
+    return bool(kids) and _split_covers(state, group, kids) and all(_group_green(state, head, kid) for kid in kids)
 
 
 def _combined(state, head, groups):
@@ -421,7 +439,7 @@ def main(argv):
             if own.get("returncode") == 0 and _count_ok(state, group, own):
                 return True
             kids = state.get("split", {}).get(_key(group))
-            return bool(kids) and all(green(kid) for kid in kids)
+            return bool(kids) and _split_covers(state, group, kids) and all(green(kid) for kid in kids)
 
         def ensure(group, label):
             """Run a group; if it does not fit the per-shard timeout, split it in half and run the halves.
@@ -435,8 +453,14 @@ def main(argv):
             if time.time() - started > budget:
                 return False
             known = state.get("split", {}).get(_key(group))
-            if known:      # already known not to fit: go straight to the parts instead of timing out again
+            if known and _split_covers(state, group, known):
                 return all(ensure(kid, label + "." + str(i)) for i, kid in enumerate(known, 1))
+            if known:
+                # the file grew since the parts were cut: run the file again and let it be split afresh
+                state["split"].pop(_key(group), None)
+                _save(state)
+                print(f"{label}: the recorded split no longer names every test in "
+                      f"{os.path.basename(group[0])} - dropped it and running the file again")
             result = _run(group, shard_timeout)
             if result is None:
                 kids = None

@@ -36,9 +36,12 @@ def test_a_shard_that_ran_fewer_tests_than_it_holds_is_not_green(monkeypatch):
 
 
 def test_a_part_cut_short_keeps_the_whole_shard_from_green(monkeypatch):
-    _six_per_file(monkeypatch)
+    """The subject here is the count inside a part, so the file holds exactly the three tests the parts
+    name: a file that collected six and had three of them in parts is the stale-split case, not this one."""
     a = ["tests/test_example.py::test_one", "tests/test_example.py::test_two"]
     b = ["tests/test_example.py::test_three"]
+    monkeypatch.setattr(units, "_collected", lambda state, path: 3)
+    monkeypatch.setattr(units, "_nodes", lambda path: list(a + b))
     st = _state({}, [FILE], kids=[a, b])
     st["shards"]["h"][units._key(a)] = {"returncode": 0, "passed": 2, "failed": 0, "skipped": 0, "expected": 2}
     st["shards"]["h"][units._key(b)] = {"returncode": 0, "passed": 0, "failed": 0, "skipped": 0, "expected": 1}
@@ -65,3 +68,42 @@ def test_a_failing_run_is_never_green_whatever_the_count(monkeypatch):
     _six_per_file(monkeypatch)
     rec = {"returncode": 1, "passed": 6, "failed": 1, "skipped": 0, "expected": 6}
     assert units._group_green(_state(rec, [FILE]), "h", [FILE]) is False
+
+
+def _five_ids(monkeypatch):
+    ids = [f"{FILE}::test_{i}" for i in range(1, 6)]
+    monkeypatch.setattr(units, "_nodes", lambda path: list(ids))
+    return ids
+
+
+def test_a_split_that_no_longer_covers_the_file_is_not_green(monkeypatch):
+    """A part list is a list of test ids, and the file keeps growing.
+
+    Tonight a fifth test was added to a file already split into parts. Every part ran green, the file's own
+    count was never consulted, and the shard was reported green with one test of five never run - the whole
+    suite's count came up 123 of 124. A split is only usable while it still names every test the file holds.
+    """
+    ids = _five_ids(monkeypatch)
+    stale = [ids[0:2], ids[2:4]]                      # the fifth test is in no part
+    st = _state({}, [FILE], kids=stale)
+    for kid in stale:
+        st["shards"]["h"][units._key(kid)] = {"returncode": 0, "passed": len(kid), "failed": 0,
+                                              "skipped": 0, "expected": len(kid)}
+    assert units._group_green(st, "h", [FILE]) is False, \
+        "a shard went green while one of its file's tests was in no part"
+
+    current = [ids[0:2], ids[2:5]]
+    st = _state({}, [FILE], kids=current)
+    for kid in current:
+        st["shards"]["h"][units._key(kid)] = {"returncode": 0, "passed": len(kid), "failed": 0,
+                                              "skipped": 0, "expected": len(kid)}
+    assert units._group_green(st, "h", [FILE]) is True
+
+
+def test_a_split_is_current_only_when_it_names_exactly_the_files_tests(monkeypatch):
+    ids = _five_ids(monkeypatch)
+    assert units._split_covers(_state({}, [FILE]), [FILE], [ids[0:2], ids[2:5]]) is True
+    assert units._split_covers(_state({}, [FILE]), [FILE], [ids[0:2], ids[2:4]]) is False        # one test unassigned
+    assert units._split_covers(_state({}, [FILE]), [FILE], [ids[0:3], ids[2:5]]) is False        # one test in two parts
+    other = "tests/test_other.py"
+    assert units._split_covers(_state({}, [FILE]), [FILE, other], [[FILE], [other]]) is True     # halves of files, not ids
