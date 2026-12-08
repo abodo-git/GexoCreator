@@ -23,6 +23,14 @@ from gexocreator.core import gemini
 from gexocreator.core.errors import classify, friendly
 from gexocreator.core.gemini import GeminiBackend
 from gexocreator.core.pipeline import stage_script, stage_voice, stage_video
+
+@pytest.fixture(autouse=True)
+def _no_real_pauses(monkeypatch):
+    """The voice stage now waits out a per-minute refusal using the number the API itself gave, which is
+    right in the app and wrong in a test: a scripted 429 would make the suite sleep half a minute a line."""
+    from gexocreator.core import pipeline
+    monkeypatch.setattr(pipeline.time, "sleep", lambda s: None)
+
 from gexocreator.core.project import Project
 
 RATE = 24000
