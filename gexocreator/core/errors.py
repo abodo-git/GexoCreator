@@ -19,7 +19,7 @@ ERR = {
            "text_switch_regen": "The script is written again, so the wording will differ.",
            "text_switch_maybe": "So it may have one too.",
            "text_switch_button": "Switch text model",
-           "text_dead_end": "Another text model is chosen in Settings, and this one comes back at {when} (your time).",
+           "text_dead_end": "Another text model is chosen in Settings.",
            "switch_cap_known": "Its last refusal said a cap of {cap} a day.",
            "switch_cap_unknown": "Its daily cap is not published.",
            "switch_maybe_wall": "So it may hit the same wall.",
@@ -53,7 +53,7 @@ ERR = {
            "text_switch_regen": "يُكتب السيناريو من جديد، فقد تختلف الصياغة.",
            "text_switch_maybe": "فقد يكون له حد أيضاً.",
            "text_switch_button": "تحويل موديل النص",
-           "text_dead_end": "موديل النص الآخر يُختار في الإعدادات، وهذا يعود في {when} بتوقيتك.",
+           "text_dead_end": "موديل النص الآخر يُختار في الإعدادات.",
            "switch_cap_known": "آخر رفض منه ذكر حدا {cap} في اليوم.",
            "switch_cap_unknown": "حده اليومي غير منشور.",
            "switch_maybe_wall": "فقد يصطدم بنفس الحد.",
@@ -318,7 +318,7 @@ def text_dead_end(exc, lang: str = "en", available=None) -> str:
         return ""
     if _other_text_model(exc, available):
         return ""          # a real offer exists; this sentence would contradict its button
-    return ERR.get(lang, ERR["en"])["text_dead_end"].format(when=reset_local(lang))
+    return ERR.get(lang, ERR["en"])["text_dead_end"]
 
 
 def text_switch_offer(exc, caps=None, lang: str = "en", available=None, lines_now: int = 0) -> dict:

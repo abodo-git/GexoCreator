@@ -202,9 +202,10 @@ def test_a_spent_text_model_with_no_live_alternative_says_where_and_when(monkeyp
                    limit=20, model="gemini-3.8-flash", per_day=True)
     en = errors.text_dead_end(e, "en")
     assert "chosen in Settings" in en, en
-    assert "comes back at" in en and "your time" in en, en
+    # الوقت مكانه جملة الحصة وحدها: السطر الأخير يقول أين يُختار غيره، لا متى تعود - قيل مرتين
+    assert "comes back" not in en and "your time" not in en, en
     ar = errors.text_dead_end(e, "ar")
-    assert "الإعدادات" in ar and "بتوقيتك" in ar, ar
+    assert "الإعدادات" in ar and "بتوقيتك" not in ar, ar
 
     # وحين يوجد بديل حيّ لا سطر موت: الزر يقول ما يقوله هذا السطر، فوجودهما معاً تناقض
     monkeypatch.setattr(gemini, "_COOL", {})
