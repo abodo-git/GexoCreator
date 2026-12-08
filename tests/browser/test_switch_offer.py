@@ -196,8 +196,78 @@ def test_a_project_recorded_with_a_retired_voice_still_opens_and_gets_the_offer(
     a.page.wait_for_timeout(1500)
     texts = " ".join(n["label"] for n in a.nodes() if n["label"])
     print("\nSCREEN:", texts[:1200])
-    assert "gemini-2.5-flash-preview-tts" in texts, texts
+    assert "no longer available" in texts.lower(), texts
+    # one id, one place: the sentence stopped spelling the id after it broke mid-word at 360px, and the
+    # offer line below carries the model the switch would move to
+    assert "gemini-2.5-flash-preview-tts" not in texts, texts
     assert "Would switch to" in texts, texts
     assert "gemini-3.8-flash-tts" in texts, texts
-    assert "Switch voice model" in texts, texts
+    assert "same wall" not in texts, texts          # nothing on this card mentions a wall
+    assert "may have one" in texts, texts
+    buttons = [n["label"] for n in a.nodes(role="button")]
+    assert "Retry" not in buttons, buttons          # measured failing twice, so it comes off
+    card = [x for x in buttons if x in ("Retry", "Switch voice model", "Settings")]
+    assert card[:1] == ["Switch voice model"], card  # the only action that resolves the state leads
     a.shot("/downloads/retired_voice_project_360.png")
+
+
+TEXT_GONE = {"error": {"code": 404, "message": "models/gemini-3.8-flash is not found for API version "
+                                               "v1beta", "status": "NOT_FOUND"}}
+
+
+class _TextGoneStub(_Stub):
+    """The model that writes the script is gone. No voice to re-record, so no offer - only a direction."""
+
+    def do_POST(self):
+        body = json.dumps(TEXT_GONE).encode()
+        self.send_response(404)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+@pytest.fixture
+def text_gone_stub(monkeypatch):
+    srv = HTTPServer(("127.0.0.1", 0), _TextGoneStub)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_port}/v1beta/models"
+    monkeypatch.setenv("GEXO_GEMINI_BASE", base + "/")
+    monkeypatch.setenv("GEXO_GEMINI_MODELS_URL", base)
+    yield srv
+    srv.shutdown()
+
+
+def test_a_retired_text_model_card_names_it_and_points_at_settings(app_factory, text_gone_stub):
+    """The case where the app has nothing to offer except a direction: no switch, no Retry, the model
+    named, and the way out named as the button is named. Started from the form, because the script is the
+    first thing a new project asks for - a seeded project at script stage would 404 on the voice instead."""
+    def seed(home):
+        # a key, so the run is real work against the stub and not the offline stand-in; no project, so the
+        # form is where a new project starts and the script step is the first call made
+        os.makedirs(os.path.join(home, "secrets"), exist_ok=True)
+        with open(os.path.join(home, "secrets", "gemini_key"), "w") as f:
+            f.write("stub-key")
+
+    a = app_factory(seed=seed, size={"width": 360, "height": 800})
+    a.click_label("New project", exact=True)
+    a.scroll_to_bottom()
+    js = """() => { const t = document.querySelector('textarea');
+                      if (!t) return null; const r = t.getBoundingClientRect();
+                      return {x: Math.round(r.x), y: Math.round(r.y)}; }"""
+    box = a.page.evaluate(js)
+    assert box, f"no idea field on the new-project screen: {a.texts()[:300]}"
+    a.type_into(box["x"] + 10, box["y"] + 10, "a topic with no writer")
+    assert a.click_label("Generate video", exact=True), "there is no Generate video button"
+    assert a.wait_for_text("no longer available", timeout=70), a.texts()[:600]
+
+    a.page.wait_for_timeout(1500)
+    texts = " ".join(n["label"] for n in a.nodes() if n["label"])
+    print("\nSCREEN:", texts[:900])
+    assert "gemini-3.8-flash" in texts, texts
+    assert "Settings" in texts, texts
+    buttons = [n["label"] for n in a.nodes(role="button")]
+    assert "Retry" not in buttons, buttons
+    assert "Switch voice model" not in buttons, buttons
+    assert "Settings" in buttons, buttons
+    a.shot("/downloads/retired_text_model_360.png")

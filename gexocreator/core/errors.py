@@ -16,11 +16,13 @@ ERR = {
            "switch_cap_known": "Its last refusal said a cap of {cap} a day.",
            "switch_cap_unknown": "Its daily cap is not published.",
            "switch_maybe_wall": "So it may hit the same wall.",
+           "switch_maybe_has_one": "So it may have one.",
            "switch_voice": "Switch voice model",
            "quota_reset": "Gemini's daily limit for this key is used up. It comes back at {when} (your time), and the scenes already voiced are kept. The allowance is not rolling: what is left of it ends at midnight Pacific.",
            "quota": "Gemini's daily quota looks used up. Waiting will not clear it: check the plan and billing on this key, then press Retry once it resets.",
            "quota_cap": "This key allows {limit} requests a day for {model}.",
-           "model_gone": "The model this was recorded with is no longer available: {model}. Nothing was lost - the lines already voiced are kept, and the export still uses them.",
+           "model_gone_voice": "The voice this was recorded with is no longer available. Nothing was lost - the lines already voiced are kept, and the export still uses them.",
+           "model_gone_text": "The model that writes the script is no longer available: {model}. Pick another text model in Settings.",
            "switch_wont_fit": "That model allows {cap} requests a day and this project has {n} lines, so it cannot record them today.",
            "busy": "Gemini is overloaded right now. Press Retry in a moment - the scenes already voiced are kept.",
            "net": "Lost the connection to Gemini. Check the network, then press Retry - the scenes already voiced are kept.",
@@ -40,10 +42,12 @@ ERR = {
            "switch_cap_known": "آخر رفض منه ذكر حدا {cap} في اليوم.",
            "switch_cap_unknown": "حده اليومي غير منشور.",
            "switch_maybe_wall": "فقد يصطدم بنفس الحد.",
+           "switch_maybe_has_one": "فقد يكون له حد.",
            "quota_reset": "الحصة اليومية لهذا المفتاح انتهت. تعود في {when} بتوقيتك، والمشاهد التي سُجل صوتها محفوظة. الحصة ليست متجددة: ما يتبقى منها ينتهي عند منتصف الليل بتوقيت المحيط الهادئ.",
            "quota": "يبدو أن الحصة اليومية لـ Gemini انتهت. الانتظار لن يحلها: راجع خطة المفتاح والفوترة، ثم اضغط إعادة المحاولة بعد تجددها.",
            "quota_cap": "هذا المفتاح يسمح بـ {limit} طلباً في اليوم للنموذج {model}.",
-           "model_gone": "النموذج الذي سُجّل به هذا المشروع لم يعد متاحاً: {model}. لم يضع شيء - السطور التي سُجّل صوتها محفوظة، والتصدير يستخدمها.",
+           "model_gone_voice": "الصوت الذي سُجّل به هذا المشروع لم يعد متاحاً. لم يضع شيء - السطور التي سُجّل صوتها محفوظة، والتصدير يستخدمها.",
+           "model_gone_text": "النموذج الذي يكتب النص لم يعد متاحاً: {model}. اختر موديل نص آخر في الإعدادات.",
            "switch_wont_fit": "حدّه {cap} طلباً في اليوم وهذا المشروع {n} سطراً، فلا يستطيع تسجيلها اليوم.",
            "busy": "Gemini مشغول الآن. اضغط إعادة المحاولة بعد قليل، والمشاهد التي سُجل صوتها محفوظة.",
            "net": "انقطع الاتصال بـ Gemini. راجع الشبكة ثم اضغط إعادة المحاولة، والمشاهد التي سُجل صوتها محفوظة.",
@@ -171,7 +175,14 @@ def _model_named(exc) -> str:
 def friendly(exc, lang="en") -> str:
     k = classify(exc)
     if k == "model_gone":
-        return ERR.get(lang, ERR["en"])["model_gone"].format(model=_model_named(exc))
+        # الصوت لا يُسمّى هنا: الاسم مكانه سطر مستقل في العرض، وهناك لا ينكسر في منتصفه. والنص لا صوت
+        # له ولا عرض، فتبقى الجملة تسمّيه وتقول أين يُختار غيره.
+        from .gemini import VOICE_MODELS
+        words = ERR.get(lang, ERR["en"])
+        model = _model_named(exc)
+        if model in VOICE_MODELS:
+            return words["model_gone_voice"]
+        return words["model_gone_text"].format(model=model)
     msg = ERR.get(lang, ERR["en"])[k]
     if k == "quota_wait":
         # Only a spent daily allowance comes back at a clock time. A per-minute burst limit is a short
@@ -238,6 +249,8 @@ def switch_offer(exc, scenes, pinned: str, caps=None, lang: str = "en") -> dict:
     elif cap:
         lines += [words["switch_cap_known"].format(cap=cap)]
     else:
-        lines += [words["switch_cap_unknown"], words["switch_maybe_wall"]]
+        # "نفس الحد" تعود إلى حد رآه القارئ في بطاقة الحصة؛ على بطاقة النموذج المسحوب لم ير شيئاً.
+        lines += [words["switch_cap_unknown"],
+                  words["switch_maybe_has_one"] if kind == "model_gone" else words["switch_maybe_wall"]]
     return {"model": other, "requests": n, "cap": cap, "lines": lines, "text": " ".join(lines),
             "button": words["switch_voice"] if fits else ""}

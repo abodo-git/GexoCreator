@@ -21,11 +21,15 @@ def test_a_404_that_names_a_model_is_its_own_kind():
     assert errors.classify(gemini._error(404, TEXT_404)) == "model_gone"
 
 
-def test_a_retired_voice_model_is_named_not_reported_as_a_bug():
+def test_the_voice_sentence_does_not_spell_the_id():
+    """The id appeared inside the sentence and broke mid-word at 360px - "gemini-2.5-flash-preview-"
+    then "tts." - and the full stop on the second half read like the end of a sentence. One id, one
+    place: the offer block, on its own line, where it cannot wrap badly."""
     said = errors.friendly(gemini._error(404, VOICE_404))
-    assert "gemini-3.1-flash-tts-preview" in said, said
+    assert "gemini-3.1-flash-tts-preview" not in said, said
     assert "something went wrong" not in said.lower(), said
-    assert "no longer" in said.lower(), said
+    assert "no longer available" in said.lower(), said
+    assert "Nothing was lost" in said, said
 
 
 def test_a_retired_text_model_is_the_same_kind_and_says_so():
@@ -62,3 +66,21 @@ def test_nothing_is_switched_by_building_the_offer():
     offer = errors.switch_offer(gemini._error(404, VOICE_404), [0] * 3, project_voice, {"gemini-3.8-flash-tts": 10})
     assert project_voice == "gemini-3.1-flash-tts-preview"
     assert offer["model"] != project_voice
+
+
+def test_the_text_sentence_names_the_id_and_points_at_settings():
+    """A text model has no voice to re-record, so there is no offer block to carry the id: the sentence
+    keeps it, and the way out is the screen the card already has, named as the button is named."""
+    said = errors.friendly(gemini._error(404, TEXT_404))
+    assert "gemini-3.6-flash" in said, said
+    assert "Settings" in said, said
+    assert "text model" in said.lower(), said
+    assert "something went wrong" not in said.lower(), said
+
+
+def test_the_gone_offer_does_not_point_at_a_wall():
+    """Written for the daily-cap card, where the wall is what just stopped the reader. On the retired
+    model card nothing mentions a wall, so the sentence pointed at something he never saw."""
+    offer = errors.switch_offer(gemini._error(404, VOICE_404), [0] * 3, "gemini-3.1-flash-tts-preview")
+    assert "same wall" not in offer["text"], offer["text"]
+    assert "may have one" in offer["text"], offer["text"]

@@ -61,7 +61,9 @@ def test_a_404_from_the_new_voice_ends_the_walk_with_a_sentence_and_an_offer(mon
     assert e.value.model == LITE, e.value
     assert LITE in calls, calls
     said = errors.friendly(e.value)
-    assert LITE in said and "something went wrong" not in said.lower(), said
+    # one id, one place: the sentence does not spell it, the offer line below it does
+    assert LITE not in said, said
+    assert "no longer available" in said.lower(), said
     offer = errors.switch_offer(e.value, [0] * 6, "gemini-3.8-flash-tts")
     assert offer and offer["model"] == LITE, offer
     assert offer["button"], offer
@@ -78,7 +80,7 @@ def test_a_project_pinned_to_a_retired_preview_still_gets_the_offer(monkeypatch)
     with pytest.raises(gemini.ModelGone) as e:
         be.tts("سطر", "Kore", "/tmp/never.wav")
     assert e.value.model == old, e.value
-    assert old in errors.friendly(e.value)
+    assert old not in errors.friendly(e.value), "the id belongs in the offer line, not the sentence"
     offer = errors.switch_offer(e.value, [0] * 3, old)
     assert offer and offer["model"] == "gemini-3.8-flash-tts", offer
     assert offer["button"], offer

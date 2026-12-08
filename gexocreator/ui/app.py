@@ -4,7 +4,7 @@ import asyncio, copy, glob, json, os, shutil, subprocess, sys, threading, uuid
 import flet as ft
 from ..core import config
 from ..core.i18n import t, is_rtl
-from ..core.errors import fallback_notice, friendly, switch_offer
+from ..core.errors import classify, fallback_notice, friendly, switch_offer
 from ..core.project import Project, Scene
 from ..core.pipeline import run_all, render_variant, MissingKey
 from ..core.gemini import VOICES
@@ -653,6 +653,7 @@ def main(page: ft.Page):
                     cfg["tts_caps"] = caps
                     config.save_settings(cfg)
                 st["render_problem"] = {"kind": "error", "text": friendly(ex, st["lang"]), "project": p,
+                                        "gone": classify(ex) == "model_gone",
                                         "offer": switch_offer(ex, p.scenes, getattr(p, "voice_model", ""),
                                                               caps, st["lang"])}
             render()
@@ -678,17 +679,24 @@ def main(page: ft.Page):
         proj = problem.get("project")
         rows = [dir_text(problem.get("text", ""), is_rtl(st["lang"]), size=14)]
         offer = problem.get("offer") or {}
-        buttons = [ft.FilledButton(L("retry"), icon=ft.Icons.REFRESH, on_click=lambda e: retry(problem)),
-                   ft.TextButton(L("open_settings"), icon=ft.Icons.SETTINGS,
-                                 on_click=lambda e: (st.update(view=3), render()))]
+        gone = bool(problem.get("gone"))
+        # لا Retry على بطاقة نموذج مسحوب: إعادة المحاولة تُعيد تثبيت الصوت المسجَّل وتعود بنفس 404،
+        # فقيس ذلك مرتين فأخفق مرتين. والزر يُرفع لا يُعطَّل، لأن زراً معطلاً يقول إن الشيء قابل للإعادة.
+        # وحين لا يوجد بديل (نموذج نص) يبقى الإعدادات وحده، والجملة تقول أين يُختار غيره.
+        buttons = []
+        if not gone:
+            buttons.append(ft.FilledButton(L("retry"), icon=ft.Icons.REFRESH, on_click=lambda e: retry(problem)))
+        buttons.append(ft.TextButton(L("open_settings"), icon=ft.Icons.SETTINGS,
+                                     on_click=lambda e: (st.update(view=3), render())))
         if offer:
             # the cost of the switch sits above its button, so the number is read before the tap. One short
             # line each, because a long sentence wraps and can leave one word alone on its last line.
             rows += [dir_text(line, is_rtl(st["lang"]), size=13) for line in offer.get("lines", [])]
             # لا زر حين لا يتسع البديل لسطور المشروع: زر يفشل في المنتصف يترك المشروع بصوتين.
             if switch is not None and offer.get("button"):
-                buttons.insert(1, ft.OutlinedButton(offer["button"], icon=ft.Icons.SWAP_HORIZ,
-                                                    on_click=lambda e: switch(problem)))
+                # على بطاقة النموذج المسحوب التحويل هو أول زر: هو الوحيد الذي يحلّ الحالة.
+                buttons.insert(0 if gone else 1, ft.OutlinedButton(offer["button"], icon=ft.Icons.SWAP_HORIZ,
+                                                                  on_click=lambda e: switch(problem)))
         rows.append(ft.Row(buttons, spacing=8, wrap=True))
         return ft.Container(content=ft.Column(rows, spacing=6), padding=CARD_PAD, border_radius=10,
                             bgcolor=ft.Colors.with_opacity(0.10, ft.Colors.AMBER))

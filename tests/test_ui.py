@@ -1591,3 +1591,46 @@ def test_the_queue_row_says_a_post_once_the_account_is_linked(page, monkeypatch)
     assert "post" in texts(page), texts(page)
     assert "reminder" not in texts(page)
     assert scheduler.load()[0]["promised"] == "remind", "the record still says what he was told"
+
+
+def _gone_card(page, monkeypatch, model, scenes=3):
+    """A run that stops because the model it was recorded with is gone, as the pipeline raises it."""
+    from gexocreator.core import gemini
+
+    def blocked(p, workdir, demo=False, progress=None, n_scenes=5, on_fallback=None):
+        p.voice_model = model
+        p.scenes = [Scene(narration=f"line {i}") for i in range(scenes)]
+        p.stage = "script"
+        naming.save_project(p, workdir)
+        raise gemini.ModelGone('HTTP 404: {"error":{"code":404,"message":"models/%s is not found for API '
+                               'version v1beta"}}' % model, model=model)
+
+    monkeypatch.setattr(app, "run_all", blocked)
+    go(page, 1)
+    field(page, "Your idea").value = "gone idea"
+    click(page, button(page, "Generate video"))
+    return " ".join(texts(page)), [label_of(c) for c in walk(page.controls) if hasattr(c, "on_click")]
+
+
+def test_a_retired_voice_card_has_no_retry_and_leads_with_the_switch(page, monkeypatch, tmp_path):
+    """Retry on this card re-runs the project, pins the same retired voice and gets the same 404: it was
+    measured failing twice, so it comes off rather than being disabled - a disabled Retry still says the
+    thing is retryable. What is left is the switch, which is the only action that resolves the state."""
+    t, labels = _gone_card(page, monkeypatch, "gemini-2.5-flash-preview-tts")
+    assert "no longer available" in t.lower(), t
+    assert "gemini-2.5-flash-preview-tts" not in t, t        # one id, one place: the offer line below
+    assert "Retry" not in labels, labels
+    assert "Switch voice model" in labels, labels
+    card = [x for x in labels if x in ("Retry", "Switch voice model", "Settings")]
+    assert card[0] == "Switch voice model", card
+
+
+def test_a_retired_text_model_card_points_at_settings_and_offers_nothing_it_cannot_do(page, monkeypatch, tmp_path):
+    """No voice to re-record means no switch. The sentence names the model and the way out is the screen
+    whose button is already on the card - named as that button is named, not described."""
+    t, labels = _gone_card(page, monkeypatch, "gemini-3.6-flash")
+    assert "gemini-3.6-flash" in t, t
+    assert "Settings" in t, t
+    assert "Retry" not in labels, labels
+    assert "Switch voice model" not in labels, labels
+    assert "Settings" in labels, labels
