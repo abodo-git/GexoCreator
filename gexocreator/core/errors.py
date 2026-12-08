@@ -24,7 +24,7 @@ ERR = {
            "switch_cap_unknown": "Its daily cap is not published.",
            "switch_maybe_wall": "So it may hit the same wall.",
            "switch_maybe_has_one": "So it may have one.",
-           "spent_voice": "This voice has no requests left today. It comes back at {when} (your time), and nothing was spent now.",
+           "spent_voice": "This voice has no requests left today. It comes back at {when} (your time).",
            "switch_voice": "Switch voice model",
            "quota_reset": "Gemini's daily limit for this key is used up. It comes back at {when} (your time), and the scenes already voiced are kept. The allowance is not rolling: what is left of it ends at midnight Pacific.",
            "quota": "Gemini's daily quota looks used up. Waiting will not clear it: check the plan and billing on this key, then press Retry once it resets.",
@@ -58,7 +58,7 @@ ERR = {
            "switch_cap_unknown": "حده اليومي غير منشور.",
            "switch_maybe_wall": "فقد يصطدم بنفس الحد.",
            "switch_maybe_has_one": "فقد يكون له حد.",
-           "spent_voice": "لا تبقى طلبات لهذا الصوت اليوم. يعود في {when} بتوقيتك، ولم يُستهلك شيء الآن.",
+           "spent_voice": "لا طلبات لهذا الصوت اليوم. تعود في {when}.",
            "quota_reset": "الحصة اليومية لهذا المفتاح انتهت. تعود في {when} بتوقيتك، والمشاهد التي سُجل صوتها محفوظة. الحصة ليست متجددة: ما يتبقى منها ينتهي عند منتصف الليل بتوقيت المحيط الهادئ.",
            "quota": "يبدو أن الحصة اليومية لـ Gemini انتهت. الانتظار لن يحلها: راجع خطة المفتاح والفوترة، ثم اضغط إعادة المحاولة بعد تجددها.",
            "quota_cap": "هذا المفتاح يعمل بـ {limit} طلبات في اليوم للنموذج الحالي.",
@@ -257,7 +257,7 @@ def switch_offer(exc, scenes, pinned: str, caps=None, lang: str = "en") -> dict:
     short wait, and a project with no pinned model has nothing to switch from. The request count is every
     line, because a project-wide switch re-records all of them - that is the point of it, and it is the
     number that decides whether the other model's cap can take it."""
-    from .gemini import VOICE_MODELS, other_tts_model
+    from .gemini import TTS_FALLBACKS, VOICE_MODELS, spent_until
 
     kind = classify(exc)
     if kind == "quota_wait":
@@ -279,7 +279,11 @@ def switch_offer(exc, scenes, pinned: str, caps=None, lang: str = "en") -> dict:
     failed = getattr(exc, "model", "") or pinned
     if failed not in VOICE_MODELS or pinned not in VOICE_MODELS:
         return {}
-    other = other_tts_model(pinned)
+    # The offer must not point at a voice that is already spent for the day: pressing it would refuse
+    # again, which is the second wall this offer exists to avoid. Measured on the browser gate: the card
+    # offered «التحويل إلى gemini-3.8-flash-tts» when that was the voice that had just refused, because
+    # the automatic switch had moved the project to the other one first. Same rule as the text offer.
+    other = next((m for m in TTS_FALLBACKS if m != pinned and not spent_until(m)), "")
     if not other:
         return {}
     n = len(scenes or [])

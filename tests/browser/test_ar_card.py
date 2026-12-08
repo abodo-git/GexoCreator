@@ -196,25 +196,47 @@ def _seed(home, title, voice, bench=True, lines=12):
 
 
 def test_the_arabic_quota_card_fits_at_360(app_factory, quota_stub):
-    """بطاقة الحصة بالعربية: اثنا عشر سطراً، وحد النموذج الآخر غير منشور."""
-    from gexocreator.core.errors import ERR
-    from gexocreator.core.gemini import other_tts_model
-    other, w = other_tts_model("gemini-3.8-flash-tts"), ERR["ar"]
+    """كل الأصوات منتهية اليوم: البطاقة تقول متى تعود الحصة، ولا تعرض تحويلاً إلى صوت منتهٍ، وتُدخل سطرها في 360.
 
-    a = app_factory(seed=lambda home: _seed(home, "مشروع حصة", "gemini-3.8-flash-tts", bench=False), lang="ar",
-                    size={"width": 360, "height": 800})
+    هذه حالة المفتاح الحقيقية: الصوتان المسموحان انتهت طلبتهما في اليوم نفسه. البطاقة كانت تطبع استثناءً
+    داخلياً بالإنجليزية داخل شاشة عربية، وبعد إصلاح النص كانت تعرض «التحويل إلى» صوتٍ منتهٍ بالفعل - زر
+    يصطدم بنفس الجدار الذي أُنشئ التحويل لتفاديه."""
+    import time as _t
+
+    from gexocreator.core.errors import ERR
+    from gexocreator.core.gemini import TTS_FALLBACKS
+
+    w = ERR["ar"]
+    lead = w["spent_voice"].split("{")[0].strip()
+
+    def seed(home):
+        os.makedirs(os.path.join(home, "secrets"), exist_ok=True)
+        with open(os.path.join(home, "secrets", "gemini_key"), "w") as f:
+            f.write("stub-key")
+        with open(os.path.join(home, "settings.json"), "w") as f:
+            json.dump({"ui_lang": "ar", "text_model": "", "tts_model": "",
+                       "tts_bench": {m: _t.time() + 3600 for m in TTS_FALLBACKS}}, f)
+        return seed_project(home, title="مشروع حصة", stage="script", voice_model=TTS_FALLBACKS[0])
+
+    a = app_factory(seed=seed, lang="ar", size={"width": 360, "height": 800})
     a.click_label("مشروع حصة")
     a.click_label("متابعة")
-    assert a.wait_for_text(w["switch_lead"], timeout=45), a.texts()[:600]
-    a.page.wait_for_timeout(1500)
-    print("\nSCREEN:", " | ".join(n["label"] for n in a.nodes() if n["label"])[:1400])
+    assert a.wait_for_text(lead, timeout=45), a.texts()[:600]
+    a.page.wait_for_timeout(1200)
+    print("\nSCREEN:", " | ".join(n["label"] for n in a.nodes() if n["label"])[:1200])
 
-    for line in [w["switch_lead"], other, w["switch_cost"].format(n=12),
-                 w["switch_cap_unknown"], w["switch_maybe_wall"]]:
-        _assert_line(a, line)
-    # الحصة تُبقي Retry أولاً، والتحويل بعده: الانتظار ما زال حلاً هنا
-    _assert_button(a, "إعادة المحاولة")
-    _assert_button(a, "تحويل")
+    labels = {n["label"].strip().strip("\u2066\u2069\u200e\u200f"): n for n in a.nodes() if n["label"]}
+    text = " ".join(labels)
+    # ما يقوله الكاشف: لا تحويل إلى صوت منتهٍ، ولا نص داخلي
+    assert w["switch_lead"] not in text, f"عُرض تحويل إلى صوت منتهٍ اليوم: {text[:400]}"
+    assert not any("تحويل" in b for b in [n["label"] for n in a.nodes(role="button")]), \
+        [n["label"] for n in a.nodes(role="button")]
+    assert "no voice model" not in text.lower(), text[:400]
+    assert "RuntimeError" not in text, text[:400]
+    # والسطر نفسه في سطر واحد عند 360: سطر ملتف يقارب ضعف ارتفاع السطر الواحد
+    line = next((k for k in labels if k.startswith(lead)), None)
+    assert line, f"سطر الحصة غائب: {list(labels)[:20]}"
+    assert labels[line]["h"] <= 26, f"سطر الحصة ملتف ({labels[line]['h']}px): {line!r}"
     a.shot("/downloads/ar_quota_card_360.png")
 
 
