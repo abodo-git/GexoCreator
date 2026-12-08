@@ -9,6 +9,20 @@ from gexocreator.video.text import shape
 from PIL import Image
 
 
+
+
+import pytest as _pytest_mod
+
+
+@_pytest_mod.fixture(autouse=True)
+def _no_real_pauses(monkeypatch):
+    """The voice stage waits out a per-minute refusal with the number the API gave, which is right
+    in the app and wrong in a test: a scripted 429 would sleep half a minute a line."""
+    import time as _t
+    from gexocreator.core import pipeline as _pl
+    monkeypatch.setattr(_t, "sleep", lambda s: None)
+    monkeypatch.setattr(_pl.time, "sleep", lambda s: None)
+
 def test_i18n():
     assert t("ar", "generate") != t("en", "generate") and is_rtl("ar") and t("en", "zzz") == "zzz"
 
@@ -527,3 +541,86 @@ def test_a_spent_daily_voice_is_not_waited_out(tmp_path, monkeypatch):
     with _pytest.raises(QuotaError):
         pipeline.stage_voice(p, B(), str(tmp_path))
     assert waits == [], waits
+
+
+def test_a_spent_daily_voice_switches_the_project_to_the_next_one_by_itself(tmp_path, monkeypatch):
+    """قياس على تشغيل حقيقي: الصوت المثبَّت كان منتهياً قبل السطر الأول، والطريق الوحيد إلى فيديو كان زراً
+    يضغطه المستخدم. الآن ينتقل المشروع بنفسه إلى الصوت التالي في سلسلة هذا المفتاح، ويعيد تسجيل كل سطر به -
+    فالفيديو يبقى بصوت واحد - والإشعار يقول أي صوت ولماذا."""
+    import time as _time
+    import wave as _wave
+
+    from gexocreator.core import pipeline
+    from gexocreator.core.gemini import QuotaError
+    from gexocreator.core.project import Project, Scene
+
+    monkeypatch.setattr(_time, "sleep", lambda s: None)
+    said = []
+
+    class B:
+        tts_models = ["voice-a", "voice-b"]
+        last_usage = {}
+
+        def __init__(self):
+            self.pinned = ""
+            self.voiced = []
+
+        def pin_voice(self, model):
+            self.pinned = model
+
+        @property
+        def tts_tag(self):
+            return self.pinned or "voice-a"
+
+        def tts(self, text, voice, out):
+            if self.pinned == "voice-a":
+                raise QuotaError("HTTP 429: limit: 10, model: voice-a", 58000.0,
+                                 limit=10, model="voice-a", per_day=True)
+            self.voiced.append(self.pinned)
+            with _wave.open(out, "wb") as w:
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(24000)
+                w.writeframes(b"\x00\x00" * 2400)
+            self.last_usage = {"model": self.pinned}
+            return 0.1
+
+    p = Project(title="switch", idea="x", lang="ar")
+    p.scenes = [Scene(narration=f"سطر {i}") for i in range(3)]
+    b = B()
+    pipeline.stage_voice(p, b, str(tmp_path), on_fallback=lambda m, why, nxt: said.append((m, why, nxt)))
+
+    assert p.stage == "voice", p.stage
+    assert p.voice_model == "voice-b", p.voice_model
+    assert b.pinned == "voice-b", b.pinned
+    assert b.voiced == ["voice-b"] * 3, b.voiced        # one narrator for the whole video
+    assert said and said[0][0] == "voice-a" and said[0][2] == "voice-b", said
+    assert "quota" in said[0][1].lower() or "429" in said[0][1], said
+
+
+def test_a_spent_voice_with_nothing_live_left_still_stops_and_leaves_the_card(tmp_path, monkeypatch):
+    import time as _time
+
+    import pytest as _pytest
+
+    from gexocreator.core import pipeline
+    from gexocreator.core.gemini import QuotaError
+    from gexocreator.core.project import Project, Scene
+
+    monkeypatch.setattr(_time, "sleep", lambda s: None)
+
+    class B:
+        tts_models = ["voice-a"]
+        last_usage = {}
+
+        def pin_voice(self, model):
+            pass
+
+        def tts(self, text, voice, out):
+            raise QuotaError("HTTP 429: limit: 10, model: voice-a", 58000.0,
+                             limit=10, model="voice-a", per_day=True)
+
+    p = Project(title="none", idea="x", lang="ar")
+    p.scenes = [Scene(narration="سطر")]
+    with _pytest.raises(QuotaError):
+        pipeline.stage_voice(p, B(), str(tmp_path))

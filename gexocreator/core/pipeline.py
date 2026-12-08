@@ -128,7 +128,49 @@ def _tts_with_pause(backend, text: str, voice: str, out: str, tries: int = MINUT
     raise AssertionError("unreachable")
 
 
-def stage_voice(p: Project, backend, workdir: str, progress=None, cache_dir: str = "", save=None) -> Project:
+def _voice_lines(p: Project, backend, workdir: str, cache_dir: str, save, progress, tag: str) -> None:
+    for i, sc in enumerate(p.scenes):
+        out = naming.scene_audio(p, workdir, i)
+        key = os.path.join(cache_dir, hashlib.sha1(f"{tag}|{sc.narration}".encode()).hexdigest() + ".wav") if cache_dir else ""
+        if key and os.path.exists(key):
+            shutil.copyfile(key, out)
+            sc.duration = wav_duration(out)
+        else:
+            sc.duration = _tts_with_pause(backend, sc.narration, p.voice, out)
+            sc.voice_model = getattr(backend, "last_usage", {}).get("model") or p.voice_model
+            if key:
+                shutil.copyfile(out, key)
+        sc.audio_path = out
+        if save:
+            save()          # a run closed mid-way keeps the scenes it already voiced
+        if progress:
+            progress((i + 1) / len(p.scenes))
+
+
+
+def _remember_bench() -> None:
+    """Keep the spent-model clock across restarts: the daily refusal says when it comes back, and forgetting
+    it would cost a request to learn the same thing again."""
+    from .gemini import bench_snapshot
+
+    try:
+        cfg = config.load_settings()
+        cfg["tts_bench"] = bench_snapshot()
+        config.save_settings(cfg)
+    except Exception:
+        pass
+
+
+def _next_live_voice(backend, spent: str) -> str:
+    """The first voice in this key's own chain that is not the one that just refused and is not benched."""
+    from .gemini import spent_until
+
+    chain = list(getattr(backend, "tts_models", []) or [])
+    return next((m for m in chain if m != spent and not spent_until(m)), "")
+
+
+def stage_voice(p: Project, backend, workdir: str, progress=None, cache_dir: str = "", save=None,
+                on_fallback=None) -> Project:
     """Narrate every scene. With a cache_dir the audio is keyed by the backend, the voice and the exact
     narration text, so a re-render re-voices only the scenes whose text changed and reuses the rest -
     new text must never be played over the old recording."""
@@ -146,25 +188,38 @@ def stage_voice(p: Project, backend, workdir: str, progress=None, cache_dir: str
         backend.pin_voice(p.voice_model)
     # the cache entry is the exact narration text plus what would read it aloud: a scene whose words did
     # not change is never paid for twice, and a changed line re-voices only itself
-    tag = f"{type(backend).__name__}:{getattr(backend, 'tts_tag', getattr(backend, 'model', ''))}:{p.voice}"
     if cache_dir:
         os.makedirs(cache_dir, exist_ok=True)
-    for i, sc in enumerate(p.scenes):
-        out = naming.scene_audio(p, workdir, i)
-        key = os.path.join(cache_dir, hashlib.sha1(f"{tag}|{sc.narration}".encode()).hexdigest() + ".wav") if cache_dir else ""
-        if key and os.path.exists(key):
-            shutil.copyfile(key, out)
-            sc.duration = wav_duration(out)
-        else:
-            sc.duration = _tts_with_pause(backend, sc.narration, p.voice, out)
-            sc.voice_model = getattr(backend, "last_usage", {}).get("model") or p.voice_model
-            if key:
-                shutil.copyfile(out, key)
-        sc.audio_path = out
-        if save:
-            save()          # a run closed mid-way keeps the scenes it already voiced
-        if progress:
-            progress((i + 1) / len(p.scenes))
+    from .gemini import QuotaError, bench
+
+    # A voice whose daily allowance is gone used to stop the run and leave the choice to a button. Measured on
+    # a real run: the pinned voice was spent before the first line, and the only way to a finished video was
+    # to press a switch. Now the project moves to the next voice in this key's chain by itself, re-voices
+    # every line with it - so the video still has ONE narrator - and the notice says which voice and why.
+    # A per-minute refusal is not this: _tts_with_pause waits it out and the model stays.
+    for _ in range(1 + len(getattr(backend, "tts_models", []) or [])):
+        tag = f"{type(backend).__name__}:{getattr(backend, 'tts_tag', getattr(backend, 'model', ''))}:{p.voice}"
+        try:
+            _voice_lines(p, backend, workdir, cache_dir, save, progress, tag)
+            break
+        except QuotaError as e:
+            spent = getattr(e, "model", "") or p.voice_model
+            if not getattr(e, "per_day", False):
+                raise
+            bench(spent, time.time() + (getattr(e, "retry_after", None) or 86400))
+            _remember_bench()
+            nxt = _next_live_voice(backend, spent)
+            if not nxt:
+                raise                    # nothing left today: the card offers the switch, as before
+            p.voice_model = nxt
+            if hasattr(backend, "pin_voice"):
+                backend.pin_voice(nxt)
+            if on_fallback:
+                on_fallback(spent, "429 quota: spent for the day", nxt)
+            if save:
+                save()
+    else:
+        raise RuntimeError("no voice model could read this project today")
     p.stage = "voice"
     return p
 
@@ -215,7 +270,8 @@ def run_all(p: Project, workdir: str, demo=False, progress=None, n_scenes=5, cac
     if p.stage == "new":
         stage_script(p, b, n_scenes); save()
     if p.stage == "script":
-        stage_voice(p, b, workdir, pr("voice"), cache_dir=cache_dir or os.path.join(workdir, CACHE), save=save)
+        stage_voice(p, b, workdir, pr("voice"), cache_dir=cache_dir or os.path.join(workdir, CACHE), save=save,
+                    on_fallback=on_fallback)
         save()
     stage_video(p, workdir, pr("video"))
     naming.save_project(p, workdir)
