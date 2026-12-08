@@ -8,6 +8,8 @@ nodes the browser really has and keeps the frame as a picture.
 The Gemini endpoint is a stub on 127.0.0.1 that answers 503 for the first model and a script for the
 second, so this exercises the real backend, the real fallback and the real screen without a key.
 """
+import pytest
+
 from gexocreator.core.i18n import t
 from tests.test_live_client import GOOD, Stub, _make_server
 
@@ -115,3 +117,40 @@ def test_the_swap_is_said_on_screen_at_desktop_width_too(app_factory):
     # number of its own. A future change that widens the form carries the bar with it.
     _bar_matches_field(a, 1440)
     a.shot("/downloads/fallback_notice_1440.png")
+
+
+def test_the_swap_is_said_inside_a_short_screen_too(app_factory):
+    """على شاشة 600 بكسل يطول النموذج فوق سطر التبديل: إن خرج السطر من الشاشة فقد قيل الشيء في مكان
+    لا يُرى، وهو نفس العيب الذي أمسك زر البطاقة عند y=675.
+
+    هنا لا يُمرَّر النموذج إلى أسفله قبل الكتابة: على 600 يخرج حقل الفكرة من الشاشة بعد التمرير، فيقع
+    النقر على الإحداثيات في مكان آخر ولا يبدأ التشغيل أصلاً - وهو ما حدث في أول محاولة لهذا الاختبار."""
+    from gexocreator.core.i18n import t as _t
+    from tests.test_live_client import GOOD, Stub, _make_server
+    stub = Stub()
+    stub.scripts = [(503, BUSY), GOOD]
+    srv = _make_server(stub)
+    port = srv.server_address[1]
+    a = app_factory(lang="ar", size={"width": 360, "height": 600}, env_extra={
+        "GEXO_GEMINI_KEY": "stub-key",
+        "GEXO_GEMINI_BASE": f"http://127.0.0.1:{port}/v1beta/models/",
+        "GEXO_GEMINI_MODELS_URL": f"http://127.0.0.1:{port}/v1beta/models",
+    })
+    a.click_label(_t("ar", "new_project"), exact=True)
+    a.page.wait_for_timeout(600)
+    box = _idea_box(a)
+    a.type_into(box["x"] + 10, box["y"] + 10, "3 tips for saving money")
+    assert a.click_label(_t("ar", "generate"), exact=True), "no Generate button on the short screen"
+    assert a.wait_for_text("gemini-3.8-flash", timeout=30), a.texts()[:600]
+    nodes = _nodes_with(a, "gemini-3.8-flash")
+    assert nodes, "the ids are not on screen at 360x600: " + a.texts()[:400]
+    node = nodes[0]
+    first = node["y"]
+    a.page.wait_for_timeout(2500)          # بعد أن يتقدم التشغيل وتنمو الصفوف فوق السطر
+    node = _nodes_with(a, "gemini-3.8-flash")[0]
+    print("\nNOTICE:", first, "->", node)
+    assert first >= 0 and first + node["h"] <= 600, (
+        f"the swap appears outside a 600px screen: y={first}")
+    assert node["y"] >= 0 and node["y"] + node["h"] <= 600, (
+        f"the swap drifts outside a 600px screen as the run advances: y={node['y']} h={node['h']}")
+    a.shot("/downloads/fallback_notice_360x600.png")
