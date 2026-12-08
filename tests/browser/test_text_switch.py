@@ -57,6 +57,14 @@ def test_a_spent_writer_offers_another_and_the_press_writes_the_script_again(app
 
     btn = next(n for n in a.nodes(role="button") if n["label"].strip() == w["text_switch_button"])
     print("\nLABEL BOX:", btn["label"], "w=", btn["w"], "h=", btn["h"], "y=", btn["y"])
+    # نفس خاصية البطاقات الأخرى: الفعل داخل الشاشة وفوق شريط التنقل، لا تحته
+    nav_labels = {"Projects", "New project", "Publish", "Settings"}
+    navs = [n["y"] for n in a.nodes() if n["label"].strip() in nav_labels and n["h"] > 0]
+    assert navs, "the bottom bar is not in the semantics tree"
+    nav_top = min(navs)
+    assert btn["h"] <= 56, f"the switch label wrapped: h={btn['h']}"
+    assert btn["y"] + btn["h"] <= nav_top, (
+        f"the switch button is under the bottom bar: y={btn['y']} h={btn['h']}, bar top {nav_top}")
     before = len(stub.calls)
     assert a.click_label(w["text_switch_button"], exact=True), "no switch button on the card"
     a.page.wait_for_timeout(2500)
