@@ -1345,7 +1345,7 @@ def test_a_missing_key_says_so_instead_of_starting_a_fake_run(page, monkeypatch)
     button(page, "Retry")                          # a way out, not a dead end
     # وزر الإعدادات الذي كان على البطاقة أُزيل: كان يفتح نفس الشاشة التي يفتحها الشريط، فلا سياق معه.
     # والجملة هي التي تسمّيها، فوجودها في النص هو ما يُقاس هنا.
-    assert "Settings" in texts(page), texts(page)
+    assert any("Settings" in x for x in texts(page)), texts(page)
 
 
 def test_retry_after_a_failure_resumes_the_same_project(page, monkeypatch, tmp_path):
