@@ -24,6 +24,17 @@ class ModelGone(GeminiError):
         self.model = model
 
 
+class SpentVoice(GeminiError):
+    """الصوت المثبَّت لم يبق له طلب اليوم. ليس عطلاً: الحد يعود في منتصف الليل. ولا معنى لبدء تشغيل
+    يعرف أنه سيفشل، فيُقال الوقت بدل أن يُستهلك طلب لمعرفة الشيء نفسه."""
+
+    def __init__(self, msg, model="", retry_after=None):
+        super().__init__(msg)
+        self.model = model
+        self.retry_after = retry_after
+        self.per_day = True     # نفس سؤال الحصة اليومية: انتظر، أو حوّل الصوت
+
+
 class QuotaError(GeminiError):
     """HTTP 429. retry_after is the wait the API itself asked for, or None when it gave none
     (an exhausted daily quota never clears by waiting a minute).
@@ -249,7 +260,25 @@ def pick_available(names, candidates):
     return [m for m in candidates if m in have]
 
 
-_COOL = {}
+_COOL = {}          # model -> unix time until which it is benched (a daily refusal names the reset)
+
+
+def bench(model: str, until: float) -> None:
+    """حجز نموذج حتى وقت معيّن. الرفض اليومي يقول متى يعود، والنسيان بعد إعادة تشغيل يعني استهلاك طلب
+    لمعرفة الشيء نفسه مرة أخرى."""
+    if model:
+        _COOL[model] = float(until)
+
+
+def spent_until(model: str, now: float | None = None) -> float:
+    """كم ثانية بقي للنموذج محجوزاً، وصفر إن لم يكن محجوزاً."""
+    return max(0.0, _COOL.get(model, 0.0) - (now if now is not None else time.time()))
+
+
+def bench_snapshot(now: float | None = None) -> dict:
+    """ما هو محجوز الآن، ليُحفظ: المنتهي لا يُكتب."""
+    t = now if now is not None else time.time()
+    return {m: u for m, u in _COOL.items() if u > t}
 RETRYABLE = ("HTTP 404", "HTTP 400", "HTTP 429", "HTTP 500", "HTTP 502", "HTTP 503", "HTTP 504", "timed out", "network")
 
 

@@ -17,6 +17,7 @@ ERR = {
            "switch_cap_unknown": "Its daily cap is not published.",
            "switch_maybe_wall": "So it may hit the same wall.",
            "switch_maybe_has_one": "So it may have one.",
+           "spent_voice": "This voice has no requests left today. It comes back at {when} (your time), and nothing was spent now.",
            "switch_voice": "Switch voice model",
            "quota_reset": "Gemini's daily limit for this key is used up. It comes back at {when} (your time), and the scenes already voiced are kept. The allowance is not rolling: what is left of it ends at midnight Pacific.",
            "quota": "Gemini's daily quota looks used up. Waiting will not clear it: check the plan and billing on this key, then press Retry once it resets.",
@@ -43,6 +44,7 @@ ERR = {
            "switch_cap_unknown": "حده اليومي غير منشور.",
            "switch_maybe_wall": "فقد يصطدم بنفس الحد.",
            "switch_maybe_has_one": "فقد يكون له حد.",
+           "spent_voice": "لا تبقى طلبات لهذا الصوت اليوم. يعود في {when} بتوقيتك، ولم يُستهلك شيء الآن.",
            "quota_reset": "الحصة اليومية لهذا المفتاح انتهت. تعود في {when} بتوقيتك، والمشاهد التي سُجل صوتها محفوظة. الحصة ليست متجددة: ما يتبقى منها ينتهي عند منتصف الليل بتوقيت المحيط الهادئ.",
            "quota": "يبدو أن الحصة اليومية لـ Gemini انتهت. الانتظار لن يحلها: راجع خطة المفتاح والفوترة، ثم اضغط إعادة المحاولة بعد تجددها.",
            "quota_cap": "هذا المفتاح يسمح بـ {limit} طلباً في اليوم للنموذج {model}.",
@@ -59,6 +61,8 @@ ERR = {
 
 
 def classify(exc) -> str:
+    if type(exc).__name__ == "SpentVoice":
+        return "spent_voice"
     s = str(exc)
     low = s.lower()
     if type(exc).__name__ == "MissingKey" or "missing api key" in low or "no api key" in low:
@@ -174,6 +178,9 @@ def _model_named(exc) -> str:
 
 def friendly(exc, lang="en") -> str:
     k = classify(exc)
+    if k == "spent_voice":
+        # الصوت لا يُسمّى هنا: اسمه مكانه سطر العرض، وهذا السطر يقول متى يعود.
+        return ERR.get(lang, ERR["en"])["spent_voice"].format(when=reset_local(lang))
     if k == "model_gone":
         # الصوت لا يُسمّى هنا: الاسم مكانه سطر مستقل في العرض، وهناك لا ينكسر في منتصفه. والنص لا صوت
         # له ولا عرض، فتبقى الجملة تسمّيه وتقول أين يُختار غيره.
@@ -218,6 +225,8 @@ def switch_offer(exc, scenes, pinned: str, caps=None, lang: str = "en") -> dict:
     if kind == "quota_wait":
         if not getattr(exc, "per_day", False):
             return {}
+    elif kind == "spent_voice":
+        pass        # الصوت المنتهي نفس سؤال الحصة: انتظر، أو حوّل المشروع إلى الصوت الآخر
     elif kind == "model_gone":
         # A retired model is a switch question only when a voice model went: a text model has no voice
         # to re-record, and offering one would be inventing work.
@@ -251,6 +260,6 @@ def switch_offer(exc, scenes, pinned: str, caps=None, lang: str = "en") -> dict:
     else:
         # "نفس الحد" تعود إلى حد رآه القارئ في بطاقة الحصة؛ على بطاقة النموذج المسحوب لم ير شيئاً.
         lines += [words["switch_cap_unknown"],
-                  words["switch_maybe_has_one"] if kind == "model_gone" else words["switch_maybe_wall"]]
+                  words["switch_maybe_wall"] if kind == "quota_wait" else words["switch_maybe_has_one"]]
     return {"model": other, "requests": n, "cap": cap, "lines": lines, "text": " ".join(lines),
             "button": words["switch_voice"] if fits else ""}

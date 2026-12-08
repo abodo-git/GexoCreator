@@ -7,7 +7,7 @@ from ..core.i18n import t, is_rtl
 from ..core.errors import classify, fallback_notice, friendly, switch_offer
 from ..core.project import Project, Scene
 from ..core.pipeline import run_all, render_variant, MissingKey
-from ..core.gemini import VOICES
+from ..core.gemini import VOICES, QuotaError, SpentVoice, bench, bench_snapshot, spent_until
 from ..publish.platforms import PLATFORMS
 from ..publish import manager, scheduler, export as publish_export
 from ..core import naming
@@ -16,6 +16,24 @@ import datetime, time
 OUT = os.path.join(config.HOME, "projects")
 
 _POSTERS = {}
+
+
+def load_bench() -> None:
+    """حجز النموذج يُقرأ من الإعدادات: إعادة تشغيل التطبيق لا تنسى أن حد هذا الصوت انتهى اليوم."""
+    now = time.time()
+    for model, until in (config.load_settings().get("tts_bench") or {}).items():
+        try:
+            until = float(until)
+        except (TypeError, ValueError):
+            continue
+        if until > now:
+            bench(model, until)
+
+
+def save_bench() -> None:
+    cfg = config.load_settings()
+    cfg["tts_bench"] = bench_snapshot()
+    config.save_settings(cfg)
 
 
 def poster_src(p) -> str:
@@ -622,6 +640,12 @@ def main(page: ft.Page):
                 host = config.load_settings().get("host_url", "").strip()
                 demo = bool(st.get("demo", not config.get_secret("gemini_key")))
                 n = n_scenes if n_scenes is not None else max(len(p.scenes), 5)
+                # تشغيل بصوت مثبَّت انتهى حده اليوم لا يبدأ: كل سطر سيُرفض، والرفض نفسه قال متى يعود.
+                # الصوت غير المثبَّت لا يُحجز هنا، لأن المشي يجرّب صوتاً آخر بنفسه.
+                load_bench()
+                if not demo and p.voice_model and spent_until(p.voice_model) > 0:
+                    raise SpentVoice(f"spent voice: {p.voice_model}", model=p.voice_model,
+                                     retry_after=spent_until(p.voice_model))
                 if host and p.stage == "new":
                     from ..server.client import render_remote
                     os.makedirs(OUT, exist_ok=True)
@@ -652,8 +676,14 @@ def main(page: ft.Page):
                     cfg = config.load_settings()
                     cfg["tts_caps"] = caps
                     config.save_settings(cfg)
+                if isinstance(ex, QuotaError) and ex.per_day and getattr(ex, "model", ""):
+                    # الرفض اليومي يقول متى يعود: يُحفظ، فإعادة التشغيل لا تعيد استهلاك طلب لتعلّم ذلك
+                    bench(ex.model, time.time() + (ex.retry_after or 86400))
+                    save_bench()
                 st["render_problem"] = {"kind": "error", "text": friendly(ex, st["lang"]), "project": p,
-                                        "gone": classify(ex) == "model_gone",
+                                        # صوت انتهى حده اليوم لا يُعاد أيضاً: الحارس يرفض قبل أي طلب،
+                                        # فالزر يعيد البطاقة نفسها ولا يفعل شيئاً
+                                        "no_retry": classify(ex) in ("model_gone", "spent_voice"),
                                         "offer": switch_offer(ex, p.scenes, getattr(p, "voice_model", ""),
                                                               caps, st["lang"])}
             render()
@@ -679,7 +709,7 @@ def main(page: ft.Page):
         proj = problem.get("project")
         rows = [dir_text(problem.get("text", ""), is_rtl(st["lang"]), size=14)]
         offer = problem.get("offer") or {}
-        gone = bool(problem.get("gone"))
+        gone = bool(problem.get("no_retry"))
         # لا Retry على بطاقة نموذج مسحوب: إعادة المحاولة تُعيد تثبيت الصوت المسجَّل وتعود بنفس 404،
         # فقيس ذلك مرتين فأخفق مرتين. والزر يُرفع لا يُعطَّل، لأن زراً معطلاً يقول إن الشيء قابل للإعادة.
         # وحين لا يوجد بديل (نموذج نص) يبقى الإعدادات وحده، والجملة تقول أين يُختار غيره.
