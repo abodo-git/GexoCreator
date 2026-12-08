@@ -13,6 +13,7 @@ ERR = {
            "switch_lead": "Would switch to",
            "switch_cost": "Switch: {n} requests, every line.",
            "switch_cost_one": "Switch: 1 request, every line.",
+           "switch_cost_none": "Switch: no lines yet, so nothing is re-recorded.",
            "switch_cap_known": "Its last refusal said a cap of {cap} a day.",
            "switch_cap_unknown": "Its daily cap is not published.",
            "switch_maybe_wall": "So it may hit the same wall.",
@@ -40,6 +41,7 @@ ERR = {
            "switch_lead": "التحويل إلى",
            "switch_cost": "التحويل: {n} طلبات لكل سطر.",
            "switch_cost_one": "التحويل: طلب واحد لكل سطر.",
+           "switch_cost_none": "التحويل: لا سطور بعد، فلا شيء يُعاد تسجيله.",
            "switch_cap_known": "آخر رفض منه ذكر حدا {cap} في اليوم.",
            "switch_cap_unknown": "حده اليومي غير منشور.",
            "switch_maybe_wall": "فقد يصطدم بنفس الحد.",
@@ -249,8 +251,13 @@ def switch_offer(exc, scenes, pinned: str, caps=None, lang: str = "en") -> dict:
     # because "Would switch to <id>" does not fit one line at 360 and the id would be left alone on the last.
     fits = cap is None or n <= cap
     # سطر واحد ليس "طلبات": المشروع ذو المشهد الواحد قال "Switch: 1 requests" على الشاشة.
-    lines = [words["switch_lead"], other,
-             words["switch_cost_one"] if n == 1 else words["switch_cost"].format(n=n)]
+    # مشروع بلا سطور: "0 requests, every line" يتناقض مع نفسه ويقرأ كعطل في النسخة. الزر يبقى، لأن
+    # التحويل يفتح التشغيل الآن بدل الغد، لكن السطر يقول الثمن الحقيقي: لا شيء يُعاد تسجيله بعد.
+    if n == 0:
+        cost = words["switch_cost_none"]
+    else:
+        cost = words["switch_cost_one"] if n == 1 else words["switch_cost"].format(n=n)
+    lines = [words["switch_lead"], other, cost]
     if cap and not fits:
         # Offering a button that must die partway leaves the project in two voices, which is the exact
         # outcome the pin exists to prevent. Say it does not fit instead.

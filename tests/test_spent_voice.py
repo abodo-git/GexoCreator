@@ -48,3 +48,21 @@ def test_an_unpinned_run_is_not_refused_by_a_bench():
     stop a run that would have answered on the other voice."""
     e = gemini.SpentVoice("spent", model="gemini-3.8-flash-tts", retry_after=3600)
     assert errors.switch_offer(e, [0] * 4, "") == {}
+
+
+def test_an_empty_project_offers_a_switch_that_re_records_nothing():
+    """مشروع بلا سطور: لا شيء يُعاد تسجيله. سطر "Switch: 0 requests, every line" يقرأ كعطل في النسخة
+    ويقول رقماً لا يعني شيئاً، والزر يبقى لأن التحويل فعلاً يفتح التشغيل الآن بدل الغد."""
+    e = gemini.SpentVoice("spent", model="gemini-3.8-flash-tts", retry_after=3600)
+    offer = errors.switch_offer(e, [], "gemini-3.8-flash-tts")
+    assert offer and offer["button"], offer
+    assert "0 requests" not in offer["text"], offer["text"]
+    assert "no lines yet" in offer["text"], offer["text"]
+
+
+def test_the_arabic_empty_offer_says_it_in_one_line():
+    e = gemini.SpentVoice("spent", model="gemini-3.8-flash-tts", retry_after=3600)
+    offer = errors.switch_offer(e, [], "gemini-3.8-flash-tts", lang="ar")
+    assert offer and offer["button"], offer
+    assert "لا سطور بعد" in offer["lines"][2], offer["lines"]
+    assert "0" not in offer["lines"][2], offer["lines"]
