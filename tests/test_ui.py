@@ -1516,17 +1516,23 @@ def test_a_spent_daily_quota_offers_a_whole_project_switch_with_its_cost(page, m
     _switch(page).value = True
     click(page, button(page, "Generate video"))
 
+    # The target is the other name in the chain, read from the chain: the offer used to be pinned to
+    # gemini-3.1-flash-tts-preview here, and when that name left the chain for its 2026-12-18 shutdown
+    # date this test was measuring a constant instead of the offer.
+    from gexocreator.core.gemini import TTS_FALLBACKS
+    other = TTS_FALLBACKS[1]
+
     t = " ".join(texts(page))
     assert "12 requests" in t, t                      # what the switch costs, in requests
-    assert "gemini-3.1-flash-tts-preview" in t, t     # which model it would move to
+    assert other in t, t                              # which model it would move to
     assert "comes back at 10:00 tomorrow" in t, t     # and when the daily allowance comes back
     assert "1550" not in t, t                         # a wait in seconds is not a time a person can use
-    # 3.1 has never refused here, so its cap is unknown and the card says so instead of guessing
+    # the other voice has never refused here, so its cap is unknown and the card says so
     assert "not published" in t, t
     click(page, button(page, "Switch voice model"))
     assert len(seen) == 2, "the switch starts the run again instead of only changing a setting"
-    assert seen[1] == "gemini-3.1-flash-tts-preview", f"the re-run still used {seen[1]}"
-    assert _only(tmp_path).voice_model == "gemini-3.1-flash-tts-preview", "the switch is written to the project"
+    assert seen[1] == other, f"the re-run still used {seen[1]}"
+    assert _only(tmp_path).voice_model == other, "the switch is written to the project"
 
 
 def test_a_fallback_is_said_on_screen_while_it_happens(page, monkeypatch, tmp_path):

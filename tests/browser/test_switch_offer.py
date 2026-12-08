@@ -138,3 +138,59 @@ def test_no_switch_button_when_the_other_model_cannot_take_the_lines(app_factory
     # on it would start the switch the sentence just refused
     assert not [n for n in buttons if not n["label"].strip()], "a button with no name was left on the card"
     a.shot("/downloads/switch_wont_fit_360.png")
+
+
+GONE = {"error": {"code": 404, "message": "models/gemini-2.5-flash-preview-tts is not found for API "
+                                          "version v1beta", "status": "NOT_FOUND"}}
+
+
+class _GoneStub(_Stub):
+    """The retired preview: the project recorded its voice with it, and the name is gone."""
+
+    def do_POST(self):
+        body = json.dumps(GONE).encode()
+        self.send_response(404)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+@pytest.fixture
+def gone_stub(monkeypatch):
+    srv = HTTPServer(("127.0.0.1", 0), _GoneStub)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_port}/v1beta/models"
+    monkeypatch.setenv("GEXO_GEMINI_BASE", base + "/")
+    monkeypatch.setenv("GEXO_GEMINI_MODELS_URL", base)
+    yield srv
+    srv.shutdown()
+
+
+def test_a_project_recorded_with_a_retired_voice_still_opens_and_gets_the_offer(app_factory, gone_stub):
+    """The preview left the chain, not the app. A project that recorded its voice with it must open, keep
+    the model it recorded, and reach the same card as any retired voice: the name, the reason, and the one
+    honest way out - switch the whole project to the model that still exists."""
+    def seed(home):
+        os.makedirs(os.path.join(home, "secrets"), exist_ok=True)
+        with open(os.path.join(home, "secrets", "gemini_key"), "w") as f:
+            f.write("stub-key")
+        return seed_project(home, title="Old voice project", stage="script",
+                            voice_model="gemini-2.5-flash-preview-tts")
+
+    a = app_factory(seed=seed, size={"width": 360, "height": 800})
+    a.click_label("Old voice project")
+    assert a.wait_for_text("Old voice project"), a.texts()[:400]
+    a.click_label("Continue")
+    assert a.wait_for_text("stopped before its video", timeout=40), a.texts()[:600]
+    a.click_label("Continue")
+    assert a.wait_for_text("no longer", timeout=40), a.texts()[:800]
+
+    a.page.wait_for_timeout(1500)
+    texts = " ".join(n["label"] for n in a.nodes() if n["label"])
+    print("\nSCREEN:", texts[:1200])
+    assert "gemini-2.5-flash-preview-tts" in texts, texts
+    assert "Would switch to" in texts, texts
+    assert "gemini-3.8-flash-tts" in texts, texts
+    assert "Switch voice model" in texts, texts
+    a.shot("/downloads/retired_voice_project_360.png")

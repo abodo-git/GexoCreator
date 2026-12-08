@@ -221,7 +221,16 @@ def build_script_prompt(idea, lang, tone, n_scenes=5, hook=False, note=""):
 #
 # Being listed is still not the same as answering, so a name earns its place by answering once.
 TEXT_FALLBACKS = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest"]
-TTS_FALLBACKS = ["gemini-3.8-flash-tts", "gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts"]
+TTS_FALLBACKS = ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"]
+# الأصوات التي نعرف كيف نناديها ولم نعد نجرّبها. الاسمان السابقان يحملان تاريخ إيقاف 2026-12-18 على
+# https://ai.google.dev/gemini-api/docs/deprecations (قُرئ 2026-12-08)، فبقاؤهما في السلسلة كان يعني
+# اسمين يموتان في اليوم نفسه وبديلاً لا يقع على شيء. والاسم الجديد غير مُجرَّب في هذا التطبيق - "مذكور
+# في القائمة" ليس "استجاب" - وهو هنا مع ذلك لأن Google نفسها تسمّيه البديل، ولأن البديل الآخر سلسلة من
+# اسم واحد. وما تغيّر أن فشله صار مقروءاً: ModelGone، وجملة تسمّيه، وعرض بديل بكلفته، لا وقفة ولا جسم خام.
+# ويبقيان معروفين كصوتين حتى لا يصير مشروع سُجّل بأحدهما مشروعاً بلا صوت: يفتح، ويقول صوته، ويأخذ المسار
+# نفسه حين يختفي ذلك الصوت.
+RETIRED_TTS = ["gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts"]
+VOICE_MODELS = TTS_FALLBACKS + RETIRED_TTS
 
 
 def other_tts_model(pinned: str) -> str:

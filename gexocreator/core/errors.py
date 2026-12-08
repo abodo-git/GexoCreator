@@ -12,6 +12,7 @@ ERR = {
            "quota_wait": "Gemini is rate limiting this key. It asks for a {seconds} second wait, then press Retry - the scenes already voiced are kept.",
            "switch_lead": "Would switch to",
            "switch_cost": "Switch: {n} requests, every line.",
+           "switch_cost_one": "Switch: 1 request, every line.",
            "switch_cap_known": "Its last refusal said a cap of {cap} a day.",
            "switch_cap_unknown": "Its daily cap is not published.",
            "switch_maybe_wall": "So it may hit the same wall.",
@@ -35,6 +36,7 @@ ERR = {
            "switch_voice": "تحويل موديل الصوت",
            "switch_lead": "التحويل إلى",
            "switch_cost": "التحويل: {n} طلبات لكل سطر.",
+           "switch_cost_one": "التحويل: طلب واحد لكل سطر.",
            "switch_cap_known": "آخر رفض منه ذكر حدا {cap} في اليوم.",
            "switch_cap_unknown": "حده اليومي غير منشور.",
            "switch_maybe_wall": "فقد يصطدم بنفس الحد.",
@@ -199,7 +201,7 @@ def switch_offer(exc, scenes, pinned: str, caps=None, lang: str = "en") -> dict:
     short wait, and a project with no pinned model has nothing to switch from. The request count is every
     line, because a project-wide switch re-records all of them - that is the point of it, and it is the
     number that decides whether the other model's cap can take it."""
-    from .gemini import TTS_FALLBACKS, other_tts_model
+    from .gemini import VOICE_MODELS, other_tts_model
 
     kind = classify(exc)
     if kind == "quota_wait":
@@ -208,7 +210,7 @@ def switch_offer(exc, scenes, pinned: str, caps=None, lang: str = "en") -> dict:
     elif kind == "model_gone":
         # A retired model is a switch question only when a voice model went: a text model has no voice
         # to re-record, and offering one would be inventing work.
-        if _model_named(exc) not in TTS_FALLBACKS:
+        if _model_named(exc) not in VOICE_MODELS:
             return {}
     else:
         return {}
@@ -226,7 +228,9 @@ def switch_offer(exc, scenes, pinned: str, caps=None, lang: str = "en") -> dict:
     # A bare id means nothing on its own, so it gets a lead-in. The lead and the id are separate lines
     # because "Would switch to <id>" does not fit one line at 360 and the id would be left alone on the last.
     fits = cap is None or n <= cap
-    lines = [words["switch_lead"], other, words["switch_cost"].format(n=n)]
+    # سطر واحد ليس "طلبات": المشروع ذو المشهد الواحد قال "Switch: 1 requests" على الشاشة.
+    lines = [words["switch_lead"], other,
+             words["switch_cost_one"] if n == 1 else words["switch_cost"].format(n=n)]
     if cap and not fits:
         # Offering a button that must die partway leaves the project in two voices, which is the exact
         # outcome the pin exists to prevent. Say it does not fit instead.
