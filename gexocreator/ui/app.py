@@ -700,7 +700,10 @@ def main(page: ft.Page):
                                         # فالزر يعيد البطاقة نفسها ولا يفعل شيئاً
                                         "no_retry": classify(ex) in ("model_gone", "spent_voice"),
                                         "offer": switch_offer(ex, p.scenes, getattr(p, "voice_model", ""),
-                                                              caps, st["lang"]),
+                                                              caps, st["lang"],
+                                                              spent={m for m, until in
+                                                                     (config.load_settings().get("tts_bench") or {}).items()
+                                                                     if until > time.time()}),
                                         # نصٌّ منتهٍ: موديل نص آخر يعني سيناريو جديداً، فكل سطر يُسجَّل
                                         # من جديد أيضاً. الثمن يُحسب بعدد السطور القائمة، لا يُفترض.
                                         "text_offer": toffer,

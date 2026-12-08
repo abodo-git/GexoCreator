@@ -249,7 +249,7 @@ def _with_cap(msg: str, exc, lang: str) -> str:
     return f"{msg} {ERR.get(lang, ERR['en'])['quota_cap'].format(limit=limit, model=model)}"
 
 
-def switch_offer(exc, scenes, pinned: str, caps=None, lang: str = "en") -> dict:
+def switch_offer(exc, scenes, pinned: str, caps=None, lang: str = "en", spent=()) -> dict:
     """What switching this project to another voice model would cost, in words, or {} when there is
     nothing honest to offer.
 
@@ -257,7 +257,7 @@ def switch_offer(exc, scenes, pinned: str, caps=None, lang: str = "en") -> dict:
     short wait, and a project with no pinned model has nothing to switch from. The request count is every
     line, because a project-wide switch re-records all of them - that is the point of it, and it is the
     number that decides whether the other model's cap can take it."""
-    from .gemini import TTS_FALLBACKS, VOICE_MODELS, spent_until
+    from .gemini import TTS_FALLBACKS, VOICE_MODELS
 
     kind = classify(exc)
     if kind == "quota_wait":
@@ -283,7 +283,11 @@ def switch_offer(exc, scenes, pinned: str, caps=None, lang: str = "en") -> dict:
     # again, which is the second wall this offer exists to avoid. Measured on the browser gate: the card
     # offered «التحويل إلى gemini-3.8-flash-tts» when that was the voice that had just refused, because
     # the automatic switch had moved the project to the other one first. Same rule as the text offer.
-    other = next((m for m in TTS_FALLBACKS if m != pinned and not spent_until(m)), "")
+    # `spent` is the day's bench as the caller knows it, not gemini's _COOL: that dict also holds the
+    # short cooldown a failed model gets, and treating a cooldown as "gone for the day" made the card
+    # offer nothing at all. Measured: a 404 from one voice then offered no switch, when the other voice
+    # was live and the whole point of the offer was to reach it.
+    other = next((m for m in TTS_FALLBACKS if m != pinned and m not in set(spent or ())), "")
     if not other:
         return {}
     n = len(scenes or [])
