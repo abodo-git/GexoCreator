@@ -191,6 +191,35 @@ def test_a_spent_text_model_with_no_live_alternative_gets_no_offer(monkeypatch):
     assert errors.text_switch_offer(e)["model"] == "gemini-3.5-flash"
 
 
+def test_a_spent_text_model_with_no_live_alternative_says_where_and_when(monkeypatch):
+    """البطاقة بلا زر إعدادات وبلا زر تحويل: سطرها الأخير يقول أين يُختار موديل آخر ومتى تعود الحصة،
+    وإلا قُرئت كأن التطبيق توقف عن المحاولة."""
+    from gexocreator.core import errors, gemini
+    from gexocreator.core.gemini import QuotaError
+    monkeypatch.setattr(gemini, "_COOL", {m: 10 ** 12 for m in gemini.TEXT_FALLBACKS})
+
+    e = QuotaError("HTTP 429: limit: 20, model: gemini-3.8-flash", 1550.0,
+                   limit=20, model="gemini-3.8-flash", per_day=True)
+    en = errors.text_dead_end(e, "en")
+    assert "chosen in Settings" in en, en
+    assert "comes back at" in en and "your time" in en, en
+    ar = errors.text_dead_end(e, "ar")
+    assert "الإعدادات" in ar and "بتوقيتك" in ar, ar
+
+    # وحين يوجد بديل حيّ لا سطر موت: الزر يقول ما يقوله هذا السطر، فوجودهما معاً تناقض
+    monkeypatch.setattr(gemini, "_COOL", {})
+    assert errors.text_dead_end(e, "en") == ""
+    assert errors.text_switch_offer(e, lang="en")["model"]
+
+    # وليس سؤال صوت، ولا سؤال حدّ عابر (بالدقيقة) لأن ذاك انتظار قصير يُقال بالثواني
+    v = QuotaError("HTTP 429: limit: 10, model: gemini-3.8-flash-tts", 1550.0,
+                   limit=10, model="gemini-3.8-flash-tts", per_day=True)
+    assert errors.text_dead_end(v, "en") == ""
+    burst = QuotaError("HTTP 429: limit: 20, model: gemini-3.8-flash", 42.0,
+                       limit=20, model="gemini-3.8-flash", per_day=False)
+    assert errors.text_dead_end(burst, "en") == ""
+
+
 def test_a_voice_refusal_is_not_a_text_switch_question():
     from gexocreator.core import errors
     from gexocreator.core.gemini import QuotaError

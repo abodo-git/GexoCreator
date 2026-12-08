@@ -94,7 +94,7 @@ def test_a_spent_writer_with_no_live_alternative_gets_no_button(app_factory):
             json.dump({"ui_lang": "en", "text_model": "", "tts_model": "", "tts_bench": spent}, f)
         return seed_project(home, title="No writer left")
 
-    a = app_factory(lang="en", size={"width": 360, "height": 800}, env_extra={
+    a = app_factory(lang="en", size={"width": 360, "height": 600}, env_extra={
         "GEXO_GEMINI_KEY": "stub-key",
         "GEXO_GEMINI_BASE": f"http://127.0.0.1:{port}/v1beta/models/",
         "GEXO_GEMINI_MODELS_URL": f"http://127.0.0.1:{port}/v1beta/models",
@@ -102,6 +102,7 @@ def test_a_spent_writer_with_no_live_alternative_gets_no_button(app_factory):
     a.click_label("No writer left")
     a.click_label("Continue")
     assert a.wait_for_text("daily limit for this key is used up", timeout=45), a.texts()[:700]
+    assert a.wait_for_text("chosen in Settings", timeout=15), a.texts()[:900]
     a.page.wait_for_timeout(1200)
     texts = a.texts()
     buttons = [n["label"] for n in a.nodes(role="button")]
@@ -109,4 +110,22 @@ def test_a_spent_writer_with_no_live_alternative_gets_no_button(app_factory):
     assert ERR["en"]["text_switch_button"] not in buttons, (
         f"a switch was offered with no live writer to switch to: {buttons}")
     assert "Would switch to" not in texts, texts
-    a.shot("/downloads/text_switch_none_360.png")
+    # البطاقة لم تعد تحمل باباً ثانياً إلى الإعدادات: زرها كان يفتح نفس الشاشة التي يفتحها الشريط
+    nav_labels = {"Projects", "New project", "Publish", "Settings"}
+    navs = [n for n in a.nodes() if n["label"].strip() in nav_labels and n["h"] > 0]
+    assert navs, "the bottom bar is not in the semantics tree"
+    nav_top = min(n["y"] for n in navs)
+    settings = [n for n in a.nodes() if n["label"].strip() == "Settings" and n["h"] > 0]
+    print("\nSETTINGS NODES:", [(n["x"], n["y"], n["w"], n["h"]) for n in settings])
+    assert len(settings) == 1, f"the card still carries a second door to Settings: {settings}"
+    assert settings[0]["y"] >= nav_top - 1, settings
+    # وسطر الموت نفسه داخل الشاشة وفوق الشريط، لا على بُعد تمريرة
+    line = [n for n in a.nodes() if "chosen in Settings" in (n["label"] or "") and n["w"] > 0 and n["h"] > 0]
+    assert line, [n["label"][:40] for n in a.nodes() if n["label"]][:24]
+    # أصغر عقدة تحمل الجملة، لا الحاوية التي تحمل الشاشة كلها: تلك ليست قياس السطر
+    box = sorted(line, key=lambda n: n["w"] * n["h"])[0]
+    print("\nLINE BOX:", box["x"], box["y"], box["w"], box["h"], "bar top", nav_top)
+    assert box["y"] + box["h"] <= nav_top, (
+        f"the dead-end line is under the bottom bar: y={box['y']} h={box['h']}, bar top {nav_top}")
+    assert box["y"] >= 0 and box["y"] + box["h"] <= 600, box
+    a.shot("/downloads/text_dead_end_360x600.png")

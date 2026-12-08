@@ -265,11 +265,19 @@ def test_a_retired_text_model_card_names_it_and_points_at_settings(app_factory, 
     texts = " ".join(n["label"] for n in a.nodes() if n["label"])
     print("\nSCREEN:", texts[:900])
     assert "gemini-3.8-flash" in texts, texts
-    assert "Settings" in texts, texts
+    # الموديل المسحوب: لا زر على البطاقة بعد اليوم، وجملتها هي التي تسمّي المخرج. وزر الإعدادات الذي كان
+    # عليها فُتح على نفس الشاشة التي يفتحها الشريط، فلا سياق معه: باب ثانٍ إلى نفس الغرفة ليس مخرجاً.
+    assert "Pick another text model in Settings" in texts, texts
     buttons = [n["label"] for n in a.nodes(role="button")]
     assert "Retry" not in buttons, buttons
     assert "Switch voice model" not in buttons, buttons
-    assert "Settings" in buttons, buttons
+    nav_labels = {"Projects", "New project", "Publish", "Settings"}
+    navs = [n for n in a.nodes() if n["label"].strip() in nav_labels and n["h"] > 0]
+    assert navs, "the bottom bar is not in the semantics tree"
+    nav_top = min(n["y"] for n in navs)
+    above = [n for n in a.nodes()
+             if n["label"].strip() == "Settings" and n["h"] > 0 and n["y"] < nav_top - 1]
+    assert not above, f"the card still carries a second door to Settings: {above}"
     a.shot("/downloads/retired_text_model_360.png")
 
 
@@ -299,10 +307,15 @@ def test_the_card_puts_its_action_inside_the_viewport_when_it_appears(app_factor
 
     a.page.wait_for_timeout(1600)          # the scroll is a task with a delay in it
     nodes = a.nodes()
-    said = next(n for n in nodes if "no longer available" in (n["label"] or ""))
-    cand = [n for n in nodes if n["role"] == "button" and n["label"] == "Settings" and n["y"] >= said["y"]]
-    assert cand, f"no Settings button below the card's sentence: {[(n['label'], n['y']) for n in nodes if n['role'] == 'button']}"
-    b = cand[0]
-    assert b["y"] >= 0 and b["y"] + b["h"] <= H, (
-        f"the card's only action is outside the viewport: y={b['y']} h={b['h']} in {H}px")
+    # البطاقة بلا زر: المخرج الوحيد الذي تسمّيه جملتها. فالخاصية تُقاس على الجملة نفسها - أصغر عقدة
+    # تحملها، لا الحاوية التي تحمل الشاشة كلها - ويجب أن تكون داخل الشاشة وفوق شريط التنقل.
+    said = sorted([n for n in nodes if "no longer available" in (n["label"] or "") and n["h"] > 0],
+                  key=lambda n: n["w"] * n["h"])[0]
+    nav_labels = {"Projects", "New project", "Publish", "Settings"}
+    navs = [n for n in nodes if n["label"].strip() in nav_labels and n["h"] > 0]
+    assert navs, "the bottom bar is not in the semantics tree"
+    nav_top = min(n["y"] for n in navs)
+    assert said["y"] >= 0 and said["y"] + said["h"] <= min(H, nav_top), (
+        f"the card's sentence is outside the viewport or under the bar: y={said['y']} h={said['h']} "
+        f"bar top {nav_top} in {H}px")
     a.shot("/downloads/card_action_in_view_360x600.png")

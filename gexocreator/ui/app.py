@@ -4,7 +4,7 @@ import asyncio, copy, glob, json, os, shutil, subprocess, sys, threading, uuid
 import flet as ft
 from ..core import config
 from ..core.i18n import t, is_rtl
-from ..core.errors import classify, fallback_notice, friendly, switch_offer, text_switch_offer
+from ..core.errors import classify, fallback_notice, friendly, switch_offer, text_dead_end, text_switch_offer
 from ..core.project import Project, Scene
 from ..core.pipeline import run_all, render_variant, MissingKey
 from ..core.gemini import VOICES, QuotaError, SpentVoice, bench, bench_snapshot, spent_until
@@ -687,6 +687,9 @@ def main(page: ft.Page):
                     # الرفض اليومي يقول متى يعود: يُحفظ، فإعادة التشغيل لا تعيد استهلاك طلب لتعلّم ذلك
                     bench(ex.model, time.time() + (ex.retry_after or 86400))
                     save_bench()
+                avail = config.load_settings().get("text_ok") or None
+                toffer = text_switch_offer(ex, caps, st["lang"], lines_now=len(p.scenes or []),
+                                          available=avail)
                 st["render_problem"] = {"kind": "error", "text": friendly(ex, st["lang"]), "project": p,
                                         # صوت انتهى حده اليوم لا يُعاد أيضاً: الحارس يرفض قبل أي طلب،
                                         # فالزر يعيد البطاقة نفسها ولا يفعل شيئاً
@@ -695,9 +698,10 @@ def main(page: ft.Page):
                                                               caps, st["lang"]),
                                         # نصٌّ منتهٍ: موديل نص آخر يعني سيناريو جديداً، فكل سطر يُسجَّل
                                         # من جديد أيضاً. الثمن يُحسب بعدد السطور القائمة، لا يُفترض.
-                                        "text_offer": text_switch_offer(
-                                            ex, caps, st["lang"], lines_now=len(p.scenes or []),
-                                            available=(config.load_settings().get("text_ok") or None))}
+                                        "text_offer": toffer,
+                                        # وبلا بديل لا زر ولا سطر تحويل: البطاقة نفسها تقول أين يُختار
+                                        # غيره ومتى تعود حصته، لأن زر الإعدادات عليها أُزيل.
+                                        "text_dead_end": "" if toffer else text_dead_end(ex, st["lang"], avail)}
             render()
         threading.Thread(target=work, daemon=True).start()
 
@@ -737,12 +741,11 @@ def main(page: ft.Page):
         gone = bool(problem.get("no_retry"))
         # لا Retry على بطاقة نموذج مسحوب: إعادة المحاولة تُعيد تثبيت الصوت المسجَّل وتعود بنفس 404،
         # فقيس ذلك مرتين فأخفق مرتين. والزر يُرفع لا يُعطَّل، لأن زراً معطلاً يقول إن الشيء قابل للإعادة.
-        # وحين لا يوجد بديل (نموذج نص) يبقى الإعدادات وحده، والجملة تقول أين يُختار غيره.
+        # ولا زر إعدادات على البطاقة: يفتح نفس شاشة الإعدادات التي يفتحها الشريط في الأسفل، فلا سياق
+        # معه - باب ثانٍ إلى نفس الغرفة ليس مخرجاً. وحين لا بديل يبقى السطر هو ما يقول أين يُختار غيره.
         buttons = []
         if not gone:
             buttons.append(ft.FilledButton(L("retry"), icon=ft.Icons.REFRESH, on_click=lambda e: retry(problem)))
-        buttons.append(ft.TextButton(L("open_settings"), icon=ft.Icons.SETTINGS,
-                                     on_click=lambda e: (st.update(view=3), render())))
         if offer:
             # the cost of the switch sits above its button, so the number is read before the tap. One short
             # line each, because a long sentence wraps and can leave one word alone on its last line.
@@ -760,7 +763,13 @@ def main(page: ft.Page):
             if text_switch is not None and toffer.get("button"):
                 buttons.insert(0 if gone else 1, ft.OutlinedButton(toffer["button"], icon=ft.Icons.EDIT_NOTE,
                                                                   on_click=lambda e: text_switch(problem)))
-        rows.append(ft.Row(buttons, spacing=8, wrap=True))
+        dead = problem.get("text_dead_end") or ""
+        if dead:
+            # آخر سطر في البطاقة: أين يُختار موديل آخر، ومتى تعود الحصة. البطاقة قد لا تحمل زراً ينجح،
+            # فلا يجوز أن تُقرأ كأن التطبيق توقف عن المحاولة.
+            rows.append(dir_text(dead, is_rtl(st["lang"]), size=13))
+        if buttons:
+            rows.append(ft.Row(buttons, spacing=8, wrap=True))
         return ft.Container(content=ft.Column(rows, spacing=6), padding=CARD_PAD, border_radius=10,
                             bgcolor=ft.Colors.with_opacity(0.10, ft.Colors.AMBER))
 

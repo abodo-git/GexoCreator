@@ -19,6 +19,7 @@ ERR = {
            "text_switch_regen": "The script is written again, so the wording will differ.",
            "text_switch_maybe": "So it may have one too.",
            "text_switch_button": "Switch text model",
+           "text_dead_end": "Another text model is chosen in Settings, and this one comes back at {when} (your time).",
            "switch_cap_known": "Its last refusal said a cap of {cap} a day.",
            "switch_cap_unknown": "Its daily cap is not published.",
            "switch_maybe_wall": "So it may hit the same wall.",
@@ -52,6 +53,7 @@ ERR = {
            "text_switch_regen": "يُكتب السيناريو من جديد، فقد تختلف الصياغة.",
            "text_switch_maybe": "فقد يكون له حد أيضاً.",
            "text_switch_button": "تحويل موديل النص",
+           "text_dead_end": "موديل النص الآخر يُختار في الإعدادات، وهذا يعود في {when} بتوقيتك.",
            "switch_cap_known": "آخر رفض منه ذكر حدا {cap} في اليوم.",
            "switch_cap_unknown": "حده اليومي غير منشور.",
            "switch_maybe_wall": "فقد يصطدم بنفس الحد.",
@@ -287,6 +289,38 @@ def switch_offer(exc, scenes, pinned: str, caps=None, lang: str = "en") -> dict:
             "button": words["switch_voice"] if fits else ""}
 
 
+def _other_text_model(exc, available) -> str:
+    """The text model a switch could honestly point at, or "".
+
+    One place for the question, because the offer and the dead-end sentence must agree: the offer shows a
+    button only when this returns a model, and the sentence appears only when it does not."""
+    from .gemini import TEXT_FALLBACKS, spent_until
+
+    failed = _model_named(exc)
+    if failed not in TEXT_FALLBACKS:
+        return ""
+    pool = [m for m in (available or TEXT_FALLBACKS) if m in TEXT_FALLBACKS and m != failed]
+    return next((m for m in pool if not spent_until(m)), "")
+
+
+def text_dead_end(exc, lang: str = "en", available=None) -> str:
+    """The line a spent text model gets when no other text model is left to switch to, or "".
+
+    The card has no Settings button any more - that button opened the same view the bottom bar already
+    opens, and a second door to the same room is not a way out. So the sentence that says where another
+    model is chosen has to live on the card, and it says when this one comes back, because a card whose
+    only button re-runs the same refusal reads as if the app has given up on the reader."""
+    from .gemini import TEXT_FALLBACKS
+
+    if classify(exc) != "quota_wait" or not getattr(exc, "per_day", False):
+        return ""
+    if _model_named(exc) not in TEXT_FALLBACKS:
+        return ""
+    if _other_text_model(exc, available):
+        return ""          # a real offer exists; this sentence would contradict its button
+    return ERR.get(lang, ERR["en"])["text_dead_end"].format(when=reset_local(lang))
+
+
 def text_switch_offer(exc, caps=None, lang: str = "en", available=None, lines_now: int = 0) -> dict:
     """What switching this project to another TEXT model would cost, or {} when there is nothing honest.
 
@@ -297,16 +331,9 @@ def text_switch_offer(exc, caps=None, lang: str = "en", available=None, lines_no
     An offer needs somewhere to go: a different text model that the key can actually use and that is not
     already spent today. Offering a switch to the model that just refused is the same dead end wearing a
     different coat."""
-    from .gemini import TEXT_FALLBACKS, spent_until
-
-    kind = classify(exc)
-    if kind != "quota_wait" or not getattr(exc, "per_day", False):
+    if classify(exc) != "quota_wait" or not getattr(exc, "per_day", False):
         return {}
-    failed = _model_named(exc)
-    if failed not in TEXT_FALLBACKS:
-        return {}
-    pool = [m for m in (available or TEXT_FALLBACKS) if m in TEXT_FALLBACKS and m != failed]
-    other = next((m for m in pool if not spent_until(m)), "")
+    other = _other_text_model(exc, available)
     if not other:
         return {}
     words = ERR.get(lang, ERR["en"])
