@@ -241,3 +241,22 @@ def test_the_arabic_retired_voice_card_fits_at_360(app_factory, gone_stub):
     assert "إعادة المحاولة" not in buttons, buttons   # نموذج مسحوب: إعادة المحاولة تعود بنفس 404
     _assert_button(a, "تحويل")
     a.shot("/downloads/ar_retired_voice_360.png")
+
+
+def test_the_arabic_spent_voice_card_puts_its_action_inside_a_short_screen(app_factory, stub):
+    """نفس الخاصية التي أمسكت الزر عند y=675 في 600 بكسل، بالعربية: بطاقة عربية أطول من الإنجليزية
+    (جملة الانتظار وسطور العرض كلها عربية)، فقد يخرج فعلها من شاشة 600 حتى بعد تمرير البطاقة."""
+    H = 600
+    a = app_factory(seed=lambda home: _seed(home, "مشروع قصير", "gemini-3.8-flash-tts", lines=1),
+                    lang="ar", size={"width": 360, "height": H})
+    a.click_label("مشروع قصير")
+    a.click_label("متابعة")
+    assert a.wait_for_text("التحويل إلى", timeout=45), a.texts()[:600]
+    a.page.wait_for_timeout(1600)          # التمرير مهمة بتأخير 0.35 ثانية
+    btns = [n for n in a.nodes(role="button") if "تحويل" in n["label"]]
+    assert btns, [n["label"] for n in a.nodes(role="button")]
+    b = btns[0]
+    print("\nBUTTON:", b)
+    assert b["y"] >= 0 and b["y"] + b["h"] <= H, (
+        f"زر التحويل خارج شاشة {H}px: y={b['y']} h={b['h']} — البطاقة العربية لا تُدخل فعلها في الشاشة")
+    a.shot("/downloads/ar_card_360x600.png")
