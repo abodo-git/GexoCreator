@@ -16,6 +16,7 @@ ERR = {
            "switch_voice": "Switch voice model",
            "quota_reset": "Gemini's daily limit for this key is used up. It comes back at {when} (your time), and the scenes already voiced are kept. The allowance is not rolling: what is left of it ends at midnight Pacific.",
            "quota": "Gemini's daily quota looks used up. Waiting will not clear it: check the plan and billing on this key, then press Retry once it resets.",
+           "quota_cap": "This key allows {limit} requests a day for {model}.",
            "busy": "Gemini is overloaded right now. Press Retry in a moment - the scenes already voiced are kept.",
            "net": "Lost the connection to Gemini. Check the network, then press Retry - the scenes already voiced are kept.",
            "ffmpeg": "ffmpeg is not installed or not on PATH. Install it to render video.",
@@ -35,6 +36,7 @@ ERR = {
            "switch_maybe_wall": "فقد يصطدم بنفس الحد.",
            "quota_reset": "الحصة اليومية لهذا المفتاح انتهت. تعود في {when} بتوقيتك، والمشاهد التي سُجل صوتها محفوظة. الحصة ليست متجددة: ما يتبقى منها ينتهي عند منتصف الليل بتوقيت المحيط الهادئ.",
            "quota": "يبدو أن الحصة اليومية لـ Gemini انتهت. الانتظار لن يحلها: راجع خطة المفتاح والفوترة، ثم اضغط إعادة المحاولة بعد تجددها.",
+           "quota_cap": "هذا المفتاح يسمح بـ {limit} طلباً في اليوم للنموذج {model}.",
            "busy": "Gemini مشغول الآن. اضغط إعادة المحاولة بعد قليل، والمشاهد التي سُجل صوتها محفوظة.",
            "net": "انقطع الاتصال بـ Gemini. راجع الشبكة ثم اضغط إعادة المحاولة، والمشاهد التي سُجل صوتها محفوظة.",
            "ffmpeg": "ffmpeg غير مثبت أو غير موجود في PATH. ثبّته لتصيير الفيديو.",
@@ -155,9 +157,19 @@ def friendly(exc, lang="en") -> str:
         # wait and says so in seconds.
         when = reset_local(lang) if getattr(exc, "per_day", False) else ""
         if when:
-            return ERR.get(lang, ERR["en"])["quota_reset"].format(when=when)
+            return _with_cap(ERR.get(lang, ERR["en"])["quota_reset"].format(when=when), exc, lang)
         msg = msg.format(seconds=int(round(exc.retry_after)))
+    if k in ("quota", "quota_wait"):
+        msg = _with_cap(msg, exc, lang)
     return msg if k != "other" else f"{msg}: {str(exc)[:160]}"
+
+
+def _with_cap(msg: str, exc, lang: str) -> str:
+    """The 429 names the cap and the model, so the sentence can too instead of making the user guess."""
+    limit, model = getattr(exc, "limit", None), getattr(exc, "model", "") or ""
+    if not limit or not model:
+        return msg
+    return f"{msg} {ERR.get(lang, ERR['en'])['quota_cap'].format(limit=limit, model=model)}"
 
 
 def switch_offer(exc, scenes, pinned: str, caps=None, lang: str = "en") -> dict:

@@ -49,10 +49,15 @@ def _wait(body):
 def _error(code, body):
     if code == 429:
         lim = _LIMIT.search(body)
+        low = body.lower()
+        # الحصة اليومية تُعرف من معرّف المخالفة كما تُعرف من الكلمات: "PerDay" في
+        # GenerateRequestsPerDayPerProjectPerModel، و"per day" في نص الرسالة.
+        # الاعتماد على الكلمات وحدها يعمل حتى تُصاغ الرسالة غير ذلك، وحينها يفشل
+        # في الاتجاه الخطر: يمشي إلى النموذج التالي.
         return QuotaError(f"HTTP 429: {body}", _wait(body),
                           limit=int(lim.group(1)) if lim else None,
                           model=lim.group(2) if lim else "",
-                          per_day="per day" in body.lower())
+                          per_day=("per day" in low or "perday" in low))
     return GeminiError(f"HTTP {code}: {body}")
 
 
@@ -238,6 +243,9 @@ def _first_ok(models, call, rounds=3, sleep=time.sleep, attempts=None, budget=90
     t0 = clock()
     last = None
     spent = False
+    # كل محاولة تُسجَّل حتى لو لم يمرّر المستدعي قائمة: الخطأ الذي يُرفع هنا هو ما
+    # يقرأه من يخبر المستخدم، ولا معنى لخطأ لا يقول ما جُرِّب.
+    attempts = [] if attempts is None else attempts
     order = sorted(models, key=lambda x: _COOL.get(x, 0) > time.time())  # recently failed models go last
     for r in range(rounds):
         if spent:
@@ -254,13 +262,18 @@ def _first_ok(models, call, rounds=3, sleep=time.sleep, attempts=None, budget=90
                 return out
             except GeminiError as e:
                 last = e
-                _COOL[m] = time.time() + 300
+                daily = isinstance(e, QuotaError) and e.per_day
+                _COOL[m] = time.time() + ((e.retry_after or 86400) if daily else 300)
                 if attempts is not None:
                     attempts.append({"model": m, "wall": round(clock() - started, 2),
                                      "reason": str(e)[:300]})
                 if notice is not None:
-                    notice(m, str(e)[:300], order[i + 1] if i + 1 < len(order) else "")
-                if not any(x in str(e) for x in RETRYABLE):
+                    notice(m, str(e)[:300], "" if daily else (order[i + 1] if i + 1 < len(order) else ""))
+                # الحصة اليومية ليست ازدحاماً: النموذج التالي لا يصلحها، والمشي إليه
+                # يستهلك حصة نموذج آخر (الحد لكل نموذج على حدة) ويُخفي السبب.
+                if daily or not any(x in str(e) for x in RETRYABLE):
+                    # الأسباب ترحل مع الخطأ حتى لو توقف المشي هنا: من يخبر المستخدم يحتاجها.
+                    e.attempts = list(attempts or [])
                     raise
             except OSError as e:  # socket timeouts
                 last = GeminiError(f"network: {e}")
@@ -272,7 +285,7 @@ def _first_ok(models, call, rounds=3, sleep=time.sleep, attempts=None, budget=90
                     notice(m, str(last)[:300], order[i + 1] if i + 1 < len(order) else "")
         if not spent:
             sleep(2 ** (r + 1))
-    if spent:
+    if spent and not isinstance(last, QuotaError):
         # A stated ceiling, not six times the per-call timeout. The wording keeps "timed out" so the
         # error mapping still reaches the user as "overloaded, press Retry", which is what happened.
         last = GeminiError(f"timed out waiting for a model: gave up after {budget:.0f}s"
