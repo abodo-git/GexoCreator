@@ -610,11 +610,18 @@ def main(page: ft.Page):
             # notice written there was on screen for milliseconds and the frame test could not find it.
             if fb is not None:
                 lines = text.split("\n")
+                # fb هي لافتة الحاوية الآن، والنصان داخل العمود الذي تلفّه
+                inner = getattr(fb, "content", fb)
+                if hasattr(inner, "controls") and inner.controls:
+                    tail = inner.controls[-1]
+                    if hasattr(tail, "controls"):
+                        inner = tail
                 try:
-                    fb.controls[0].value = lines[0]
-                    fb.controls[1].value = lines[1] if len(lines) > 1 else ""
+                    inner.controls[0].value = lines[0]
+                    inner.controls[1].value = lines[1] if len(lines) > 1 else ""
                 except (IndexError, AttributeError):
                     pass
+                inner.visible = True
                 fb.visible = True
                 try:
                     fb.update()
@@ -825,6 +832,20 @@ def main(page: ft.Page):
         fb_why = ft.Text("", size=12, color=ft.Colors.AMBER_200)
         fb_ids = ft.Text("", size=12, color=ft.Colors.AMBER_200, text_align=ft.TextAlign.LEFT)
         fb_line = ft.Column([fb_why, fb_ids], spacing=2, visible=False)
+        # التحويل يُقال أعلى النموذج لا في أسفله، وفي نفس شكل لافتة التصيير التجريبي. واللافتة خارج
+        # العمود القابل للتمرير، فلا يعتمد ظهورها على موضع التمرير: في الأسفل كانت تجلس تحت شريط التنقل
+        # (y=528..547 في شاشة 600)، وفي أعلى العمود القابل للتمرير خرجت فوق الشاشة (y=-105 في 480).
+        fb_banner = ft.Container(ft.Row([ft.Icon(ft.Icons.SWAP_HORIZ, size=18), fb_line], spacing=8),
+                                 padding=CARD_PAD, border_radius=10, visible=False,
+                                 bgcolor=ft.Colors.with_opacity(0.14, ft.Colors.AMBER))
+        said = st.get("fallback_notice") or ""
+        if said:
+            # ما قيل مرة يبقى بعد انتهاء التشغيل: أول إعادة رسم لا تمحوه
+            said_lines = said.split("\n")
+            fb_why.value = said_lines[0]
+            fb_ids.value = said_lines[1] if len(said_lines) > 1 else ""
+            fb_line.visible = True
+            fb_banner.visible = True
         notice = ft.Column([], spacing=8, visible=False)
         btn = ft.FilledButton(L("generate"), icon=ft.Icons.AUTO_AWESOME)
 
@@ -873,26 +894,26 @@ def main(page: ft.Page):
             p = Project(idea=idea.value.strip(), lang=lang.value, aspect=aspect.value, tone=tone.value, voice=voice.value,
                         music=music.value, music_volume=float(music_vol.value), hook_first=bool(hook_sw.value),
                         logo_path=config.load_settings().get("logo_path", ""))
-            run_project(p, bar, status, int(nscenes.value), fb_line)
+            run_project(p, bar, status, int(nscenes.value), fb_banner)
         btn.on_click = go
         if st.get("render_problem"):
             notice.controls = list(notice.controls) + [
                 problem_card(st["render_problem"],
-                             lambda prob: run_project(prob["project"], bar, status, int(nscenes.value), fb_line)
+                             lambda prob: run_project(prob["project"], bar, status, int(nscenes.value), fb_banner)
                              if prob.get("project") is not None else go(None),
                              switch=lambda prob: switch_voice(prob, bar, status, int(nscenes.value), fb_line))]
             notice.visible = True
         form = ft.Column([idea, idea_note, ft.Row([lang_box, aspect_box], wrap=True),
                           ft.Row([voice_box, nscenes_box], wrap=True), tone_box,
                           ft.Row([music_box, music_vol_box], wrap=True), hook_sw, demo, btn,
-                          bar, status, fb_line, notice], spacing=10, scroll=ft.ScrollMode.AUTO, expand=True)
+                          bar, status, notice], spacing=10, scroll=ft.ScrollMode.AUTO, expand=True)
         prob = st.get("render_problem")
         if prob and not prob.get("shown"):
             prob["shown"] = True
             show_problem_card(form, to_end=True)
         # the fourth view to agree on where the column is: the form keeps its own 410px measure inside the
         # reading column, so its fields start on the same left edge as the caption box and the settings form
-        return reading_column(form)
+        return reading_column(ft.Column([fb_banner, form], spacing=8, expand=True))
 
     def no_project_open():
         """What to say when nothing is open.

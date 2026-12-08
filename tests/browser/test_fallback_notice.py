@@ -119,19 +119,20 @@ def test_the_swap_is_said_on_screen_at_desktop_width_too(app_factory):
     a.shot("/downloads/fallback_notice_1440.png")
 
 
-def test_the_swap_is_said_inside_a_short_screen_too(app_factory):
-    """على شاشة 600 بكسل يطول النموذج فوق سطر التبديل: إن خرج السطر من الشاشة فقد قيل الشيء في مكان
-    لا يُرى، وهو نفس العيب الذي أمسك زر البطاقة عند y=675.
+@pytest.mark.parametrize("w,h", [(360, 600), (360, 480)])
+def test_the_swap_is_said_inside_a_short_screen_too(app_factory, w, h):
+    """التحويل يُعلَن في لافتة أعلى النموذج وخارج عموده القابل للتمرير، فيُقرأ على أي ارتفاع.
 
-    هنا لا يُمرَّر النموذج إلى أسفله قبل الكتابة: على 600 يخرج حقل الفكرة من الشاشة بعد التمرير، فيقع
-    النقر على الإحداثيات في مكان آخر ولا يبدأ التشغيل أصلاً - وهو ما حدث في أول محاولة لهذا الاختبار."""
+    الخاصية: مستطيل اللافتة داخل الشاشة، ولا يتقاطع مع شريط التنقل السفلي، وسقف الشريط يُقرأ من
+    الشجرة لا يُفترض. يُقاس عند 600 وعند 480، لأن 480 هو الارتفاع الذي كانت اللافتة السفلية تخسر فيه.
+    """
     from gexocreator.core.i18n import t as _t
     from tests.test_live_client import GOOD, Stub, _make_server
     stub = Stub()
     stub.scripts = [(503, BUSY), GOOD]
     srv = _make_server(stub)
     port = srv.server_address[1]
-    a = app_factory(lang="ar", size={"width": 360, "height": 600}, env_extra={
+    a = app_factory(lang="ar", size={"width": w, "height": h}, env_extra={
         "GEXO_GEMINI_KEY": "stub-key",
         "GEXO_GEMINI_BASE": f"http://127.0.0.1:{port}/v1beta/models/",
         "GEXO_GEMINI_MODELS_URL": f"http://127.0.0.1:{port}/v1beta/models",
@@ -142,18 +143,17 @@ def test_the_swap_is_said_inside_a_short_screen_too(app_factory):
     a.type_into(box["x"] + 10, box["y"] + 10, "3 tips for saving money")
     assert a.click_label(_t("ar", "generate"), exact=True), "no Generate button on the short screen"
     assert a.wait_for_text("gemini-3.8-flash", timeout=30), a.texts()[:600]
-    nodes = _nodes_with(a, "gemini-3.8-flash")
-    assert nodes, "the ids are not on screen at 360x600: " + a.texts()[:400]
-    node = nodes[0]
-    first = node["y"]
-    a.page.wait_for_timeout(2500)          # بعد أن يتقدم التشغيل وتنمو الصفوف فوق السطر
+    a.page.wait_for_timeout(900)
+
+    nav_labels = {"المشاريع", "مشروع جديد", "النشر", "الإعدادات"}
+    navs = [n["y"] for n in a.nodes() if n["label"].strip() in nav_labels and n["h"] > 0]
+    assert navs, "the bottom bar is not in the semantics tree: " + str(
+        sorted({(n["label"].strip()[:12], n["y"]) for n in a.nodes() if n["label"]})[:20])
+    nav_top = min(navs)
     node = _nodes_with(a, "gemini-3.8-flash")[0]
-    print("\nNOTICE:", first, "->", node)
-    assert first >= 0 and first + node["h"] <= 600, (
-        f"the swap appears outside a 600px screen: y={first}")
-    # ما يقيسه هذا السطر: السطر داخل ارتفاع الشاشة (y=528 من 600) وأنه لا يتحرك خلال 2.5 ثانية.
-    # ما لا يقيسه: أنه مرئي. في الإطار المحفوظ يجلس السطر عند 528..547 وشريط التنقل يغطي ما تحته،
-    # فالسطر تحت الشريط. أزرار الشريط ليست role=button في شجرة الدلالات، فالحد الحقيقي لم يُقَس بعد.
-    assert node["y"] >= 0 and node["y"] + node["h"] <= 600, (
-        f"the swap drifts outside a 600px screen as the run advances: y={node['y']} h={node['h']}")
-    a.shot("/downloads/fallback_notice_360x600.png")
+    print(f"\nAT {w}x{h}: notice y={node['y']} h={node['h']} x={node['x']} w={node['w']} nav_top={nav_top}")
+    assert node["x"] >= 0 and node["x"] + node["w"] <= w, f"the swap line runs off the width: {node}"
+    assert node["y"] >= 0, f"the swap line is above the screen: y={node['y']} in {h}px"
+    assert node["y"] + node["h"] <= nav_top, (
+        f"the swap line is not readable inside {w}x{h}: y={node['y']} h={node['h']}, bar top {nav_top}")
+    a.shot(f"/downloads/fallback_banner_{w}x{h}.png")
