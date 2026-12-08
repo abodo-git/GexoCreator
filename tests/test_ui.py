@@ -1342,7 +1342,10 @@ def test_a_missing_key_says_so_instead_of_starting_a_fake_run(page, monkeypatch)
     click(page, button(page, "Generate video"))
     assert called == [], "a run must never start on the stand-in backend without being asked"
     assert has_text(page, "No Gemini API key yet"), texts(page)
-    button(page, "Retry"); button(page, "Settings")      # a way out, not a dead end
+    button(page, "Retry")                          # a way out, not a dead end
+    # وزر الإعدادات الذي كان على البطاقة أُزيل: كان يفتح نفس الشاشة التي يفتحها الشريط، فلا سياق معه.
+    # والجملة هي التي تسمّيها، فوجودها في النص هو ما يُقاس هنا.
+    assert "Settings" in texts(page), texts(page)
 
 
 def test_retry_after_a_failure_resumes_the_same_project(page, monkeypatch, tmp_path):
@@ -1626,11 +1629,11 @@ def test_a_retired_voice_card_has_no_retry_and_leads_with_the_switch(page, monke
 
 
 def test_a_retired_text_model_card_points_at_settings_and_offers_nothing_it_cannot_do(page, monkeypatch, tmp_path):
-    """No voice to re-record means no switch. The sentence names the model and the way out is the screen
-    whose button is already on the card - named as that button is named, not described."""
+    """No voice to re-record means no switch. The sentence names the model, and the screen whose button was
+    once on the card is named in that sentence - the card itself carries no second door to it."""
     t, labels = _gone_card(page, monkeypatch, "gemini-3.6-flash")
     assert "gemini-3.6-flash" in t, t
     assert "Settings" in t, t
     assert "Retry" not in labels, labels
     assert "Switch voice model" not in labels, labels
-    assert "Settings" in labels, labels
+    assert "Settings" not in labels, labels
