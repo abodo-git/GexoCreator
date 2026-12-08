@@ -15,7 +15,14 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
+from gexocreator.core.gemini import TTS_FALLBACKS
+
 from .harness import seed_project
+
+# The model the card offers to switch to, read from the chain rather than pinned here: these tests
+# carried gemini-3.1-flash-tts-preview by hand and went red when it left the chain for its
+# 2026-12-18 shutdown date, which measured the constant instead of the card.
+OTHER = TTS_FALLBACKS[1]
 
 QUOTA = {
     "error": {
@@ -29,7 +36,7 @@ QUOTA = {
 }
 MODELS = {"models": [{"name": "models/gemini-3.8-flash"},
                      {"name": "models/gemini-3.8-flash-tts"},
-                     {"name": "models/gemini-3.1-flash-tts-preview"}]}
+                     {"name": "models/gemini-3.8-flash-lite-tts"}]}
 
 
 class _Stub(BaseHTTPRequestHandler):
@@ -90,7 +97,7 @@ def test_the_quota_card_says_what_a_switch_costs(app_factory, stub, w, h):
     print("\nSCREEN:", texts[:1200])
     assert "Would switch to" in texts, texts      # the id never appears bare
     assert "12 requests" in texts, texts
-    assert "gemini-3.1-flash-tts-preview" in texts, texts
+    assert OTHER in texts, texts
     assert "not published" in texts, texts          # 3.1 has never refused here, so its cap is unknown
     assert "Switch voice model" in texts, texts
     # the label has to fit one line at 360: the model is named in the line above the button
@@ -110,7 +117,7 @@ def test_no_switch_button_when_the_other_model_cannot_take_the_lines(app_factory
             f.write("stub-key")
         with open(os.path.join(home, "settings.json"), "w") as f:
             json.dump({"ui_lang": "en", "text_model": "", "tts_model": "",
-                       "tts_caps": {"gemini-3.1-flash-tts-preview": 10}}, f)
+                       "tts_caps": {OTHER: 10}}, f)
         p = seed_project(home, title="Tight project", stage="script",
                          voice_model="gemini-3.8-flash-tts")
         from gexocreator.core.project import Project, Scene
@@ -129,7 +136,7 @@ def test_no_switch_button_when_the_other_model_cannot_take_the_lines(app_factory
     texts = " ".join(n["label"] for n in a.nodes() if n["label"])
     print("\nSCREEN:", texts[:1200])
     assert "allows 10 requests a day and this project has 12 lines" in texts, texts
-    assert "gemini-3.1-flash-tts-preview" in texts, texts
+    assert OTHER in texts, texts
     buttons = a.nodes(role="button")
     print("\nBUTTONS:", [(n["label"], n["h"]) for n in buttons])
     assert not any(n["label"] == "Switch voice model" for n in buttons), \
