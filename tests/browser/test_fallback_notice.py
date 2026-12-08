@@ -151,6 +151,9 @@ def test_the_swap_is_said_inside_a_short_screen_too(app_factory):
     print("\nNOTICE:", first, "->", node)
     assert first >= 0 and first + node["h"] <= 600, (
         f"the swap appears outside a 600px screen: y={first}")
+    # ما يقيسه هذا السطر: السطر داخل ارتفاع الشاشة (y=528 من 600) وأنه لا يتحرك خلال 2.5 ثانية.
+    # ما لا يقيسه: أنه مرئي. في الإطار المحفوظ يجلس السطر عند 528..547 وشريط التنقل يغطي ما تحته،
+    # فالسطر تحت الشريط. أزرار الشريط ليست role=button في شجرة الدلالات، فالحد الحقيقي لم يُقَس بعد.
     assert node["y"] >= 0 and node["y"] + node["h"] <= 600, (
         f"the swap drifts outside a 600px screen as the run advances: y={node['y']} h={node['h']}")
     a.shot("/downloads/fallback_notice_360x600.png")
