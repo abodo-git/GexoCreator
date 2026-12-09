@@ -207,9 +207,13 @@ class AppPage:
         self.settled(changed_from=typed, timeout=3.0)
         return self.page.evaluate("() => { const t = document.querySelector('textarea,input'); return t ? t.value : ''; }")
 
+    # Selected by extent, not by computed overflow. Measured with a confirmation bar up, the publish list's
+    # semantics node carried scrollHeight 1369 against clientHeight 705 and a computed overflowY of "hidden",
+    # so a helper that asked for scroll/auto found no scroller and scrolled nothing - a test that then read
+    # the position got the one it never left. A scrollHeight larger than the box is the fact that makes an
+    # element scrollable, whatever the DOM calls its overflow.
     SCROLLERS = """(go) => { const r = []; document.querySelectorAll('flt-semantics').forEach(e => {
-        const s = getComputedStyle(e);
-        if (s.overflowY === 'scroll' || s.overflowY === 'auto') {
+        if (e.scrollHeight > e.clientHeight + 4) {
             if (go) e.scrollTop = e.scrollHeight; r.push([e.scrollHeight, e.clientHeight, e.scrollTop]); } });
         return r; }"""
 
@@ -233,8 +237,7 @@ class AppPage:
         """Put every scrolling region at a fraction of its height, so a long page can be measured in
         steps: Flutter's semantics nodes outside the viewport are clipped and cannot be sampled."""
         js = """(f) => { document.querySelectorAll('flt-semantics').forEach(e => {
-            const s = getComputedStyle(e);
-            if (s.overflowY === 'scroll' || s.overflowY === 'auto') e.scrollTop = f * e.scrollHeight; }); }"""
+            if (e.scrollHeight > e.clientHeight + 4) e.scrollTop = f * e.scrollHeight; }); }"""
         self.page.evaluate(js, f)
         self.page.wait_for_timeout(700)
 
