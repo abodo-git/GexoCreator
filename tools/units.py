@@ -215,7 +215,11 @@ def _needs_measure(state, path):
     rec = (state.get("durations") or {}).get(path) or {}
     if rec.get("hash") != _hash(path):
         return True
-    return float(rec.get("seconds") or 0) > SHARD_TIMEOUT
+    # At the cap, not above it. A record of exactly the shard timeout is the placeholder a killed single-file
+    # measurement leaves, and a file that runs as split parts never writes its own duration back, so a ">" here
+    # leaves such a file re-measured never and recorded at the cap for good - which is how test_screens kept a
+    # 95s cost through a pass in which its parts totalled 85s.
+    return float(rec.get("seconds") or 0) >= SHARD_TIMEOUT
 
 
 def _shards(state, seconds=SHARD_SECONDS):

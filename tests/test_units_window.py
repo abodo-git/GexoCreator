@@ -185,3 +185,16 @@ def test_a_browser_files_cost_is_invalidated_when_the_harness_changes(tmp_path, 
     assert units._hash("tests/test_u.py") == unit_before, (
         "a unit test's cost is its own file and nothing else: the browser harness cannot invalidate it")
 
+def test_a_cost_recorded_at_the_cap_is_measured_again(monkeypatch):
+    """Exactly the cap is a placeholder, not a measurement.
+
+    A single-file measurement that is killed at the cap records the cap, and a file that runs as split parts
+    never writes its own duration back. With a strict ">" at the boundary such a file is re-measured never and
+    keeps its cap cost for good; test_screens kept 95s through a pass whose parts totalled 85s that way.
+    """
+    monkeypatch.setattr(units, "_hash", lambda path: "h")
+    st = {"durations": {"tests/browser/test_x.py": {"seconds": float(units.SHARD_TIMEOUT), "hash": "h"}}}
+    assert units._needs_measure(st, "tests/browser/test_x.py") is True
+    st["durations"]["tests/browser/test_x.py"]["seconds"] = units.SHARD_TIMEOUT - 1
+    assert units._needs_measure(st, "tests/browser/test_x.py") is False
+
