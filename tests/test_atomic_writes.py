@@ -160,3 +160,95 @@ def test_a_cover_that_dies_part_way_leaves_nothing_at_the_cover_path(tmp_path, m
     with pytest.raises(OSError):
         cover_mod.render_cover(p, out)
     assert not os.path.exists(out), _half_written(out, "a cover with no picture in it was left at the cover path")
+
+
+# A kill cannot run a cleanup handler, so the part file survives it. The deliverable name is honest and the
+# user's folder is not: a real 786,480-byte "…Calmer-Mornings.part.mp4" sat beside the project after a killed
+# render, and every killed save left a ".{name}.{pid}.part.json" that nothing ever removed. A part file is
+# garbage the moment the process that owns it is gone, and the next write to that target is the moment to say so.
+
+def _dead_pid():
+    import subprocess, sys
+    c = subprocess.Popen([sys.executable, "-c", "pass"])
+    c.wait()
+    return c.pid
+
+
+def test_a_part_left_by_a_killed_save_is_removed_by_the_next_save(tmp_path):
+    p = Project(title="Swept", idea="x")
+    p.scenes = [Scene(title="S1", narration="one line")]
+    f = str(tmp_path / "Swept.json")
+    orphan = str(tmp_path / f".Swept.{_dead_pid()}.part.json")
+    with open(orphan, "wb") as fh:
+        fh.write(b'{"id": "half')
+    p.save(f)
+    assert not os.path.exists(orphan), f"a part file left by a killed save is still there: {orphan}"
+    assert os.path.exists(f)
+
+
+def test_a_part_left_by_a_killed_render_is_swept_when_anything_is_saved_in_that_folder(tmp_path):
+    from gexocreator.core import naming
+    p = Project(title="Swept Folder", idea="x")
+    p.scenes = [Scene(title="S1", narration="one line")]
+    orphan = str(tmp_path / f".Swept-Folder.{_dead_pid()}.part.mp4")
+    with open(orphan, "wb") as fh:
+        fh.write(b"\x00" * 4096)
+    naming.save_project(p, str(tmp_path))
+    assert not os.path.exists(orphan), (
+        f"a part file left by a killed render is still in the project folder: {orphan}")
+
+
+def test_a_part_being_written_by_a_live_process_is_left_alone(tmp_path):
+    import subprocess, sys
+    p = Project(title="Live", idea="x")
+    p.scenes = [Scene(title="S1", narration="one line")]
+    f = str(tmp_path / "Live.json")
+    live = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        mine = str(tmp_path / f".Live.{live.pid}.part.json")
+        with open(mine, "wb") as fh:
+            fh.write(b"in flight")
+        p.save(f)
+        assert os.path.exists(mine), f"a part file belonging to the live writer {live.pid} was deleted"
+    finally:
+        live.kill(); live.wait()
+
+
+def test_a_part_with_a_second_extension_is_swept_too(tmp_path):
+    """The renderer mixes its audio beside the part video, so a killed render leaves a name like
+    ".Foo.1234.part.mp4.audio.wav" - 2.2 MB of wav next to the 786 KB of video. A sweep that only knows
+    about one extension after ".part" clears the video and leaves the wav behind, which is half a cleanup."""
+    from gexocreator.core import naming
+    p = Project(title="Swept Audio", idea="x")
+    p.scenes = [Scene(title="S1", narration="one line")]
+    orphan = str(tmp_path / f".Swept-Audio.{_dead_pid()}.part.mp4.audio.wav")
+    with open(orphan, "wb") as fh:
+        fh.write(b"\x00" * 4096)
+    naming.save_project(p, str(tmp_path))
+    assert not os.path.exists(orphan), f"a part file with a compound extension was left behind: {orphan}"
+
+
+def test_a_part_left_by_a_killed_writer_is_swept_even_before_it_is_reaped(tmp_path):
+    """A killed child is a zombie until someone waits on it, and a zombie still answers signal 0.
+
+    It can never write another byte, so its part file is garbage the moment it is killed - but a liveness
+    check that only asks "does signal 0 reach this pid" says alive and keeps the file. Measured here: after
+    kill -9 of a writer, ps said state Z and os.kill(pid, 0) said alive, and the 1024-byte part it left
+    survived the sweep.
+    """
+    import subprocess, sys, time
+    p = Project(title="Zombie", idea="x")
+    p.scenes = [Scene(title="S1", narration="one line")]
+    f = str(tmp_path / "Zombie.json")
+    z = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        orphan = str(tmp_path / f".Zombie.{z.pid}.part.json")
+        with open(orphan, "wb") as fh:
+            fh.write(b"in flight")
+        z.kill()
+        time.sleep(0.3)                      # the kill is delivered, nothing has waited on it
+        p.save(f)
+        assert not os.path.exists(orphan), (
+            f"a part file left by a killed, unreaped writer is still there: {orphan}")
+    finally:
+        z.wait()

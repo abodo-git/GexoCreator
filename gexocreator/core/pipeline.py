@@ -287,7 +287,8 @@ def _render_atomically(p: Project, out: str, progress=None) -> str:
     state."""
     import os
     from ..video.render import render_video
-    part = (out[:-4] if out.lower().endswith(".mp4") else out) + ".part.mp4"
+    atomic.sweep_parts(out)        # a part left by a killed render is attributable now that it carries the pid
+    part = atomic.part_path(out)
     try:
         render_video(p, part, progress)
     except BaseException:

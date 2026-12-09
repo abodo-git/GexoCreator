@@ -10,6 +10,7 @@ called "Sleep tips" from overwriting each other without putting a hash on every 
 """
 from __future__ import annotations
 import json, os, re
+from . import atomic
 
 MAX = 60
 
@@ -76,6 +77,7 @@ def save_project(p, folder: str) -> str:
     title. Two files with one id are two rows in the list, so saving clears the others."""
     path = project_file(p, folder)
     p.save(path)
+    atomic.sweep_dir(folder)       # a killed render's part file is cleared here rather than on a timer
     for other in os.listdir(folder) if os.path.isdir(folder) else []:
         if not other.endswith(".json"):
             continue
