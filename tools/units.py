@@ -211,15 +211,22 @@ def _needs_measure(state, path):
     be recorded above it - such a record is a placeholder or a share of a group. Measured on the browser
     suite, three files sat at 112 s against a 95 s cap with a fresh hash, were never measured again, and
     split on every pass for the rest of the night.
+    A record also carries whether it is a measurement at all. A placeholder - the cap a killed single-file
+    measurement leaves, or a share of a group - is flagged as one and re-measured whatever number it holds;
+    a real measurement is trusted until its key changes. Comparing the number against the cap instead cannot
+    tell the two apart: it lets a placeholder of exactly the cap through forever, and re-measures a file that
+    genuinely costs exactly the cap on every pass, forever. The fact is stored, not inferred from a value that
+    can arise another way.
     """
     rec = (state.get("durations") or {}).get(path) or {}
+    if rec.get("placeholder"):
+        return True
     if rec.get("hash") != _hash(path):
         return True
-    # At the cap, not above it. A record of exactly the shard timeout is the placeholder a killed single-file
-    # measurement leaves, and a file that runs as split parts never writes its own duration back, so a ">" here
-    # leaves such a file re-measured never and recorded at the cap for good - which is how test_screens kept a
-    # 95s cost through a pass in which its parts totalled 85s.
-    return float(rec.get("seconds") or 0) >= SHARD_TIMEOUT
+    # Records written before the flag existed, at a number a measurement cannot produce: a single-file run is
+    # killed at the cap, so nothing that finished can be recorded above it. This is not the boundary test that
+    # was wrong before - a real cost of exactly the cap is a measurement and is left alone.
+    return float(rec.get("seconds") or 0) > SHARD_TIMEOUT
 
 
 def _shards(state, seconds=SHARD_SECONDS):
@@ -498,7 +505,8 @@ def main(argv):
                     # heavier than one window: record it as at least that heavy, so the planner gives it a
                     # shard of its own and the shard splits by test id when it runs
                     state.setdefault("durations", {})[f] = {"seconds": float(SHARD_TIMEOUT),
-                                                            "hash": _hash(f), "heavy": True}
+                                                            "hash": _hash(f), "heavy": True,
+                                                            "placeholder": True}
                     _save(state)
                     print(f"measure: {os.path.basename(f)} is heavier than one window ({MEASURE_TIMEOUT}s+)")
                     continue
@@ -590,9 +598,14 @@ def main(argv):
                 # the file's own measured seconds when pytest reported them, and only if it did not, its
                 # share of the group - with the hash it was measured at, so a later edit invalidates it
                 got = per.get(f)
-                if got is None:
+                share = got is None
+                if share:
                     got = result["seconds"] / max(1, len(group))
                 state["durations"][f] = {"seconds": round(max(1.0, got), 1), "hash": _hash(f)}
+                if share:
+                    # a share of a group is not a measurement of this file: flagged, so it is measured on its
+                    # own next time instead of standing in for the file's cost
+                    state["durations"][f]["placeholder"] = True
             _save(state)
             print(f"{label}: {result['passed']} passed, {result['failed']} failed, {result['seconds']}s  "
                   f"{' '.join(os.path.basename(f) for f in group)}")

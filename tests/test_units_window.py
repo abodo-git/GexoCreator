@@ -185,16 +185,20 @@ def test_a_browser_files_cost_is_invalidated_when_the_harness_changes(tmp_path, 
     assert units._hash("tests/test_u.py") == unit_before, (
         "a unit test's cost is its own file and nothing else: the browser harness cannot invalidate it")
 
-def test_a_cost_recorded_at_the_cap_is_measured_again(monkeypatch):
-    """Exactly the cap is a placeholder, not a measurement.
+def test_a_placeholder_cost_is_measured_again_and_a_real_one_is_not(monkeypatch):
+    """Whether a cost is a measurement is stored, not inferred from where the number sits.
 
-    A single-file measurement that is killed at the cap records the cap, and a file that runs as split parts
-    never writes its own duration back. With a strict ">" at the boundary such a file is re-measured never and
-    keeps its cap cost for good; test_screens kept 95s through a pass whose parts totalled 85s that way.
+    A placeholder - the cap a killed single-file measurement leaves, or a share of a group - has to be
+    re-measured whatever number it holds. A real measurement of exactly the cap must not be: comparing against
+    the cap instead lets a placeholder of exactly the cap through forever, and re-measures a file that really
+    costs the cap on every pass, forever.
     """
     monkeypatch.setattr(units, "_hash", lambda path: "h")
-    st = {"durations": {"tests/browser/test_x.py": {"seconds": float(units.SHARD_TIMEOUT), "hash": "h"}}}
-    assert units._needs_measure(st, "tests/browser/test_x.py") is True
-    st["durations"]["tests/browser/test_x.py"]["seconds"] = units.SHARD_TIMEOUT - 1
-    assert units._needs_measure(st, "tests/browser/test_x.py") is False
-
+    st = {"durations": {"tests/browser/test_x.py": {"seconds": float(units.SHARD_TIMEOUT), "hash": "h",
+                                                    "placeholder": True}}}
+    assert units._needs_measure(st, "tests/browser/test_x.py") is True, "a placeholder must be measured again"
+    st["durations"]["tests/browser/test_x.py"] = {"seconds": float(units.SHARD_TIMEOUT), "hash": "h"}
+    assert units._needs_measure(st, "tests/browser/test_x.py") is False, (
+        "a real measurement of exactly the cap is a measurement, and re-measuring it every pass is a loop")
+    st["durations"]["tests/browser/test_x.py"] = {"seconds": 12.0, "hash": "old"}
+    assert units._needs_measure(st, "tests/browser/test_x.py") is True, "a different key is a stale measurement"
