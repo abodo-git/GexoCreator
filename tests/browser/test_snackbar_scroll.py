@@ -249,13 +249,27 @@ def test_the_user_can_scroll_under_the_confirmation_and_keeps_where_they_stop(ap
         f"{left_at}, so the restore undid their own scroll instead of leaving it alone")
     print(f"\nscrolled under the bar to {chosen} from {at_end}, left at {left_at}")
 
-def test_the_harness_moves_the_list_it_measures(app_factory):
-    """scroll_frac and scroll_to_bottom must move the list, not quietly scroll nothing.
+NODE = """() => { const es = Array.from(document.querySelectorAll('flt-semantics'))
+  .filter(e => e.scrollHeight > e.clientHeight + 4).sort((a, b) => b.scrollHeight - a.scrollHeight);
+  if (!es.length) return null; const e = es[0]; const r = e.getBoundingClientRect();
+  return {x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height),
+          top: Math.round(e.scrollTop), sh: e.scrollHeight, ch: e.clientHeight}; }"""
 
-    Measured with the confirmation bar up, the list's own semantics node reports overflowY hidden while
-    carrying scrollHeight 1369 against clientHeight 705. A helper that selects by computed overflow finds no
-    scroller in that state, moves nothing, and a test that then reads the position measures the place the
-    list never left - which is how a mid-list scroll came out as "the wheel did not move the list".
+
+def _list_node(a):
+    """The scrolling box itself, by its rectangle, so a scroll can be attributed to the list and not to
+    whatever else on the page happens to be scrollable - the caption textarea is 76 by 76 and a helper that
+    moves that one instead has moved nothing a person is looking at."""
+    return a.page.evaluate(NODE)
+
+
+def test_the_harness_moves_the_list_it_measures(app_factory):
+    """scroll_frac must move the list, by identity, not just move something.
+
+    Measured with the confirmation bar up, the list's semantics node reports overflowY hidden while carrying
+    scrollHeight 1369 against clientHeight 705, and the only element in the page the DOM calls auto or scroll
+    is the caption textarea. A helper that selects by computed overflow therefore has a scroller to move that
+    is not the list: the position of the list is what says whether the user's view moved.
     """
     a = app_factory(seed=lambda home: seed_project(home, title=TITLE_WITH_TRAILING_COMMA, with_video=True),
                     size={"width": 1440, "height": 900})
@@ -263,18 +277,18 @@ def test_the_harness_moves_the_list_it_measures(app_factory):
     _wait_for_list(a)
     _empty_time_and_wheel_to_the_end(a)
     _raise_bar(a)
-    at_end = _offset_settled(a)
-    assert at_end > 0, f"the list is not scrolled, so there is nothing to move: {at_end}"
-    # the measured state: the wheel takes the list to its top while the bar is up, and in that state the
-    # list's semantics node reports overflowY hidden - which is where a read by computed overflow goes blind
+    box = _list_node(a)
+    assert box and box["top"] > 0, f"the list is not scrolled, so there is nothing to move: {box}"
     a.page.mouse.move(720, 400)
     for _ in range(6):
         a.page.mouse.wheel(0, -800)
         a.page.wait_for_timeout(150)
     a.settled()
-    top = _offset_settled(a)
-    assert top < at_end - 100, f"the wheel did not move the list under the bar: {at_end} -> {top}"
+    up = _list_node(a)
+    assert up and up["top"] < box["top"] - 100, f"the wheel did not move the list under the bar: {box} -> {up}"
     a.scroll_frac(1.0)
-    assert a.wait_until(lambda: _offset(a) >= at_end - 4, timeout=5), (
-        f"scroll_frac moved nothing: the list was taken to {top} and is at {_offset(a)}, its end is {at_end}. "
-        f"The helper selects by computed overflowY, and in this state the list reports it as hidden")
+    moved = a.wait_until(lambda: (_list_node(a) or {}).get("top", 0) >= box["top"] - 4, timeout=5)
+    now = _list_node(a)
+    assert moved, (
+        f"scroll_frac did not move the list: it was taken to {up['top']} and the list is at "
+        f"{(now or {}).get('top')}, its end is {box['top']}. Same box {now and (now['x'], now['y'], now['w'], now['h'])}")
