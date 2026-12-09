@@ -1,6 +1,7 @@
 """Settings and secret store. Secrets never go into project files."""
 from __future__ import annotations
 import json, os
+from . import atomic
 
 HOME = os.environ.get("GEXO_HOME") or os.path.join(os.path.expanduser("~"), ".gexocreator")
 
@@ -20,8 +21,7 @@ def load_settings() -> dict:
 
 
 def save_settings(d: dict) -> None:
-    with open(path("settings.json"), "w", encoding="utf-8") as f:
-        json.dump(d, f, indent=2)
+    atomic.write_json(path("settings.json"), d, indent=2)
 
 
 def _keyring():
@@ -40,10 +40,7 @@ def set_secret(name: str, value: str) -> None:
             return
         except Exception:
             pass
-    p = path("secrets", name)
-    fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        f.write(value)
+    atomic.write_text(path("secrets", name), value, mode=0o600)
 
 
 def get_secret(name: str) -> str:

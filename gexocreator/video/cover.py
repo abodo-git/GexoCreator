@@ -7,6 +7,8 @@ import os
 import numpy as np
 from PIL import Image
 
+from ..core import atomic
+
 # How dark the picture goes behind the title, and how fast that darkening fades away from the words.
 # A flat panel at 78% over the whole block took a real photograph's mean from 82 to 41 and its sky from 40
 # to 6, buying 14:1 of contrast where 7:1 is the ask: the surplus was paid for out of the picture.
@@ -77,7 +79,8 @@ def render_cover(project, out_png: str, aspect: str = "") -> str:
                 m = int(W * 0.04)
                 img.alpha_composite(lg, (W - lg.width - m, m) if not r.rtl else (m, m))
         os.makedirs(os.path.dirname(out_png) or ".", exist_ok=True)
-        img.convert("RGB").save(out_png)
+        with atomic.staging(out_png) as part:
+            img.convert("RGB").save(part)
         return out_png
     ink_top, ink_bottom = int(rows.min()), int(rows.max())
     gap = max(10, int(f.size * 0.22))
@@ -119,5 +122,6 @@ def render_cover(project, out_png: str, aspect: str = "") -> str:
             m = int(W * 0.04)
             img.alpha_composite(lg, (W - lg.width - m, m) if not r.rtl else (m, m))
     os.makedirs(os.path.dirname(out_png) or ".", exist_ok=True)
-    img.convert("RGB").save(out_png)
+    with atomic.staging(out_png) as part:
+        img.convert("RGB").save(part)
     return out_png

@@ -1,6 +1,7 @@
 """Project model. A project is a JSON file; every pipeline stage reads and writes it."""
 from __future__ import annotations
 import json, os, time, uuid
+from . import atomic
 from dataclasses import dataclass, field, asdict
 from typing import List, Optional
 
@@ -52,9 +53,10 @@ class Project:
         return v if v and os.path.exists(v) else self.video_path
 
     def save(self, path: str) -> None:
+        """Written in one step: this file is the whole script, so a save killed half-way must leave the
+        last good copy in place instead of a truncated one that no longer opens."""
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(asdict(self), f, ensure_ascii=False, indent=2)
+        atomic.write_json(path, asdict(self), indent=2)
 
     @staticmethod
     def load(path: str) -> "Project":

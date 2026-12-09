@@ -2,6 +2,7 @@
 from __future__ import annotations
 import datetime, json, os, shutil, subprocess
 from .platforms import PLATFORMS
+from ..core import atomic
 
 
 def caption_fit(platform_id, caption, hashtags):
@@ -93,20 +94,19 @@ def export_pack(project, platform_id, out_dir, seconds=0.0):
     os.makedirs(d, exist_ok=True)
     vid, vaspect = pack_video(project, platform_id)
     if vid and os.path.exists(vid):
-        shutil.copy2(vid, os.path.join(d, "video.mp4"))
+        atomic.copy(vid, os.path.join(d, "video.mp4"), meta=True)
         from ..video.cover import cover_path
         if os.path.exists(cover_path(vid)):
-            shutil.copy2(cover_path(vid), os.path.join(d, "cover.png"))
+            atomic.copy(cover_path(vid), os.path.join(d, "cover.png"), meta=True)
     cf = caption_fit(platform_id, project.caption_text or project.title, project.hashtags)
-    with open(os.path.join(d, "caption.txt"), "w", encoding="utf-8") as f:
-        f.write(cf["text"])
+    atomic.write_text(os.path.join(d, "caption.txt"), cf["text"])
     plat = PLATFORMS[platform_id]
-    with open(os.path.join(d, "spec.json"), "w", encoding="utf-8") as f:
-        json.dump({"platform": plat.name, "title": project.title, "aspect": vaspect,
+    atomic.write_json(os.path.join(d, "spec.json"), {"platform": plat.name, "title": project.title,
+                   "aspect": vaspect,
                    "backend": project.backend or "unknown",
                    "stand_in": project.backend == "stand-in",
                    "caption": {"characters": len(cf["text"]), "limit": cf["limit"], "truncated": cf["truncated"]},
-                   "warnings": spec_warnings(project, platform_id, seconds), "note": plat.note}, f, ensure_ascii=False, indent=2)
+                   "warnings": spec_warnings(project, platform_id, seconds), "note": plat.note}, indent=2)
     return d
 
 
@@ -158,6 +158,5 @@ def save_reminder(project, platform_id, when, out_dir):
     d = os.path.join(out_dir, platform_id)
     os.makedirs(d, exist_ok=True)
     p = os.path.join(d, "reminder.ics")
-    with open(p, "w", encoding="utf-8", newline="") as f:
-        f.write(reminder_ics(project, platform_id, when))
+    atomic.write_text(p, reminder_ics(project, platform_id, when), newline="")
     return p

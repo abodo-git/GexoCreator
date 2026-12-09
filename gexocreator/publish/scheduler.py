@@ -1,7 +1,7 @@
 """Publish queue. Items persist in schedule.json; run_due() publishes (or exports + reminds) what is due."""
 from __future__ import annotations
 import datetime, json, os, uuid
-from ..core import config
+from ..core import atomic, config
 from ..core import naming
 from ..core.project import Project
 from . import manager
@@ -20,8 +20,7 @@ def load():
 
 
 def _save(items):
-    with open(_file(), "w", encoding="utf-8") as f:
-        json.dump(items, f, ensure_ascii=False, indent=2)
+    atomic.write_json(_file(), items, indent=2)
 
 
 def add(project_json: str, platform_id: str, when: datetime.datetime, title: str = ""):

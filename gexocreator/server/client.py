@@ -1,6 +1,8 @@
 """Client for the render host: submit a job, poll, download the mp4."""
 import json, time, urllib.error, urllib.request
 
+from ..core import atomic
+
 
 class RemoteInterrupted(RuntimeError):
     """The host restarted while the job was rendering. Nothing can be downloaded: the caller should
@@ -47,9 +49,10 @@ def render_remote(base, idea, out_path, token=None, lang="en", aspect="16:9", sc
         time.sleep(poll)
     else:
         raise TimeoutError("render host timed out")
-    with _req(base, f"/jobs/{jid}/video", token) as r, open(out_path, "wb") as f:
-        f.write(r.read())
+    with _req(base, f"/jobs/{jid}/video", token) as r:
+        video = r.read()
+    atomic.write_bytes(out_path, video)
     if project_out:
-        with _req(base, f"/jobs/{jid}/project", token) as r, open(project_out, "wb") as f:
-            f.write(r.read())
+        with _req(base, f"/jobs/{jid}/project", token) as r:
+            atomic.write_bytes(project_out, r.read())
     return out_path

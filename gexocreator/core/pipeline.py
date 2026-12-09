@@ -2,7 +2,7 @@
 from __future__ import annotations
 import hashlib, os, shutil, time, wave
 from .project import Project, Scene
-from . import naming
+from . import atomic, naming
 from .gemini import GeminiBackend, MockBackend
 from . import config
 
@@ -133,13 +133,14 @@ def _voice_lines(p: Project, backend, workdir: str, cache_dir: str, save, progre
         out = naming.scene_audio(p, workdir, i)
         key = os.path.join(cache_dir, hashlib.sha1(f"{tag}|{sc.narration}".encode()).hexdigest() + ".wav") if cache_dir else ""
         if key and os.path.exists(key):
-            shutil.copyfile(key, out)
+            atomic.copy(key, out)
             sc.duration = wav_duration(out)
         else:
-            sc.duration = _tts_with_pause(backend, sc.narration, p.voice, out)
+            with atomic.staging(out) as part:      # a kill mid-line leaves nothing at the scene's own name
+                sc.duration = _tts_with_pause(backend, sc.narration, p.voice, part)
             sc.voice_model = getattr(backend, "last_usage", {}).get("model") or p.voice_model
             if key:
-                shutil.copyfile(out, key)
+                atomic.copy(out, key)
         sc.audio_path = out
         if save:
             save()          # a run closed mid-way keeps the scenes it already voiced

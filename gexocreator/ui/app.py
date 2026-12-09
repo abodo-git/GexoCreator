@@ -10,7 +10,7 @@ from ..core.pipeline import run_all, render_variant, MissingKey
 from ..core.gemini import VOICES, QuotaError, SpentVoice, bench, bench_snapshot, spent_until
 from ..publish.platforms import PLATFORMS
 from ..publish import manager, scheduler, export as publish_export
-from ..core import naming
+from ..core import atomic, naming
 import datetime, time
 
 OUT = os.path.join(config.HOME, "projects")
@@ -45,8 +45,9 @@ def poster_src(p) -> str:
     out = naming.poster_file(p, OUT)
     try:
         if not os.path.exists(out) or os.path.getmtime(out) < os.path.getmtime(video):
-            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", "1", "-i", video, "-frames:v", "1",
-                            "-vf", "scale=360:-2", out], check=True, timeout=25)
+            with atomic.staging(out) as part:
+                subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", "1", "-i", video, "-frames:v", "1",
+                                "-vf", "scale=360:-2", part], check=True, timeout=25)
         key = (out, os.path.getmtime(out))
         if key not in _POSTERS:
             import base64
