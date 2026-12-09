@@ -38,7 +38,15 @@ WINDOW = 110                # seconds this call has, minus what the summary need
                             # window after every source change and made the browser gate unreachable.
 UNKNOWN = 15                # a file with no measured cost yet
 GROWTH = 1.35               # a file edited since it was measured is assumed to have grown, not stayed
-MEASURE_TIMEOUT = 80        # a file that needs longer is "heavier than a window" and gets split by test id
+MEASURE_TIMEOUT = SHARD_TIMEOUT   # a file is measured for exactly as long as a shard may run.
+                            # It used to be 80 against a 95 s cap, so every file between the two was
+                            # unmeasurable: recorded "heavy" at the cap, run with no headroom, split on
+                            # the first slow cycle. Measured on the browser suite, five files at 83-95 s
+                            # split on every pass for exactly that reason.
+HEALTHY_SECONDS = 60        # over this, a file is a candidate to split on purpose rather than by surprise.
+                            # The line is the cost a file may have and still absorb a machine half again as
+                            # slow without reaching the shard cap: 60 x 1.5 = 90, inside 95. A file above it
+                            # is not a defect, it is a known quantity that should be named on every pass.
 SUMMARY = re.compile(r"(\d+) passed(?:, (\d+) failed)?(?:, (\d+) (?:skipped|error[s]?))?")
 
 
@@ -136,6 +144,51 @@ def _cost(state, path):
         return UNKNOWN
     seconds = float(rec.get("seconds") or UNKNOWN)
     return seconds if rec.get("hash") == _hash(path) else seconds * GROWTH
+
+
+def _heavy(state):
+    """The files whose measured cost is over the healthy line, biggest first.
+
+    A file that measures 94 s against a 95 s cap runs with one second of headroom and splits on the first
+    slow cycle, which is the same surprise the measurement limit used to cause. Naming the slow files, with
+    their numbers, on every pass turns that surprise into a known quantity: a file on this list is one to
+    split on purpose, at a moment someone chose."""
+    rows = []
+    for f in sorted(state.get("durations") or {}):
+        if not os.path.exists(os.path.join(ROOT, f)):
+            continue
+        rec = (state.get("durations") or {}).get(f) or {}
+        if rec.get("hash") != _hash(f):
+            continue                  # a measurement of a different version of the file says nothing
+        seconds = float(rec.get("seconds") or 0)
+        if seconds > HEALTHY_SECONDS:
+            rows.append((f, seconds))
+    return sorted(rows, key=lambda r: -r[1])
+
+
+def _heavy_line(state):
+    rows = _heavy(state)
+    if not rows:
+        return f"heavy: none over {HEALTHY_SECONDS:.0f}s"
+    detail = ", ".join(f"{os.path.basename(f)} {sec:.0f}s" for f, sec in rows)
+    return (f"heavy: {detail} - over {HEALTHY_SECONDS:.0f}s, candidates to split on purpose; a file at "
+            f"{HEALTHY_SECONDS:.0f}s still fits the {SHARD_TIMEOUT}s cap on a machine "
+            f"{SHARD_TIMEOUT / HEALTHY_SECONDS:.1f}x slower")
+
+
+def _needs_measure(state, path):
+    """Whether this file's recorded cost can be trusted for planning.
+
+    A file whose bytes changed has to be measured again: a duration from a different version says nothing.
+    So does a cost above the cap: a single-file run is killed at the cap, so nothing that ever really ran can
+    be recorded above it - such a record is a placeholder or a share of a group. Measured on the browser
+    suite, three files sat at 112 s against a 95 s cap with a fresh hash, were never measured again, and
+    split on every pass for the rest of the night.
+    """
+    rec = (state.get("durations") or {}).get(path) or {}
+    if rec.get("hash") != _hash(path):
+        return True
+    return float(rec.get("seconds") or 0) > SHARD_TIMEOUT
 
 
 def _shards(state, seconds=SHARD_SECONDS):
@@ -376,6 +429,7 @@ def main(argv):
         for i, (g, cost) in enumerate(zip(groups, load), 1):
             detail = " ".join(f"{os.path.basename(f)}={_cost(state, f):.0f}s" for f in g)
             print(f"shard {i}: ~{cost:.0f}s  {detail}")
+        print(_heavy_line(state))
         return 0
 
     if cmd == "run" and "--allow-dirty" not in argv:
@@ -403,8 +457,7 @@ def main(argv):
         # A shard that overruns its window is killed and its work is thrown away, so a plan built from guesses
         # pays for the same file twice and learns nothing. One file at a time cannot be too big to measure
         # (a single file that will not fit is named and skipped), and what it measures is what the plan uses.
-        todo = [f for f in _files()
-                if not (state.get("durations", {}).get(f) or {}).get("hash") == _hash(f)]
+        todo = [f for f in _files() if _needs_measure(state, f)]
         if todo:
             for f in todo:
                 if time.time() - started > budget:
@@ -563,12 +616,14 @@ def main(argv):
         print(f"units: {total['passed']} passed, 0 failed, {total['skipped']} skipped across {ran} shards "
               f"on {key} ({head}) in {total['seconds']}s - the whole suite, every shard, same tree, "
               f"{got_all} of {want_all} tests counted; {_ignoring()}")
+        print(_heavy_line(state))
         return 0
     if ran == len(groups):
         print(f"units: {total['failed']} FAILED of {total['passed'] + total['failed']} across {ran} shards on {key} ({head})")
         return 1
     print(f"units: {ran} of {len(groups)} shards green on {key} ({head}), "
           f"{total['passed']} passed so far - NOT a full pass; {_ignoring()}")
+    print(_heavy_line(state))
     return 2
 
 

@@ -107,3 +107,52 @@ def test_a_split_is_current_only_when_it_names_exactly_the_files_tests(monkeypat
     assert units._split_covers(_state({}, [FILE]), [FILE], [ids[0:3], ids[2:5]]) is False        # one test in two parts
     other = "tests/test_other.py"
     assert units._split_covers(_state({}, [FILE]), [FILE, other], [[FILE], [other]]) is True     # halves of files, not ids
+
+
+def test_a_file_is_measured_for_at_least_as_long_as_a_shard_may_run():
+    """Measured on the browser suite: five files took 83 to 95 seconds and every one split on every pass.
+
+    The runner measured a file with an 80-second limit and ran a shard with a 95-second one, so a file
+    between the two numbers could never be measured. It was recorded "heavy" at the shard cap, ran as a shard
+    with no headroom at all, and split the first time the machine was a little slower - then the parts, each
+    with its own Chrome boot, were what every later pass paid for. A measurement limit below the shard cap
+    guarantees that for every file in between, so the two have to be the same number.
+    """
+    assert units.MEASURE_TIMEOUT >= units.SHARD_TIMEOUT, (
+        f"a file is measured for {units.MEASURE_TIMEOUT}s but a shard may run for {units.SHARD_TIMEOUT}s: "
+        f"a file that takes anything between them is recorded at the cap with 0s of headroom and splits "
+        f"on the first slow cycle")
+
+
+def test_the_healthy_line_leaves_room_for_the_chrome_boot():
+    assert units.HEALTHY_SECONDS + 15 <= units.SHARD_TIMEOUT, (
+        f"the healthy line is {units.HEALTHY_SECONDS}s and the shard cap {units.SHARD_TIMEOUT}s: a file at "
+        f"the line has less than the 15s a Chrome boot needs")
+
+
+def test_a_file_over_the_healthy_line_is_named_on_every_pass(tmp_path, monkeypatch):
+    (tmp_path / "tests").mkdir()
+    for name in ("test_slow.py", "test_quick.py"):
+        (tmp_path / "tests" / name).write_text("")
+    monkeypatch.setattr(units, "ROOT", str(tmp_path))
+    monkeypatch.setattr(units, "_hash", lambda path: "h")
+    st = {"durations": {"tests/test_slow.py": {"seconds": 95.0, "hash": "h"},
+                        "tests/test_quick.py": {"seconds": 50.0, "hash": "h"}}}
+    assert [f for f, _ in units._heavy(st)] == ["tests/test_slow.py"]
+    line = units._heavy_line(st)
+    assert "test_slow.py 95s" in line, line
+    assert "test_quick.py" not in line, line
+
+
+def test_a_cost_above_the_cap_is_measured_again_even_with_a_fresh_hash(monkeypatch):
+    """Measured on the browser suite: three files sat at 112s against a 95s cap, with a fresh hash.
+
+    A single-file run is killed at the cap, so no honest measurement can be above it - such a record is a
+    placeholder or a share of a group. Keyed to the hash alone, it is never measured again, and the file splits
+    on every pass forever. Anything over the cap is not a measurement, so it is measured again.
+    """
+    monkeypatch.setattr(units, "_hash", lambda path: "h")
+    st = {"durations": {"tests/test_a.py": {"seconds": 112.0, "hash": "h"}}}
+    assert units._needs_measure(st, "tests/test_a.py") is True
+    st["durations"]["tests/test_a.py"] = {"seconds": 83.0, "hash": "h"}
+    assert units._needs_measure(st, "tests/test_a.py") is False
