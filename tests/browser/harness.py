@@ -99,6 +99,45 @@ class AppPage:
     def wait_for_text_gone(self, needle: str, timeout: float = 8.0) -> bool:
         return self.wait_until(lambda: not self.has_text(needle), timeout)
 
+    # ---- waiting for the app, instead of sleeping at it
+    SETTLE_JS = """() => Array.from(document.querySelectorAll('flt-semantics')).map(e => {
+        const r = e.getBoundingClientRect();
+        return [e.getAttribute('role'), e.getAttribute('aria-label') || (e.textContent || '').trim(),
+                e.getAttribute('aria-checked'), e.getAttribute('aria-selected'),
+                Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)].join('~');
+    }).join('|')"""
+
+    def snapshot(self) -> str:
+        """Everything a person could see change: the labels, the states and where the boxes are."""
+        return self.page.evaluate(self.SETTLE_JS)
+
+    def settled(self, timeout: float = 4.0, changed_from: str = None, quiet_ms: int = 120) -> bool:
+        """Wait until the screen has stopped changing, rather than sleeping a fixed time and hoping.
+
+        The app redraws on its own thread, so after a tap the view lands a moment later. A flat sleep is wrong
+        in both directions: too short and the test reads the old screen, too long and every test pays for the
+        slowest case. Measured on this machine, the boot alone was 8.15 s of which 6.20 s was two unconditional
+        sleeps, and click_label slept a flat 1500 ms after every tap - which also hid whether a tap took 200 ms
+        or 1400 ms, so no test could ever say a screen was slow.
+
+        With changed_from, the wait also insists the screen actually changed first: a tap that has not started
+        redrawing yet looks perfectly settled, and returning then is the race the sleep used to hide.
+        """
+        end = time.time() + timeout
+        changed = changed_from is None
+        last = None
+        while time.time() < end:
+            now = self.page.evaluate(self.SETTLE_JS)
+            if not changed and now != changed_from:
+                changed = True
+            if changed and last is not None and now == last:
+                self.page.wait_for_timeout(quiet_ms)
+                if self.page.evaluate(self.SETTLE_JS) == now:
+                    return True
+            last = now
+            self.page.wait_for_timeout(quiet_ms)
+        return False
+
     # ---- acting
     def click_label(self, label: str, exact: bool = False):
         loc = self.page.locator('flt-semantics[role="button"], flt-semantics[role="tab"]')
@@ -106,8 +145,9 @@ class AppPage:
             el = loc.nth(j)
             t = (el.get_attribute("aria-label") or el.text_content() or "").strip()
             if (t == label) if exact else (label in t):
+                before = self.snapshot()
                 loc.nth(j).click(force=True)
-                self.page.wait_for_timeout(1500)
+                self.settled(changed_from=before)
                 return True
         raise AssertionError(f"no button labelled {label!r}; the screen says: {self.texts()[:400]}")
 
@@ -119,8 +159,9 @@ class AppPage:
         return named.first
 
     def click_switch(self, label: str = "Demo"):
+        before = self.snapshot()
         self._switch(label).click(force=True)
-        self.page.wait_for_timeout(600)
+        self.settled(changed_from=before)
 
     def switch_state(self, label: str = "Demo") -> str:
         return self._switch(label).get_attribute("aria-checked") or ""
@@ -151,16 +192,19 @@ class AppPage:
         self.page.wait_for_timeout(1200)
 
     def tap(self, x: int, y: int):
+        before = self.snapshot()
         self.page.mouse.click(x, y)
-        self.page.wait_for_timeout(1200)
+        self.settled(changed_from=before)
 
     def type_into(self, x: int, y: int, text: str) -> str:
         """Text goes into Flutter's own hidden field, so it has to be focused the way a thumb would:
         click whatever element sits at that point (the field's semantics box), then type."""
+        before = self.snapshot()
         self.page.evaluate("([x, y]) => { const el = document.elementFromPoint(x, y); if (el) el.click(); }", [x, y])
-        self.page.wait_for_timeout(700)
+        self.settled(changed_from=before, timeout=3.0)
+        typed = self.snapshot()
         self.page.keyboard.type(text, delay=25)
-        self.page.wait_for_timeout(500)
+        self.settled(changed_from=typed, timeout=3.0)
         return self.page.evaluate("() => { const t = document.querySelector('textarea,input'); return t ? t.value : ''; }")
 
     SCROLLERS = """(go) => { const r = []; document.querySelectorAll('flt-semantics').forEach(e => {
@@ -323,9 +367,12 @@ def app_factory(tmp_path):
             browser = pw.chromium.launch(executable_path=CHROME, args=["--no-sandbox"])
             page = browser.new_page(viewport=size or VIEWPORT)
             page.goto(f"http://127.0.0.1:{port}/", wait_until="load")
-            page.wait_for_timeout(5000)
+            # The app publishes a semantics tree only after accessibility is switched on, which is what
+            # tapping the placeholder does. Waiting for that is the readiness condition; the five-second
+            # sleep this replaces was paying for the slowest boot on the slowest machine every time.
+            page.wait_for_selector("flt-semantics-placeholder", timeout=30000)
             page.evaluate("const e=document.querySelector('flt-semantics-placeholder'); if(e) e.click();")
-            page.wait_for_timeout(1200)
+            page.wait_for_function("() => document.querySelectorAll('flt-semantics').length > 5", timeout=30000)
         except Exception:
             browser and browser.close()
             pw.stop()
