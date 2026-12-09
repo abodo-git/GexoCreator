@@ -276,10 +276,32 @@ def _cover(p: Project, video_path: str) -> None:
         pass
 
 
-def stage_video(p: Project, workdir: str, progress=None) -> Project:
+def _render_atomically(p: Project, out: str, progress=None) -> str:
+    """Render to a part file and move it into place only when it is finished.
+
+    A render writes straight through to its output, so a crash at 25% left a valid-looking eleven-second
+    mp4 under the finished video's name - the file the app's own "Open folder" button invites the user to
+    play, with nothing to say it was a quarter of their video. The project state was honest; the folder was
+    not. A part file that is moved on success and deleted on failure keeps the folder as honest as the
+    state."""
+    import os
     from ..video.render import render_video
+    part = (out[:-4] if out.lower().endswith(".mp4") else out) + ".part.mp4"
+    try:
+        render_video(p, part, progress)
+    except BaseException:
+        try:
+            os.remove(part)
+        except OSError:
+            pass
+        raise
+    os.replace(part, out)
+    return out
+
+
+def stage_video(p: Project, workdir: str, progress=None) -> Project:
     out = naming.video_file(p, workdir)
-    p.video_path = render_video(p, out, progress)
+    p.video_path = _render_atomically(p, out, progress)
     _cover(p, p.video_path)
     p.stage = "video"
     return p
@@ -291,13 +313,12 @@ def render_variant(p: Project, aspect: str, workdir: str, progress=None) -> str:
     Scene audio is per scene and does not depend on the frame size, so nothing is re-voiced:
     the words, the timing and the edits stay exactly as the user left them."""
     import copy
-    from ..video.render import render_video
     if aspect == p.aspect:
         raise ValueError("that is the aspect this video already has")
     v = copy.deepcopy(p)
     v.aspect = aspect
     out = naming.video_file(p, workdir, aspect)
-    v.video_path = render_video(v, out, progress)
+    v.video_path = _render_atomically(v, out, progress)
     _cover(v, v.video_path)
     return v.video_path
 
