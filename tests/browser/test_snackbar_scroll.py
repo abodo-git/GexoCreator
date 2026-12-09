@@ -17,14 +17,50 @@ Two assertions, because they catch different things and cost nothing together:
 The offset comes from the page's own scroller through the DOM, which is a proxy for Flutter's layout and does
 not describe it while an overlay is up. It is read only with no bar on screen, which is when the two agree.
 """
+import time
+
 from .harness import TITLE_WITH_TRAILING_COMMA, seed_project
 from .test_publish_edges import _settled_frame_and_nodes
 
 BAD = "Invalid time"          # an empty time field: the press shows the bar and changes nothing else
-SCROLLER = ("() => {const es = Array.from(document.querySelectorAll('*')).filter(e => {"
-            "const s = getComputedStyle(e); return (s.overflowY === 'scroll' || s.overflowY === 'auto')"
-            " && e.scrollHeight > e.clientHeight;});"
+# Read by extent, not by computed overflow. Measured with the confirmation bar up, the list's own semantics
+# node carried scrollHeight 1369 / clientHeight 705 and a computed overflowY of "hidden" - so a predicate
+# that asked for scroll/auto found nothing, and the test reported "the list did not render" for eight
+# seconds while the list was on screen and scrolling. The widget tree had the scroller; the DOM did not
+# describe it the way this read expected.
+SCROLLER = ("() => {const es = Array.from(document.querySelectorAll('flt-semantics'))"
+            ".filter(e => e.scrollHeight > e.clientHeight + 4)"
+            ".sort((a, b) => b.scrollHeight - a.scrollHeight);"
             "return es.length ? [es[0].scrollTop, es[0].scrollHeight, es[0].clientHeight] : null;}")
+
+
+def _wait_for_list(a, timeout: float = 8.0) -> None:
+    """The Words project screen renders in stages: the tap lands, the home list stays up, then the list
+    builds its scroller. Measured, the scroller exists 0.70s after the tap and the home screen is still drawn
+    at 0.20s, so this is a normal navigation and not a blank screen - but a test that measures a scroll has
+    to wait for the thing it measures to exist rather than for the screen to stop changing."""
+    assert a.wait_until(lambda: a.page.evaluate(SCROLLER) is not None, timeout=timeout), (
+        f"the platform list never rendered a scrollable region; the screen says: {a.texts()[:400]}")
+
+
+def _offset_settled(a, quiet: float = 0.4, timeout: float = 8.0) -> int:
+    """The offset once the page has stopped moving, read without touching the scroll.
+
+    The restore that puts the list back runs after the bar goes, so a read taken the instant the text
+    disappears catches the page mid-restore. This waits for the position to hold still, which is not the
+    assertion: a page that never comes back reads the same value twice and still fails the comparison it was
+    read for.
+    """
+    end = time.time() + timeout
+    last = None
+    while time.time() < end:
+        got = a.page.evaluate(SCROLLER)
+        if got is not None:
+            if last is not None and int(got[0]) == last:
+                return last
+            last = int(got[0])
+        a.page.wait_for_timeout(int(quiet * 1000))
+    return _offset(a)
 
 
 def _offset(a) -> int:
@@ -38,16 +74,16 @@ def test_a_confirmation_does_not_move_the_page_it_confirms(app_factory):
     a = app_factory(seed=lambda home: seed_project(home, title=TITLE_WITH_TRAILING_COMMA, with_video=True),
                     size={"width": 1440, "height": 900})
     a.click_label("Words project")
-    a.page.wait_for_timeout(1500)
+    _wait_for_list(a)
     _, nodes, _ = _settled_frame_and_nodes(a)
     field = next((n for n in nodes if n["label"].startswith("Publish at") and n["w"] > 40), None)
     assert field, f"no 'Publish at' field; the screen says: {a.texts()[:400]}"
     a.page.mouse.click(field["x"] + field["w"] // 2, field["y"] + field["h"] // 2)
-    a.page.wait_for_timeout(400)
+    a.settled()
     a.page.keyboard.press("End")
     for _ in range(20):
         a.page.keyboard.press("Backspace")
-    a.page.wait_for_timeout(300)
+    a.settled()
 
     a.wheel_bottom()
     before = _offset(a)
@@ -60,10 +96,10 @@ def test_a_confirmation_does_not_move_the_page_it_confirms(app_factory):
         f"the confirmation never appeared, so nothing was measured; the screen says: {a.texts()[:400]}")
     shot = a.shot("/downloads/snackbar_scroll_1440.png",
                   proves="the confirmation is on screen and the platform list behind it has not moved")
-    a.page.wait_for_timeout(6000)
-    assert not a.has_text(BAD), "the confirmation was still on screen, so its effect on the page was not over"
+    assert a.wait_for_text_gone(BAD, timeout=8), (
+        "the confirmation was still on screen, so its effect on the page was not over")
 
-    left_at = _offset(a)
+    left_at = _offset_settled(a)
     assert left_at == before, (
         f"the page moved when a confirmation appeared: it was scrolled to {before} and the bar left it at "
         f"{left_at}, so the content the user was reading jumped and stayed jumped. A bar that takes room in "
@@ -89,19 +125,19 @@ def test_a_confirmation_does_not_yank_a_list_the_user_is_reading(app_factory):
     a = app_factory(seed=lambda home: seed_project(home, title=TITLE_WITH_TRAILING_COMMA, with_video=True),
                     size={"width": 1440, "height": 900})
     a.click_label("Words project")
-    a.page.wait_for_timeout(1500)
+    _wait_for_list(a)
     _, nodes, _ = _settled_frame_and_nodes(a)
     field = next((n for n in nodes if n["label"].startswith("Publish at") and n["w"] > 40), None)
     assert field, f"no 'Publish at' field; the screen says: {a.texts()[:400]}"
     a.page.mouse.click(field["x"] + field["w"] // 2, field["y"] + field["h"] // 2)
-    a.page.wait_for_timeout(400)
+    a.settled()
     a.page.keyboard.press("End")
     for _ in range(20):
         a.page.keyboard.press("Backspace")
-    a.page.wait_for_timeout(300)
+    a.settled()
 
     a.scroll_frac(0.45)
-    a.page.wait_for_timeout(800)
+    a.settled()
     mine = _offset(a)
     assert mine > 0, f"the list did not scroll, so there is no mid-list position to protect: offset {mine}"
 
@@ -111,10 +147,10 @@ def test_a_confirmation_does_not_yank_a_list_the_user_is_reading(app_factory):
     a.page.mouse.click(sched["x"] + sched["w"] // 2, sched["y"] + sched["h"] // 2)
     assert a.wait_for_text(BAD, timeout=6), (
         f"the confirmation never appeared, so nothing was measured; the screen says: {a.texts()[:400]}")
-    a.page.wait_for_timeout(6000)
-    assert not a.has_text(BAD), "the confirmation was still on screen, so its effect on the page was not over"
+    assert a.wait_for_text_gone(BAD, timeout=8), (
+        "the confirmation was still on screen, so its effect on the page was not over")
 
-    left_at = _offset(a)
+    left_at = _offset_settled(a)
     # A couple of pixels is Flutter rounding the same position after a relayout, and it is not what this
     # test is about: the defect is 50px and a restore over a mid-list scroll would land the list at its end,
     # hundreds of pixels away. Anything in between means something wrote an offset back over the user.
@@ -139,11 +175,11 @@ def _empty_time_and_wheel_to_the_end(a):
     field = next((n for n in nodes if n["label"].startswith("Publish at") and n["w"] > 40), None)
     assert field, f"no 'Publish at' field; the screen says: {a.texts()[:400]}"
     a.page.mouse.click(field["x"] + field["w"] // 2, field["y"] + field["h"] // 2)
-    a.page.wait_for_timeout(400)
+    a.settled()
     a.page.keyboard.press("End")
     for _ in range(20):
         a.page.keyboard.press("Backspace")
-    a.page.wait_for_timeout(300)
+    a.settled()
     a.wheel_bottom()
 
 
@@ -160,21 +196,20 @@ def test_the_page_stays_live_under_the_confirmation(app_factory):
     a = app_factory(seed=lambda home: seed_project(home, title=TITLE_WITH_TRAILING_COMMA, with_video=True),
                     size={"width": 1440, "height": 900})
     a.click_label("Words project")
-    a.page.wait_for_timeout(1500)
+    _wait_for_list(a)
     _empty_time_and_wheel_to_the_end(a)
     _raise_bar(a)
 
     # a tap on the bar itself: it must be absorbed, so the publish view is still showing afterwards
     a.page.mouse.click(720, 798)          # inside the bar's rectangle, 776..819 by 440..999
-    a.page.wait_for_timeout(1200)
+    a.settled()
     assert a.has_text(BAD) or a.has_text("Words project"), (
         f"a tap on the bar did nothing visible, which is what it should do, but the screen changed: "
         f"{a.texts()[:400]}")
 
     # a tap beside it, on the Settings tab, must land
     a.page.mouse.click(1260, 860)
-    a.page.wait_for_timeout(1500)
-    assert a.has_text("Setting"), (
+    assert a.wait_for_text("Setting", timeout=8), (
         f"a tap on the Settings tab did not navigate while a confirmation was up, so the page is not live "
         f"under the bar; the screen says: {a.texts()[:400]}")
     print("\ntap on the bar absorbed, tap on Settings landed")
@@ -191,7 +226,7 @@ def test_the_user_can_scroll_under_the_confirmation_and_keeps_where_they_stop(ap
     a = app_factory(seed=lambda home: seed_project(home, title=TITLE_WITH_TRAILING_COMMA, with_video=True),
                     size={"width": 1440, "height": 900})
     a.click_label("Words project")
-    a.page.wait_for_timeout(1500)
+    _wait_for_list(a)
     _empty_time_and_wheel_to_the_end(a)
     at_end = _offset(a)
     _raise_bar(a)
@@ -200,15 +235,15 @@ def test_the_user_can_scroll_under_the_confirmation_and_keeps_where_they_stop(ap
     for _ in range(6):
         a.page.mouse.wheel(0, -800)
         a.page.wait_for_timeout(150)
-    a.page.wait_for_timeout(1000)
+    a.settled()
     chosen = _offset(a)
     assert chosen < at_end - 100, (
         f"the wheel did not move the list while the confirmation was up: {at_end} -> {chosen}. The bar is a "
         f"container in the overlay, not a dialog, so it must not block the page underneath it")
 
     assert a.wait_for_text_gone(BAD, timeout=8), "the confirmation never went away"
-    a.page.wait_for_timeout(2000)
-    left_at = _offset(a)
+    a.settled()
+    left_at = _offset_settled(a)
     assert abs(left_at - chosen) <= 4, (
         f"the bar's removal pulled the user back: they scrolled to {chosen} while it was up and were left at "
         f"{left_at}, so the restore undid their own scroll instead of leaving it alone")
