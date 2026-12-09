@@ -123,7 +123,34 @@ def _save(state):
 
 
 def _hash(path):
-    """The file's own bytes: a duration measured on a different version of the file says nothing."""
+    """The file's own bytes, and for a browser test the shared harness it drives.
+
+    A duration measured on a different version of the file says nothing, and a browser test's cost is the
+    test plus harness.py and conftest.py, not the test alone. Measured tonight: replacing the harness's fixed
+    waits with conditions cut the browser suite from 1957.8s to 1354.5s while most test files never changed,
+    so a key over the file alone reported every one of them unchanged, six stayed recorded at the 95s shard
+    cap, and the heavy list that is supposed to say what is slow kept naming them as if nothing had happened.
+
+    In the key for a browser test: its own bytes, harness.py and conftest.py. Not in the key: the machine's
+    speed, the Python and pytest versions, the app under test, and anything else a test imports from outside
+    tests/browser/. Anyone who adds a shared helper that browser tests use has to add it here in the same
+    commit, or every duration measured before it stays wrong and looks current - which is exactly how the
+    fixed-wait conversion read as no change at all on six files.
+    """
+    browser = path.startswith(os.path.join("tests", "browser"))
+    parts = [path] if browser else []
+    if browser:
+        parts += [os.path.join("tests", "browser", n) for n in ("harness.py", "conftest.py")]
+    h = hashlib.sha1()
+    if parts:
+        for p in parts:
+            h.update(p.encode())
+            try:
+                with open(os.path.join(ROOT, p), "rb") as f:
+                    h.update(f.read())
+            except OSError:
+                h.update(b"missing")
+        return h.hexdigest()[:12]
     try:
         with open(os.path.join(ROOT, path), "rb") as f:
             return hashlib.sha1(f.read()).hexdigest()[:12]

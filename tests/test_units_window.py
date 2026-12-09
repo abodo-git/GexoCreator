@@ -156,3 +156,32 @@ def test_a_cost_above_the_cap_is_measured_again_even_with_a_fresh_hash(monkeypat
     assert units._needs_measure(st, "tests/test_a.py") is True
     st["durations"]["tests/test_a.py"] = {"seconds": 83.0, "hash": "h"}
     assert units._needs_measure(st, "tests/test_a.py") is False
+
+def test_a_browser_files_cost_is_invalidated_when_the_harness_changes(tmp_path, monkeypatch):
+    """A browser test's cost is the test plus the harness it drives, not the test alone.
+
+    Measured: replacing the harness's fixed waits with conditions cut the browser suite from 1957.8s to
+    1354.5s while most test files never changed. A key over the file alone called every one of them unchanged,
+    six stayed recorded at the shard cap, and the heavy list kept naming them. This is the case that has to go
+    red on the old key: change the harness, and a browser file's recorded cost is stale.
+    """
+    browser = tmp_path / "tests" / "browser"
+    browser.mkdir(parents=True)
+    (browser / "test_x.py").write_text("def test_a(): pass\n")
+    (browser / "harness.py").write_text("# one\n")
+    (browser / "conftest.py").write_text("# one\n")
+    unit = tmp_path / "tests" / "test_u.py"
+    unit.write_text("def test_a(): pass\n")
+    monkeypatch.setattr(units, "ROOT", str(tmp_path))
+
+    before = units._hash("tests/browser/test_x.py")
+    unit_before = units._hash("tests/test_u.py")
+    (browser / "harness.py").write_text("# two\n")
+    assert units._hash("tests/browser/test_x.py") != before, (
+        "the harness changed and the browser file's cost did not: every file would keep a duration measured "
+        "against a harness that no longer exists")
+    (browser / "conftest.py").write_text("# two\n")
+    assert units._hash("tests/browser/test_x.py") != before, "the conftest changed and the cost did not"
+    assert units._hash("tests/test_u.py") == unit_before, (
+        "a unit test's cost is its own file and nothing else: the browser harness cannot invalidate it")
+
