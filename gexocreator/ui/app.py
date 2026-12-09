@@ -315,7 +315,8 @@ def main(page: ft.Page):
 
     SNACK_SECONDS = 4       # how long a confirmation stays up
     SCROLL_GUARD_MS = 350   # how long after the list last moved a restore keeps its hands off
-    RESTORE_AFTER = 1.2     # the relayout settles by about 0.6s, so the restore waits past it
+    RESTORE_TRIES = 12      # the relayout never says when it is ready, so the restore is re-issued
+    RESTORE_STEP = 0.1      # on a short step; the loop is bounded at the 1.2s the flat sleep cost
 
     # A workaround, not the design. A flush of the page while a long list is at its end clamps the offset
     # 50px short and nothing puts it back: measured at 1440 on the publish list, 664 -> 614, with a bare
@@ -353,17 +354,23 @@ def main(page: ft.Page):
             return
 
         async def later():
-            await asyncio.sleep(RESTORE_AFTER)
-            # re-check both conditions at the moment of restoring, not when the flush happened: the user
-            # has a second of their own in between, and a list they scrolled away from must be left alone
-            if not scroll_state["at_end"]:
-                return
-            if (time.monotonic() - scroll_state["moved_at"]) * 1000 < SCROLL_GUARD_MS:
-                return
-            try:
-                await col.scroll_to(offset=-1)      # Flet: a negative offset is measured from the end
-            except Exception:
-                pass
+            # This used to wait a flat RESTORE_AFTER before restoring, to let the relayout settle. Measured
+            # at 1440 on the publish list: the confirmation's text left the screen 4.13s after the press and
+            # the offset only landed back at 5.25s, so for 1.12s a person looked at a page 50px short of its
+            # end - the strip under the last row, one row still unreachable - and then the list jumped. The
+            # relayout does not report when it is ready, so the scroll is re-issued on a short step instead
+            # of being held back for the slowest case, and the loop stops the moment it lands.
+            for _ in range(RESTORE_TRIES):
+                # both conditions are re-checked at each attempt, not once when the flush happened: the
+                # user has a second of their own in between, and a list they scrolled away from is left alone
+                if not scroll_state["at_end"]:
+                    return
+                if (time.monotonic() - scroll_state["moved_at"]) * 1000 >= SCROLL_GUARD_MS:
+                    try:
+                        await col.scroll_to(offset=-1)      # Flet: a negative offset is measured from the end
+                    except Exception:
+                        pass        # too early in the relayout: the next step tries again
+                await asyncio.sleep(RESTORE_STEP)
 
         try:
             page.run_task(later)
