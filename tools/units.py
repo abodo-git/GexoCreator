@@ -22,6 +22,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -122,31 +123,47 @@ def _save(state):
         json.dump(state, f, indent=1, sort_keys=True)
 
 
-def _hash(path):
-    """The file's own bytes, and for a browser test the shared harness it drives.
+def _key_parts(path):
+    """The files whose bytes a duration for `path` depends on, as (path, sha1) pairs.
 
-    A duration measured on a different version of the file says nothing, and a browser test's cost is the
-    test plus harness.py and conftest.py, not the test alone. Measured tonight: replacing the harness's fixed
-    waits with conditions cut the browser suite from 1957.8s to 1354.5s while most test files never changed,
-    so a key over the file alone reported every one of them unchanged, six stayed recorded at the 95s shard
-    cap, and the heavy list that is supposed to say what is slow kept naming them as if nothing had happened.
+    The dependency used to exist only as the combined digest, so a record could not answer what it depended
+    on and a docstring had to ask a person to remember to add a new shared helper in the same commit. It is
+    data now: every record stores these pairs, so the question is answered by the record rather than by
+    whoever wrote it.
 
     In the key for a browser test: its own bytes, harness.py and conftest.py. Not in the key: the machine's
     speed, the Python and pytest versions, the app under test, and anything else a test imports from outside
-    tests/browser/. Anyone who adds a shared helper that browser tests use has to add it here in the same
-    commit, or every duration measured before it stays wrong and looks current - which is exactly how the
-    fixed-wait conversion read as no change at all on six files.
+    tests/browser/.
     """
     browser = path.startswith(os.path.join("tests", "browser"))
-    parts = [path] if browser else []
+    parts = [path]
     if browser:
         parts += [os.path.join("tests", "browser", n) for n in ("harness.py", "conftest.py")]
+    out = []
+    for rel in parts:
+        try:
+            with open(os.path.join(ROOT, rel), "rb") as f:
+                out.append((rel, hashlib.sha1(f.read()).hexdigest()[:12]))
+        except OSError:
+            out.append((rel, "missing"))
+    return out
+
+
+def _hash(path):
+    """The combined digest of everything a duration for `path` depends on.
+
+    Computed exactly as it always was - the parts' paths and bytes, in order - so that adding the parts to
+    the record as data does not silently invalidate every cost ever measured. The parts themselves are
+    available from _key_parts and are what a record now stores, because a digest can tell you a number is
+    stale and cannot tell you what made it stale.
+    """
     h = hashlib.sha1()
-    if parts:
-        for p in parts:
-            h.update(p.encode())
+    parts = _key_parts(path)
+    if len(parts) > 1:
+        for rel, _digest in parts:
+            h.update(rel.encode())
             try:
-                with open(os.path.join(ROOT, p), "rb") as f:
+                with open(os.path.join(ROOT, rel), "rb") as f:
                     h.update(f.read())
             except OSError:
                 h.update(b"missing")
@@ -171,6 +188,49 @@ def _cost(state, path):
         return UNKNOWN
     seconds = float(rec.get("seconds") or UNKNOWN)
     return seconds if rec.get("hash") == _hash(path) else seconds * GROWTH
+
+
+def _shadow_estimate(state, path):
+    """What this file would cost at today's measured boot, as an ESTIMATE, deciding nothing.
+
+    measured - boots x boot_at_measure + boots x boot_now. The arithmetic is right; what is not allowed is
+    acting on it. An estimate that under-predicts a file's cost sizes a shard too small, the shard times out,
+    and whole_failed gets recorded for a file that never failed - the guard would then be lying. So this
+    value is stored and printed beside the measurement, never sizes a shard, never decides a fit, and never
+    writes an outcome record. If it holds inside a defensible band across real passes it can be promoted with
+    a margin; until then it is a line in the report and nothing else.
+
+    Stopping rule: no inference from a value that can arise another way, and an estimate never closes a gate.
+    """
+    rec = (state.get("durations") or {}).get(path) or {}
+    boots, at = rec.get("boots"), rec.get("boot")
+    now = _boot_seconds(state)
+    if not boots or not at or not now:
+        return None
+    measured = float(rec.get("seconds") or 0)
+    return round(measured - float(boots) * float(at) + float(boots) * float(now), 1)
+
+
+def _estimate_lines(state):
+    """The shadow estimates that differ from the measurement, printed as estimates and nothing more."""
+    rows = []
+    for path in sorted(state.get("durations") or {}):
+        rec = state["durations"][path] or {}
+        if rec.get("hash") != _hash(path) or rec.get("placeholder") or rec.get("unmeasurable"):
+            continue
+        est = _shadow_estimate(state, path)
+        if est is None:
+            continue
+        delta = round(est - float(rec.get("seconds") or 0), 1)
+        if abs(delta) >= 2.0:
+            rows.append((abs(delta), os.path.basename(path), float(rec["seconds"]), est, rec.get("boots"),
+                         rec.get("boot"), _boot_seconds(state)))
+    if not rows:
+        return None
+    rows.sort(reverse=True)
+    detail = "; ".join(f"{name} measured {m:.0f}s, estimated {e:.0f}s ({b} boots at {old:.1f}s -> "
+                       f"{now:.1f}s)" for _, name, m, e, b, old, now in rows[:6])
+    return f"estimate: shadow only, decides nothing - {detail}"
 
 
 def _provenance(rec):
@@ -219,6 +279,20 @@ def _heavy_line(state):
     return (f"heavy: {detail} - over {HEALTHY_SECONDS:.0f}s, candidates to split on purpose; a file at "
             f"{HEALTHY_SECONDS:.0f}s still fits the {SHARD_TIMEOUT}s cap on a machine "
             f"{SHARD_TIMEOUT / HEALTHY_SECONDS:.1f}x slower")
+
+
+def _changed_parts(state, path):
+    """Which of a file's key parts changed since its record was written, and which of those it does not own.
+
+    A part the file does not own - harness.py, conftest.py - is shared, so a change to it invalidates every
+    browser cost at once. Naming the part and counting the files it invalidated is the difference between a
+    pass that explains its own cost and one that looks slow for no reason."""
+    rec = (state.get("durations") or {}).get(path) or {}
+    old = rec.get("key_parts")
+    if not old:
+        return []                    # written before the parts were stored: no claim about what changed
+    now = dict(_key_parts(path))
+    return [(rel, rel != path) for rel, digest in old if rel in now and now[rel] != digest]
 
 
 def _needs_measure(state, path):
@@ -362,12 +436,26 @@ def _nodes(path):
 
 def _run(group, timeout):
     started = time.time()
+    fd, boots_file = tempfile.mkstemp(prefix="gexo-boots-")
+    os.close(fd)
+    env = dict(os.environ, GEXO_BOOT_COUNT=boots_file)
     try:
         r = subprocess.run([sys.executable, "-m", "pytest", *group, "-q", "-p", "no:randomly", "--tb=line",
                             "--durations=0"],
-                           cwd=ROOT, capture_output=True, text=True, timeout=timeout)
+                           cwd=ROOT, capture_output=True, text=True, timeout=timeout, env=env)
     except subprocess.TimeoutExpired:
         return None
+    boots = None
+    try:
+        with open(boots_file, encoding="utf-8") as fh:
+            boots = int(fh.read().strip() or 0)
+    except (OSError, ValueError):
+        boots = None
+    finally:
+        try:
+            os.unlink(boots_file)
+        except OSError:
+            pass
     took = time.time() - started
     tail = [ln for ln in (r.stdout or "").strip().splitlines() if ln.strip()][-1:] or [""]
 
@@ -385,7 +473,7 @@ def _run(group, timeout):
         failed = 1
     return {"passed": passed, "failed": failed, "skipped": skipped, "seconds": round(took, 1),
             "returncode": r.returncode, "last": tail[0][:200], "per_file": _per_file(r.stdout),
-            "files": list(group)}
+            "files": list(group), "boots": boots}
 
 
 def _flatten(state, group, head):
@@ -696,6 +784,14 @@ def main(argv):
         # (a single file that will not fit is named and skipped), and what it measures is what the plan uses.
         todo = [f for f in _files() if _needs_measure(state, f)]
         if todo:
+            shared = {}
+            for f in todo:
+                for rel, is_shared in _changed_parts(state, f):
+                    if is_shared:
+                        shared.setdefault(rel, []).append(f)
+            for rel, files in sorted(shared.items()):
+                print(f"measure: re-measuring {len(files)} file(s) because {rel} changed - that file is "
+                      f"shared, so no test owns its cost", flush=True)
             for f in todo:
                 if time.time() - started > budget:
                     break
@@ -705,12 +801,19 @@ def main(argv):
                     # shard of its own and the shard splits by test id when it runs
                     state.setdefault("durations", {})[f] = {"seconds": float(SHARD_TIMEOUT),
                                                             "hash": _hash(f), "heavy": True,
-                                                            "placeholder": True, "unmeasurable": True}
+                                                            "placeholder": True, "unmeasurable": True,
+                                                            "key_parts": [list(kp) for kp in _key_parts(f)]}
                     _save(state)
                     print(f"measure: {os.path.basename(f)} is heavier than one window ({MEASURE_TIMEOUT}s+)")
                     continue
                 state.setdefault("durations", {})[f] = {"seconds": round(max(1.0, result["seconds"]), 1),
-                                                        "hash": _hash(f)}
+                                                        "hash": _hash(f),
+                                                        "key_parts": [list(kp) for kp in _key_parts(f)]}
+                if result.get("boots"):
+                    # what the boots in this measurement cost, so a later boot change can be estimated in
+                    # shadow: the arithmetic is only meaningful with both numbers stored beside the result
+                    state["durations"][f]["boots"] = result["boots"]
+                    state["durations"][f]["boot"] = _boot_seconds(state)
                 _save(state)
                 print(f"measure: {os.path.basename(f)} {result['seconds']}s, {result['passed']} passed, "
                       f"{result['failed']} failed")
@@ -821,7 +924,8 @@ def main(argv):
                 share = got is None
                 if share:
                     got = result["seconds"] / max(1, len(group))
-                state["durations"][f] = {"seconds": round(max(1.0, got), 1), "hash": _hash(f)}
+                state["durations"][f] = {"seconds": round(max(1.0, got), 1), "hash": _hash(f),
+                                         "key_parts": [list(kp) for kp in _key_parts(f)]}
                 if share:
                     # a share of a group is not a measurement of this file: flagged, so it is measured on its
                     # own next time instead of standing in for the file's cost
@@ -881,6 +985,8 @@ def main(argv):
               f"on {key} ({head}) in {total['seconds']}s - the whole suite, every shard, same tree, "
               f"{got_all} of {want_all} tests counted; {_ignoring()}")
         print(_heavy_line(state))
+        if _estimate_lines(state):
+            print(_estimate_lines(state))
         print(_split_lines(state))
         return 0
     if ran == len(groups):

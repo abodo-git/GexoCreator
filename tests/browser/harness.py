@@ -327,6 +327,14 @@ def seed_project(home: str, **over) -> str:
     return path
 
 
+_BOOTS = [0]
+
+
+def boot_count():
+    """How many app boots this process has paid for, so a boot's share of a file's cost can be measured."""
+    return _BOOTS[0]
+
+
 def _playwright():
     try:
         from playwright.sync_api import sync_playwright
@@ -410,6 +418,7 @@ def app_factory(tmp_path, _chrome):
                     pass
             proc.terminate()
             raise
+        _BOOTS[0] += 1
         app = AppPage(page, str(home))
         LAST_PAGE.append(app)
         return app

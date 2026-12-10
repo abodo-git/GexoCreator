@@ -206,3 +206,57 @@ def test_the_boundary_case_through_the_same_path_the_runner_uses():
     v = units._split_verdict(85.0, 87.2, 85.0)
     assert v["verdict"] != "fits-whole", v
     assert v["fits"] is False, v
+
+
+def test_a_record_says_what_it_depended_on(monkeypatch):
+    """The dependency used to exist only as a combined digest, so a record could not answer what it depended
+    on and a docstring had to ask a person to remember. The parts are data now."""
+    parts = units._key_parts("tests/browser/test_screens.py")
+    assert [p for p, _ in parts] == ["tests/browser/test_screens.py",
+                                     os.path.join("tests", "browser", "harness.py"),
+                                     os.path.join("tests", "browser", "conftest.py")]
+    assert all(len(d) == 12 for _, d in parts)
+
+
+def test_a_shared_part_change_is_named_and_counted(monkeypatch):
+    """A harness change invalidated all 33 browser costs and the pass printed nothing about why. Now the
+    change names the shared file and how many costs it invalidated."""
+    monkeypatch.setattr(units, "_hash", lambda path: "h")
+    monkeypatch.setattr(units, "_key_parts",
+                        lambda path: [(path, "own"), (os.path.join("tests", "browser", "harness.py"), "new")])
+    st = {"durations": {"tests/browser/test_a.py": {
+        "seconds": 10.0, "hash": "h",
+        "key_parts": [["tests/browser/test_a.py", "own"],
+                      [os.path.join("tests", "browser", "harness.py"), "old"]]}}}
+    changed = units._changed_parts(st, "tests/browser/test_a.py")
+    assert changed == [(os.path.join("tests", "browser", "harness.py"), True)], changed
+
+
+def test_a_record_written_before_the_parts_existed_makes_no_claim(monkeypatch):
+    monkeypatch.setattr(units, "_hash", lambda path: "h")
+    st = {"durations": {"tests/browser/test_a.py": {"seconds": 10.0, "hash": "h"}}}
+    assert units._changed_parts(st, "tests/browser/test_a.py") == []
+
+
+def test_the_shadow_estimate_arithmetic_and_its_limits(monkeypatch):
+    """The estimate is measured - boots x boot then + boots x boot now. It is stored and printed, and it is
+    not allowed to decide anything: an estimate that under-predicts sizes a shard too small, the shard times
+    out, and whole_failed gets recorded for a file that never failed."""
+    monkeypatch.setattr(units, "_hash", lambda path: "h")
+    monkeypatch.setattr(units, "_boot_seconds", lambda state: 2.5)
+    st = {"durations": {"tests/browser/test_a.py": {"seconds": 90.0, "hash": "h", "boots": 15, "boot": 3.5}}}
+    assert units._shadow_estimate(st, "tests/browser/test_a.py") == 75.0
+    # no boots recorded, or no boot cost today: no estimate rather than a guess
+    assert units._shadow_estimate({"durations": {"tests/browser/test_a.py": {"seconds": 90.0, "hash": "h"}}},
+                                  "tests/browser/test_a.py") is None
+    monkeypatch.setattr(units, "_boot_seconds", lambda state: None)
+    assert units._shadow_estimate(st, "tests/browser/test_a.py") is None
+
+
+def test_an_estimate_never_sizes_a_shard(monkeypatch):
+    """_cost is what the planner packs shards from, and it must not read the estimate at all."""
+    monkeypatch.setattr(units, "_hash", lambda path: "h")
+    monkeypatch.setattr(units, "_boot_seconds", lambda state: 0.5)
+    st = {"durations": {"tests/browser/test_a.py": {"seconds": 90.0, "hash": "h", "boots": 15, "boot": 3.5,
+                                                    "estimate": 12.0}}}
+    assert units._cost(st, "tests/browser/test_a.py") == 90.0
