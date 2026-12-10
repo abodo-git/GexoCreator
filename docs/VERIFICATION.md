@@ -1911,3 +1911,34 @@ user's scroll or depends on a value that is stale exactly when it matters.
 In-place content updates are clean - typing into a field leaves the extent at 1369 across 227 frames -
 so the design rule that follows is to keep the tree stable and update content in place, and to treat
 add/remove of widgets in a long list as the operation that carries this cost.
+
+### What a push needs, and why a partial browser run is not a pass
+
+Both gates run on ONE tree. Units is the whole suite in one pass. The browser gate is eighteen shards of
+roughly one window each, because a browser test boots its own Chrome and this box has **1 core and 1 GB of
+RAM** (`nproc`; `MemTotal` in /proc/meminfo). Two Chrome instances at once on that would not shorten a
+window - they would lengthen it on the single core and swap on the memory - so the shards run one at a time
+and a full browser gate takes several runs, not one.
+
+That makes "wait for a full browser gate before any push" a rule nothing can satisfy while fixes are still
+landing: the gate is keyed to the tree, every commit moves the tree, and every commit therefore restarts the
+gate. The policy that replaces it, decided 2026-12-10:
+
+- A push needs units closed on the tree being pushed, plus a browser run on that same tree that is green on
+  every shard it reached and has no off-list red. The known-reds list may carry a red, named.
+- A partial browser run is reported as "N of 18 shards green, NOT a full pass" and never as a pass. That
+  wording is the gate's own and it is not softened in a report.
+- The full browser gate then runs against main, and a red there is fixed like any other.
+
+A docs-only commit does not move the tree key (docs/ is in the key's exclusion list), so writing rules down
+while a browser gate runs is safe. A commit to code or tests is not: it discards every measured browser shard
+by design, because the runner itself decides what a green means.
+
+### A known red has a stable cause and an unstable measurement
+
+The registered red on the snackbar test says the overlay's removal re-derives the scrolling list's extent for
+one relayout pass. That cause is stable; the number under it is not. Two runs of the same file on the same
+tree reported a 55 ms clamp held for 3 frames and a 9-frame move, and earlier runs ranged from one frame to
+ten. So the cause is what the entry registers, and any single run's frame count is an observation, not the
+red's definition. Anyone tightening the entry to a threshold read off one run would be registering the
+machine's mood.
