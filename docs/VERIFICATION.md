@@ -1860,3 +1860,39 @@ window would have to be about 3 to 4 frames wide - a measured number, not a chos
 
 The red in `tests/browser/test_snackbar_scroll.py` stays as it is: it names this defect, and an intermittent
 red that names a race is telling the truth.
+
+## 2026-12-10 - why the overlay dip is a stated limit, and what a mitigation would cost
+
+Three candidates were measured against the dip and only one survives, and it is not shipped.
+
+**A republish (an unconditional `scroll_to(offset=-1)`) fixes most of it and fights the user.** Issued
+immediately after each structural change it removes the add's 50 from the published extent entirely and
+leaves the drop with a single frame at 50; the stale 614 afterwards is gone. Against that, with the user
+wheeling away from the end one step at a time, the trace reads 664, 664, 544, 544, 544, 544, 544, 664,
+614, 614, 494: a 120px jump against the direction the user is moving, at 70px from the end, where the
+defect is not even visible. It fires in the one place it cannot help and does the most harm there.
+
+**Conditioned on the viewport being at the end, the user's scroll survives.** The same trace with the
+condition reads 664, 664, 544, 544, 544, 544, 544, 424, 424, 424 - no snap in 214 frames - because the
+app was not at its end and so did nothing. At the end the condition fires as before: the add is clean and
+the drop still publishes two dipped frames (1319 then 1353).
+
+Two things stop that from being shipped. The condition reads `scroll_state["at_end"]`, which is written
+only by a scroll event - the same stale-stored-value fault this file has recorded three times today - so
+it is right for a user's scroll (which fires events) and can be wrong for the framework's own pull
+(which does not). And after the drop the offset is clamped, which makes `at_end` false, which suppresses
+the very republish that would repair it: measured, the offset stayed at 614 for the rest of the run. In
+the real app that repair already happens because the drop path calls `keep_scroll_position`
+unconditionally, which is why the wheel test after a confirmation measures offset delta 200 and paint
+shift 200.
+
+**What the app does today, and why it stays.** No republish is shipped. The dip is a stated limit: an
+overlay or any other structural change to the widget tree, while the user is within 50px of the end of a
+scrolling list, publishes a one-to-two-frame extent 50 short, the browser clamps to it, and the paint
+moves by 50 for those frames. The app cannot observe it (zero scroll events), its attachment point does
+not matter, the list's children never change, and the only mechanism that shrinks it either fights the
+user's scroll or depends on a value that is stale exactly when it matters.
+
+In-place content updates are clean - typing into a field leaves the extent at 1369 across 227 frames -
+so the design rule that follows is to keep the tree stable and update content in place, and to treat
+add/remove of widgets in a long list as the operation that carries this cost.
