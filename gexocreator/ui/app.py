@@ -157,6 +157,26 @@ def clean_when(text: str) -> str:
     return " ".join((text or "").translate(_BIDI).split())
 
 
+def restore_decision(was_at_end: bool, ms_since_move: float, guard_ms: int) -> str:
+    """What one attempt of the end-of-list restore does.
+
+    "stop"    the list was not at its end when the flush happened: leave it alone
+    "wait"    a person moved the list inside the guard window: keep hands off for now
+    "scroll"  re-assert the end
+
+    The end this restores to is the one the list was at when the flush happened, not the one it reads now.
+    Re-reading the live position each attempt looked safer and is the opposite: a flush that clamps the
+    offset leaves it below the maximum, so a live read says "not at the end" and the loop stopped without
+    ever issuing the scroll, disabling itself in exactly the state it exists to repair. A person who scrolls
+    away is held off by the guard instead, which is re-checked on every attempt.
+    """
+    if not was_at_end:
+        return "stop"
+    if ms_since_move < guard_ms:
+        return "wait"
+    return "scroll"
+
+
 def launcher(page):
     """The Android/iOS opener, scheduled the way this Flet version needs it.
 
@@ -353,6 +373,8 @@ def main(page: ft.Page):
         if col is None or not scroll_state["at_end"]:
             return
 
+        was_at_end = True       # the flush-time read above, not a live one: see restore_decision
+
         async def later():
             # This used to wait a flat RESTORE_AFTER before restoring, to let the relayout settle. Measured
             # at 1440 on the publish list: the confirmation's text left the screen 4.13s after the press and
@@ -361,11 +383,13 @@ def main(page: ft.Page):
             # relayout does not report when it is ready, so the scroll is re-issued on a short step instead
             # of being held back for the slowest case, and the loop stops the moment it lands.
             for _ in range(RESTORE_TRIES):
-                # both conditions are re-checked at each attempt, not once when the flush happened: the
-                # user has a second of their own in between, and a list they scrolled away from is left alone
-                if not scroll_state["at_end"]:
+                # the guard is re-checked at each attempt, not once when the flush happened: the user has a
+                # second of their own in between, and a list they scrolled away from is left alone
+                step = restore_decision(was_at_end, (time.monotonic() - scroll_state["moved_at"]) * 1000,
+                                        SCROLL_GUARD_MS)
+                if step == "stop":
                     return
-                if (time.monotonic() - scroll_state["moved_at"]) * 1000 >= SCROLL_GUARD_MS:
+                if step == "scroll":
                     try:
                         await col.scroll_to(offset=-1)      # Flet: a negative offset is measured from the end
                     except Exception:
