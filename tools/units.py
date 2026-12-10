@@ -459,7 +459,49 @@ def _parts_total(state, kids):
     return round(total, 1), missing
 
 
-def _split_verdict(whole, parts, window, whole_failed=False):
+BOOT_TEST = os.path.join("tests", "browser", "test_boot_only.py")
+
+
+def _boot_seconds(state):
+    """The measured cost of one browser boot, or None when this record has no measurement of one.
+
+    A fit needs room for the boot the file will pay on top of its own work. That number is not a constant
+    somebody liked the look of: it is measured, by timing the one test whose whole job is to boot the app,
+    and stored in the record beside every other cost. With no measurement on record there is no margin, and
+    a file without a margin is not treated as fitting - guessing the margin is how the boundary case got
+    missed in the first place."""
+    rec = (state.get("durations") or {}).get(BOOT_TEST) or {}
+    if rec.get("hash") != _hash(BOOT_TEST):
+        return None
+    if rec.get("placeholder") or rec.get("unmeasurable"):
+        return None
+    seconds = rec.get("seconds")
+    return float(seconds) if seconds else None
+
+
+def _fits_window(whole, window, boot):
+    """Whether a file's whole run fits the timeout the shard will actually enforce.
+
+    The measurement is what the file costs; the boot is what it costs again when it runs whole in a shard.
+    A measurement equal to the timeout is not a fit: 85.0s against an 85s timeout was judged fitting, ran,
+    and timed out, which cost a window to learn what this comparison already knew."""
+    if whole is None or boot is None:
+        return False
+    return float(whole) + float(boot) <= float(window)
+
+
+def _fit_line(name, whole, window, boot):
+    """Why a file was or was not treated as fitting, with the number that governed."""
+    base = os.path.basename(name)
+    if boot is None:
+        return (f"fit: {base} measures {whole:.1f}s against a {window:.0f}s timeout and there is no measured "
+                f"boot on record, so it is not treated as fitting - the margin cannot be invented")
+    verdict = "fits" if _fits_window(whole, window, boot) else "does not fit"
+    return (f"fit: {base} {verdict}: {whole:.1f}s measured + {boot:.1f}s measured boot against a "
+            f"{window:.0f}s timeout")
+
+
+def _split_verdict(whole, parts, window, whole_failed=False, boot=None):
     """What a file that had to be split is actually asking for: three states, not two.
 
     A file that fits the window should be run whole - a split there buys nothing and pays a boot per part.
@@ -473,7 +515,7 @@ def _split_verdict(whole, parts, window, whole_failed=False):
            "fits": None, "delta": None, "needs_structure": False, "verdict": "unknown-whole"}
     if whole is None:
         return out
-    out["fits"] = float(whole) <= float(window)
+    out["fits"] = _fits_window(whole, window, boot)
     out["delta"] = round(float(parts) - float(whole), 1)
     if whole_failed:
         # the measurement said it would fit and a whole run at this version of the file timed out anyway.
@@ -540,7 +582,7 @@ def _settle_split(state, group, kids, window):
     if not parts or missing:
         return None
     failed = (state.get("whole_failed") or {}).get(group[0]) == _hash(group[0])
-    v = _split_verdict(whole, parts, window, whole_failed=failed)
+    v = _split_verdict(whole, parts, window, whole_failed=failed, boot=_boot_seconds(state))
     v["file"] = group[0]
     v["parts_count"] = len(kids)
     state.setdefault("split_verdict", {})[_key(group)] = v
@@ -705,13 +747,15 @@ def main(argv):
             if known and _split_covers(state, group, known):
                 whole = _whole_measurement(state, group)
                 tried = (state.get("whole_failed") or {}).get(group[0]) == _hash(group[0])
-                if whole is not None and whole <= shard_timeout and not tried:
+                boot = _boot_seconds(state)
+                if whole is not None and _fits_window(whole, shard_timeout, boot) and not tried:
                     # the window on offer can hold the whole file now - a bigger budget, or a smaller file -
                     # so a boot per part buys nothing. One attempt per version of the file: if the whole run
                     # times out anyway, the measurement was optimistic and the split stands, which is what
                     # keeps this from becoming a file that re-splits itself every pass.
                     state["split"].pop(_key(group), None)
                     _save(state)
+                    print(_fit_line(group[0], whole, shard_timeout, boot))
                     print(_dropped_split_line(label, group[0],
                                               f"measures {whole:.1f}s and fits the {shard_timeout}s window",
                                               shard_timeout))

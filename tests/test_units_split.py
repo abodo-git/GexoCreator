@@ -26,7 +26,7 @@ B = [FILE + "::test_three"]
 def test_a_file_that_fits_the_window_gets_no_split_at_all():
     """The first state. 70s inside an 85s window is a file to run whole; splitting it pays a boot per part
     to save nothing, and a runner that keeps that split is paying for a decision nobody made."""
-    v = units._split_verdict(70.0, 95.0, 85.0)
+    v = units._split_verdict(70.0, 95.0, 85.0, boot=3.4)
     assert v["fits"] is True
     assert v["verdict"] == "fits-whole"
     assert v["needs_structure"] is False
@@ -34,7 +34,7 @@ def test_a_file_that_fits_the_window_gets_no_split_at_all():
 
 
 def test_a_file_that_does_not_fit_and_splits_cheaper_keeps_its_split():
-    v = units._split_verdict(200.0, 150.0, 85.0)
+    v = units._split_verdict(200.0, 150.0, 85.0, boot=3.4)
     assert v["fits"] is False
     assert v["verdict"] == "split-earns-it"
     assert v["needs_structure"] is False
@@ -45,7 +45,7 @@ def test_a_split_that_costs_more_than_the_whole_is_flagged_with_the_number():
     """The third state, on numbers like the ones this suite actually produced: test_screens at 95s against
     an 85s window, split into parts that cost more than the whole. The line has to carry both totals and
     say what the difference means, because 'it split' and 'the split cost 23.3s' are different findings."""
-    v = units._split_verdict(95.0, 118.3, 85.0)
+    v = units._split_verdict(95.0, 118.3, 85.0, boot=3.4)
     assert v["fits"] is False
     assert v["needs_structure"] is True
     assert v["verdict"] == "needs-structure"
@@ -59,7 +59,7 @@ def test_a_split_that_costs_more_than_the_whole_is_flagged_with_the_number():
 def test_the_snackbar_numbers_are_the_fits_whole_case_not_a_structural_one():
     """78.7s whole inside an 85s window: the split that actually happened there was never necessary, and the
     runner's job is to say so rather than to keep paying two boots for it."""
-    v = units._split_verdict(78.7, 87.2, 85.0)
+    v = units._split_verdict(78.7, 87.2, 85.0, boot=3.4)
     assert v["fits"] is True
     assert v["needs_structure"] is False
     assert v["verdict"] == "fits-whole"
@@ -105,8 +105,8 @@ def test_only_a_real_measurement_of_this_version_counts_as_the_whole(monkeypatch
 
 def test_the_verdicts_that_need_a_structural_fix_come_first():
     st = {"split_verdict": {
-        units._key([FILE]): dict(units._split_verdict(200.0, 150.0, 85.0), file="tests/browser/a.py"),
-        units._key(["tests/browser/b.py"]): dict(units._split_verdict(95.0, 118.3, 85.0),
+        units._key([FILE]): dict(units._split_verdict(200.0, 150.0, 85.0, boot=3.4), file="tests/browser/a.py"),
+        units._key(["tests/browser/b.py"]): dict(units._split_verdict(95.0, 118.3, 85.0, boot=3.4),
                                                  file="tests/browser/b.py")}}
     lines = units._split_lines(st).splitlines()
     assert "b.py" in lines[0]
@@ -148,7 +148,7 @@ def test_a_failed_whole_run_is_never_recommended():
     The record knew better - whole_failed held the hash - and the line did not read it. A runner must never
     recommend a run it has already recorded as failed, so the verdict reads the outcome, not the arithmetic.
     """
-    v = units._split_verdict(85.0, 87.2, 85.0, whole_failed=True)
+    v = units._split_verdict(85.0, 87.2, 85.0, whole_failed=True, boot=3.4)
     assert v["verdict"] == "whole-failed"
     line = units._split_line(dict(v, file=FILE))
     assert "run it whole" not in line, line
@@ -166,3 +166,32 @@ def test_the_decision_lines_cannot_be_read_as_a_timeout():
         assert "decision" in line, line
         assert "did not fit" not in line, line
     assert "did not fit" in timeout and "decision" not in timeout, timeout
+
+
+def test_a_measurement_equal_to_the_effective_timeout_is_not_a_fit():
+    """test_ar_card.py measured 85.0s against an 85s effective timeout, was judged fitting, ran whole, and
+    timed out - a window spent learning what the comparison could have said. A fit needs room for the boot
+    the file will pay, so a measurement equal to the timeout is not a fit."""
+    assert units._fits_window(85.0, 85.0, 3.4) is False
+    assert units._fits_window(80.1, 85.0, 3.4) is True
+    assert units._fits_window(82.0, 85.0, 3.4) is False
+
+
+def test_a_fit_with_no_measured_boot_says_so_instead_of_inventing_one():
+    """The margin is a measured boot, not a constant somebody liked. With no boot on record the line says so
+    and the file is not treated as fitting, because guessing the margin is how the boundary case got missed."""
+    assert units._fits_window(70.0, 85.0, None) is False
+    line = units._fit_line("tests/browser/test_x.py", 70.0, 85.0, None)
+    assert "no measured boot" in line, line
+    line = units._fit_line("tests/browser/test_x.py", 70.0, 85.0, 3.4)
+    assert "3.4s" in line and "85s" in line, line
+
+
+def test_the_boundary_case_through_the_same_path_the_runner_uses():
+    """The behavioural red for the margin: this is the old build's own decision path, and on it a file whose
+    measurement equals the timeout comes out fitting. Fed the same numbers the gate fed it - ar_card at
+    85.0s against an 85s timeout - the old build answered "fits-whole" and the file then timed out."""
+    # called exactly as the old build could be called, so this fails there for a behavioural reason
+    v = units._split_verdict(85.0, 87.2, 85.0)
+    assert v["verdict"] != "fits-whole", v
+    assert v["fits"] is False, v
