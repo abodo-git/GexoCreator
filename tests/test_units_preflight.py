@@ -1,0 +1,72 @@
+"""The runner's own tests run before any measurement window.
+
+A defect in the thing that produces the number must not be discovered by the number's production. Measured
+2026-12-10: a guard in the split record raised inside `_group_green` after thirty minutes of browser measurement,
+and the fix moved the tree, so the same thirty minutes ran again - the third re-measure of the day. The runner's
+own files cost about nine seconds; if one is red, nothing else runs.
+"""
+import os
+import shutil
+import subprocess
+import sys
+import textwrap
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+RUNNER = os.path.join(os.path.dirname(HERE), "tools", "units.py")
+
+GREEN = """\
+def test_one_and_one():
+    assert 1 + 1 == 2
+"""
+
+RED_RUNNER_TEST = """\
+def test_the_runner_itself_is_wrong():
+    assert 1 == 2, "the runner's own test is red"
+"""
+
+
+def _fixture(tmp_path, files):
+    root = tmp_path / "tree"
+    (root / "tools").mkdir(parents=True)
+    (root / "tests").mkdir()
+    shutil.copy(RUNNER, root / "tools" / "units.py")
+    for name, body in files.items():
+        (root / "tests" / name).write_text(textwrap.dedent(body))
+    who = ["-c", "user.email=fixture@example.invalid", "-c", "user.name=fixture"]
+    for cmd in (["git", "init", "-q"], ["git", "add", "-A"], ["git", *who, "commit", "-qm", "fixture"]):
+        done = subprocess.run(cmd, cwd=root, capture_output=True, text=True)
+        assert done.returncode == 0, f"{' '.join(cmd)}: {done.stdout}{done.stderr}"
+    return root
+
+
+def _run(root, *args):
+    return subprocess.run([sys.executable, os.path.join(root, "tools", "units.py"), *args],
+                          cwd=root, capture_output=True, text=True, timeout=180)
+
+
+def test_a_red_runner_test_stops_the_run_before_anything_is_measured(tmp_path):
+    root = _fixture(tmp_path, {"test_units_self.py": RED_RUNNER_TEST, "test_app.py": GREEN})
+    done = _run(root, "run", "--allow-dirty")
+    out = done.stdout + done.stderr
+    assert done.returncode != 0, out
+    assert "the runner's own tests are red" in out, out
+    assert "the runner's own test is red" in out, out
+    assert "measure:" not in out, "the run measured something after its own tests were red:\n" + out
+
+
+def test_a_green_runner_test_lets_the_run_measure(tmp_path):
+    root = _fixture(tmp_path, {"test_units_self.py": "def test_ok():\n    assert True\n", "test_app.py": GREEN})
+    done = _run(root, "run", "--allow-dirty")
+    out = done.stdout + done.stderr
+    assert done.returncode == 0, out
+    assert "measure:" in out, out
+
+
+def test_a_tree_with_no_runner_tests_says_the_preflight_was_skipped(tmp_path):
+    """Not-checked must not read like checked-and-green."""
+    root = _fixture(tmp_path, {"test_app.py": GREEN})
+    done = _run(root, "run", "--allow-dirty")
+    out = done.stdout + done.stderr
+    assert done.returncode == 0, out
+    assert "preflight: no runner tests on this tree, skipped" in out, out
+    assert "measure:" in out, out

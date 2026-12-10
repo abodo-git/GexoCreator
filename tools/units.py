@@ -155,6 +155,32 @@ def _ignoring():
     return "ignoring docs/, root-level *.md, the two state files"
 
 
+def runner_preflight():
+    """The runner's own tests, before any measurement window.
+
+    A defect in the thing that produces the number must not be discovered by the number's production. Measured
+    2026-12-10: a guard added to the split record raised inside `_group_green` after thirty minutes of browser
+    measurement, and the fix moved the tree, so the same thirty minutes ran again - the third re-measure of the
+    day. These files cost about nine seconds. If one is red, nothing else runs.
+
+    A tree with no runner tests of its own (the throwaway trees the smoke tests build) has nothing to check, so
+    it runs as before.
+    """
+    files = sorted(glob.glob(os.path.join(ROOT, "tests", "test_units*.py")))
+    if not files:
+        # checked-and-green and not-checked must not read the same in a log
+        return True, "preflight: no runner tests on this tree, skipped - nothing was checked"
+    try:
+        r = subprocess.run([sys.executable, "-m", "pytest", *files, "-q", "-p", "no:randomly"],
+                           cwd=ROOT, capture_output=True, text=True, timeout=300)
+    except subprocess.TimeoutExpired:
+        return False, f"the runner's own tests did not finish in 300s: {[os.path.basename(f) for f in files]}"
+    if r.returncode == 0:
+        return True, ""
+    tail = [ln for ln in (r.stdout or "").strip().splitlines() if ln.strip()][-6:]
+    return False, "\n".join(tail)
+
+
 def _load():
     """The record for the tree this state file belongs to, with the tree read off the file's own name.
 
@@ -1110,6 +1136,18 @@ def main(argv):
             print(f"  out {path}  (ignored)")
         print(f"key: {key}")
         return 0
+
+    if cmd == "run":
+        # before anything is measured: a red runner is a lost hour, not a red shard
+        ok, detail = runner_preflight()
+        if ok and detail:
+            print("units: " + detail)
+        if not ok:
+            print("units: the runner's own tests are red, so nothing was measured and nothing was run - "
+                  "a defect in the thing that produces the number is not a shard result")
+            for line in detail.splitlines():
+                print("units:   " + line)
+            return 1
 
     if cmd == "run" and "--allow-dirty" not in argv:
         dirty = subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True).stdout
