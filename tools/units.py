@@ -956,6 +956,11 @@ def main(argv):
             want = _expected(state, group)
             result["expected"] = want
             done[_key(group)] = result
+            # A window is killed by the caller's timeout, not by this program: without this save the result
+            # lives only in memory until the end of the run, so a window that runs out of budget records
+            # nothing and the next window starts the same shard again. Measured: five browser windows, all
+            # green, and .browser-state.json still held zero shard results.
+            _save(state)
             if want is None:
                 print(f"{label}: collection could not say how many tests {group[0]} holds - "
                       f"{result['passed']} ran, count unverified, NOT green")
