@@ -2012,3 +2012,33 @@ So a fixed item extent is the next lever, and it is justified by those three mea
 nothing cheaper removed the dependency. Before it lands, the tallest row in both languages has to be measured
 on this tree, because the rows carry Arabic subtitles that wrap and a fixed extent below the tallest clipped
 row trades a 50px flicker for clipped text.
+
+## A window that never reported is not-run, and it says which kind
+
+Three states, no fourth: green, red, not-run. A window that started and never reported is not-run, and the
+runner says which of the two ways it happened, because they are different facts about the machine and a
+reader needs to tell them apart:
+
+- `killed by signal 15, which is the window's timeout` - the command cap reached the window and it was
+  asked to stop. Its SIGTERM handler writes the record and prints the line before it dies.
+- `process N is gone and recorded no result (SIGKILL, or the box dropped it)` - the process vanished with
+  no chance to write anything. The reader does not depend on the writer having been polite: it looks for
+  the process and reports that it is gone.
+
+Both are proven on real events on 2026-12-10, not only in tests: the first while measuring
+`test_scene_edits.py` and `test_screens.py` at the 120 s cap, the second when a paused box took a window
+with it. Neither is counted as a red and neither is counted as an absence. The record carries the window
+kind, the tree, the start time, the pid and the reason, and it is cleared by the next window that reports,
+so a stale line is printed once rather than kept forever.
+
+## The files over 60 s, and why splitting them waits
+
+Measured on tree-184cb227fde4, 2026-12-10, all 34 browser files: `test_switch_offer.py` 95 s
+(unmeasurable - heavier than one window, killed at the cap), `test_screens.py` 95 s, `test_ar_card.py`
+92 s, `test_snackbar_scroll.py` 83 s, `test_schedule_words.py` 75 s, `test_changes_show.py` 69 s,
+`test_scene_edits.py` 66 s, `test_fallback_notice.py` 62 s. A file at 60 s still fits the 95 s cap on a
+machine 1.6x slower, so 60 s is the line.
+
+Splitting any of them on purpose is a later decision, not part of this pass: the partition is frozen while
+the shards are being closed, and a file that changes size mid-pass changes the partition it was cut for.
+They stay as they are until all 21 shards are green.
