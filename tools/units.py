@@ -945,11 +945,12 @@ def main(argv):
             _save(state)
 
         def green(group):
-            own = done.get(_key(group)) or {}
-            if own.get("returncode") == 0 and _count_ok(state, group, own):
-                return True
-            kids = state.get("split", {}).get(_key(group))
-            return bool(kids) and _split_covers(state, group, kids) and all(green(kid) for kid in kids)
+            # One rule, one implementation. This was a second copy of _group_green that still required
+            # returncode == 0, so a shard whose only failure was a registered known red counted as done in the
+            # summary and as "still to run" in the loop - the gate re-ran shard 4 on every window (log
+            # /tmp/b186.log, 79.9 s, the snackbar red) while printing "4 of 18 shards green". A rule with two
+            # implementations is two rules, and the one that decides what runs is the one that wins.
+            return _group_green(state, store, group)
 
         def ensure(group, label):
             """Run a group; if it does not fit the per-shard timeout, split it in half and run the halves.
