@@ -173,13 +173,31 @@ def _cost(state, path):
     return seconds if rec.get("hash") == _hash(path) else seconds * GROWTH
 
 
+def _provenance(rec):
+    """What kind of number this is, in words, for a list that has to read as evidence.
+
+    The heavy list printed test_screens at 95s for a file that actually costs 101.5s, and nothing in the
+    line said the 95 was the cap rather than a measurement. Anyone reading that list tomorrow would have
+    taken it as the truth, and the only way to find out otherwise was to measure the file by hand. The
+    reason the number has the value it has is already stored - the flags are what the runner uses to decide
+    whether to trust it - so the list prints it instead of dropping it."""
+    if rec.get("unmeasurable"):
+        return "unmeasurable, killed at the cap"
+    if rec.get("placeholder"):
+        if float(rec.get("seconds") or 0) >= SHARD_TIMEOUT:
+            return "the cap, not a measurement"
+        return "a share of a group, not a measurement"
+    return "measured"
+
+
 def _heavy(state):
-    """The files whose measured cost is over the healthy line, biggest first.
+    """The files whose recorded cost is over the healthy line, biggest first, with what the number is.
 
     A file that measures 94 s against a 95 s cap runs with one second of headroom and splits on the first
     slow cycle, which is the same surprise the measurement limit used to cause. Naming the slow files, with
     their numbers, on every pass turns that surprise into a known quantity: a file on this list is one to
-    split on purpose, at a moment someone chose."""
+    split on purpose, at a moment someone chose. Each row carries its provenance, because a list of numbers
+    that does not say which of them were measured is a list that gets believed for the wrong reason."""
     rows = []
     for f in sorted(state.get("durations") or {}):
         if not os.path.exists(os.path.join(ROOT, f)):
@@ -189,7 +207,7 @@ def _heavy(state):
             continue                  # a measurement of a different version of the file says nothing
         seconds = float(rec.get("seconds") or 0)
         if seconds > HEALTHY_SECONDS:
-            rows.append((f, seconds))
+            rows.append((f, seconds, _provenance(rec)))
     return sorted(rows, key=lambda r: -r[1])
 
 
@@ -197,7 +215,7 @@ def _heavy_line(state):
     rows = _heavy(state)
     if not rows:
         return f"heavy: none over {HEALTHY_SECONDS:.0f}s"
-    detail = ", ".join(f"{os.path.basename(f)} {sec:.0f}s" for f, sec in rows)
+    detail = ", ".join(f"{os.path.basename(f)} {sec:.0f}s ({prov})" for f, sec, prov in rows)
     return (f"heavy: {detail} - over {HEALTHY_SECONDS:.0f}s, candidates to split on purpose; a file at "
             f"{HEALTHY_SECONDS:.0f}s still fits the {SHARD_TIMEOUT}s cap on a machine "
             f"{SHARD_TIMEOUT / HEALTHY_SECONDS:.1f}x slower")

@@ -138,7 +138,7 @@ def test_a_file_over_the_healthy_line_is_named_on_every_pass(tmp_path, monkeypat
     monkeypatch.setattr(units, "_hash", lambda path: "h")
     st = {"durations": {"tests/test_slow.py": {"seconds": 95.0, "hash": "h"},
                         "tests/test_quick.py": {"seconds": 50.0, "hash": "h"}}}
-    assert [f for f, _ in units._heavy(st)] == ["tests/test_slow.py"]
+    assert [f for f, _, _ in units._heavy(st)] == ["tests/test_slow.py"]
     line = units._heavy_line(st)
     assert "test_slow.py 95s" in line, line
     assert "test_quick.py" not in line, line

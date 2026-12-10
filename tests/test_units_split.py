@@ -116,3 +116,26 @@ def test_the_verdicts_that_need_a_structural_fix_come_first():
 
 def test_no_splits_says_so_rather_than_printing_nothing():
     assert "none" in units._split_lines({})
+
+
+def test_the_heavy_list_says_what_kind_of_number_each_entry_is(tmp_path, monkeypatch):
+    """The list printed test_screens at 95s when the file cost 101.5s, with nothing to say the 95 was the
+    cap. A number whose provenance is not printed gets believed for the wrong reason, so every entry now
+    carries what it is: measured, a share of a group, the cap, or an unmeasurable record."""
+    (tmp_path / "tests").mkdir()
+    for name in ("test_capped.py", "test_shared.py", "test_killed.py", "test_real.py"):
+        (tmp_path / "tests" / name).write_text("")
+    monkeypatch.setattr(units, "ROOT", str(tmp_path))
+    monkeypatch.setattr(units, "_hash", lambda path: "h")
+    st = {"durations": {
+        "tests/test_capped.py": {"seconds": float(units.SHARD_TIMEOUT), "hash": "h", "placeholder": True},
+        "tests/test_shared.py": {"seconds": 70.0, "hash": "h", "placeholder": True},
+        "tests/test_killed.py": {"seconds": float(units.SHARD_TIMEOUT), "hash": "h",
+                                 "placeholder": True, "unmeasurable": True},
+        "tests/test_real.py": {"seconds": 101.5, "hash": "h"}}}
+    line = units._heavy_line(st)
+    assert "test_real.py 102s (measured)" in line, line
+    assert "test_capped.py 95s (the cap, not a measurement)" in line, line
+    assert "test_shared.py 70s (a share of a group, not a measurement)" in line, line
+    assert "test_killed.py 95s (unmeasurable, killed at the cap)" in line, line
+    assert line.index("test_real.py") < line.index("test_capped.py"), "biggest number first"
