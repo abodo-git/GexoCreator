@@ -29,6 +29,23 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATE = os.path.join(ROOT, ".units-state.json")
+STATE_DIR = ".units-state"          # one file per tree, named by the tree key
+BROWSER_STATE_DIR = ".browser-state"
+
+
+def _state_path(key, browser=False):
+    """The state file for one tree, named by that tree's key.
+
+    It used to be one file carrying a `head` field that was meant to hold the tree key, and the loop read the
+    filing key from that field - which nothing ever updated. Measured 2026-12-10: .browser-state.json held
+    head=tree-eb16f676112e (the previous commit) while the tree running was tree-514cda0d6033, so every result
+    was filed under a tree that was not the one running, and a green could be read for a tree nobody measured.
+    A field can go stale; a path cannot. The key is the file's name now and `_load` derives the display value
+    from that name, so there is no second copy left to drift.
+    """
+    d = BROWSER_STATE_DIR if browser else STATE_DIR
+    os.makedirs(os.path.join(ROOT, d), exist_ok=True)
+    return os.path.join(ROOT, d, key + ".json")
 GLOB = "test_*.py"          # which suite: the unit files by default, the browser files with --browser
 SHARD_SECONDS = 100         # what one shard is aimed at, comfortably inside a 120 s call
 SHARD_TIMEOUT = 95          # the most a shard is ever allowed, whatever window it was given
@@ -75,8 +92,8 @@ def _head():
 # can see it.
 IGNORED = (
     "docs/",              # prose about the code, never read by a test
-    ".units-state.json",  # the runner's own records
-    ".browser-state.json",
+    ".units-state/",  # the runner's own records, one file per tree
+    ".browser-state/",
 )
 
 
@@ -87,7 +104,7 @@ def _ignored(path):
     fixture or a changelog the app reads becomes markdown, behaviour changes and the key does not. Markdown
     under tests/ or inside a package therefore counts, and only the repo root's own notes are excluded.
     """
-    if path.startswith("docs/") or path in (".units-state.json", ".browser-state.json"):
+    if path.startswith("docs/") or path.startswith((".units-state/", ".browser-state/")):
         return True
     return path.endswith(".md") and "/" not in path
 
@@ -139,11 +156,19 @@ def _ignoring():
 
 
 def _load():
+    """The record for the tree this state file belongs to, with the tree read off the file's own name.
+
+    `head` is kept because the summary and the shard store are keyed by it, but it is no longer a value anyone
+    writes: it comes from the path, so a file copied or carried over cannot claim another tree's results.
+    """
+    key = os.path.basename(STATE)[: -len(".json")] if STATE.endswith(".json") else None
     try:
         with open(STATE, encoding="utf-8") as f:
-            return json.load(f)
+            state = json.load(f)
     except Exception:
-        return {"durations": {}, "shards": {}, "head": None}
+        state = {"durations": {}, "shards": {}, "head": None}
+    state["head"] = key
+    return state
 
 
 def _save(state):
@@ -921,10 +946,10 @@ def _combined(state, head, groups):
 def main(argv):
     global STATE, GLOB
     global UNKNOWN
-    if "--browser" in argv:
+    browser = "--browser" in argv
+    if browser:
         # the browser suite is the same problem: 21 minutes of Chrome boots, longer than any window, and a
         # number that has to be tied to a commit to mean anything
-        STATE = os.path.join(ROOT, ".browser-state.json")
         GLOB = os.path.join("browser", "test_*.py")
         # a browser file boots Chrome for every test in it, so an unmeasured one is 40 seconds, not 15. Sized
         # low, the first plan packs six files into a shard, the shard times out, and the whole attempt is
@@ -940,9 +965,11 @@ def main(argv):
         window = float(argv[argv.index("--window") + 1])
     shard_timeout = _shard_timeout(window)
     target_seconds = max(20, shard_timeout - 10)     # size shards for the window that is really on offer
+    global STATE
+    key = _tree_key()
+    STATE = _state_path(key, browser)
     state = _load()
     head = _head()
-    key = _tree_key()
     # a window that started and never reported is a state of the gate, not something the next reader has to
     # remember: say it before anything else, on every invocation, so `status` carries it beside the shards
     stale = _window_line(state, key)

@@ -88,7 +88,8 @@ def test_shard_results_are_filed_under_the_tree_not_the_commit(tmp_path):
     assert tree, first.stdout
     tree_key = tree[0].split(")")[0]
 
-    state_path = root / ".units-state.json"
+    state_path = next(iter((root / ".units-state").glob("*.json")), None)
+    assert state_path, "the run wrote no state file for its tree"
     state = json.loads(state_path.read_text())
     # the defect: results were filed under the commit, so a docs-only commit could never match them
     assert list(state["shards"]) == [tree_key], f"shard results are filed under {list(state['shards'])}, not {tree_key}"

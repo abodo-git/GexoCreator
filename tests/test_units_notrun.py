@@ -10,6 +10,7 @@ record, and a process that is simply gone, where no handler of ours runs at all 
 """
 import json
 import os
+import re
 import signal
 import shutil
 import subprocess
@@ -42,6 +43,12 @@ def _fixture(tmp_path, files):
     return root
 
 
+def _state_file(root):
+    """The state file for the tree the runner is on: the tree key is the file's name, so it is found by tree."""
+    d = root / ".units-state"
+    return next(iter(sorted(d.glob("*.json"))), None) if d.is_dir() else None
+
+
 def _run(root, *args):
     return subprocess.run([sys.executable, os.path.join(root, "tools", "units.py"), *args],
                           cwd=root, capture_output=True, text=True, timeout=180)
@@ -57,7 +64,8 @@ def test_a_window_killed_by_its_timeout_is_not_run(tmp_path):
         state = {}
         while time.time() < deadline:
             try:
-                state = json.loads((root / ".units-state.json").read_text() or "{}")
+                path = _state_file(root)
+                state = json.loads(path.read_text() or "{}") if path else {}
             except (OSError, ValueError):
                 state = {}          # the runner has not written its first state file yet
             if state.get("window"):
@@ -81,7 +89,10 @@ def test_a_window_killed_by_its_timeout_is_not_run(tmp_path):
 def test_a_window_whose_process_is_gone_is_not_run(tmp_path):
     """No handler runs on SIGKILL, so the reader must not trust the writer to have been polite."""
     root = _fixture(tmp_path, {"test_slow.py": SLOW})
-    state_path = root / ".units-state.json"
+    out = _run(root, "status").stdout
+    tree = re.search(r"(tree-[0-9a-f]{12})", out).group(1)
+    state_path = root / ".units-state" / (tree + ".json")
+    state_path.parent.mkdir(parents=True, exist_ok=True)
     state = json.loads(state_path.read_text()) if state_path.exists() else {}
     gone = subprocess.Popen([sys.executable, "-c", "pass"])
     gone.wait()
@@ -99,7 +110,8 @@ def test_a_window_that_reported_leaves_no_record(tmp_path):
     root = _fixture(tmp_path, {"test_one.py": "def test_one_and_one():\n    assert 1 + 1 == 2\n"})
     done = _run(root, "run", "--allow-dirty")
     assert done.returncode == 0, done.stdout + done.stderr
-    state = json.loads((root / ".units-state.json").read_text())
+    path = _state_file(root)
+    state = json.loads(path.read_text())
     assert "window" not in state, state.get("window")
     after = _run(root, "status")
     assert "NOT RUN" not in after.stdout, after.stdout

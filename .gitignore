@@ -9,3 +9,5 @@ tests/browser/failures/
 .units-state.json
 .browser-state.json
 .browser-reverse.txt
+.units-state/
+.browser-state/
