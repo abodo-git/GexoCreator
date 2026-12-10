@@ -757,6 +757,37 @@ def _group_green(state, head, group):
     return bool(kids) and _split_covers(state, group, kids) and all(_group_green(state, head, kid) for kid in kids)
 
 
+def shard_plan(state, head, group, shard_timeout, out_of_time=False):
+    """What the loop should do with one group: skip it, run it whole, run its parts, or re-cut its parts.
+
+    This is the decision that decides what runs, and it used to live inside main() where no test could reach
+    it. That is not a style complaint: the loop's copy of the shard-green rule drifted from _group_green and
+    re-ran a shard the summary counted as green, twice, at 79.9 s a window (fb2e2cb, log /tmp/b186.log). A
+    rule defined inside main() can only be proven by a log; a rule defined here can be proven by a test.
+
+    "done" covers a shard whose only failure is a registered known red: it ran, its result is recorded, and
+    the verdict at the end names the red - see _group_green.
+    """
+    if _group_green(state, head, group):
+        return "done"
+    if out_of_time:
+        return "out-of-time"
+    known = state.get("split", {}).get(_key(group))
+    if known and _split_covers(state, group, known):
+        whole = _whole_measurement(state, group)
+        tried = (state.get("whole_failed") or {}).get(group[0]) == _hash(group[0])
+        if whole is not None and _fits_window(whole, shard_timeout, _boot_seconds(state)) and not tried:
+            # the window on offer can hold the whole file now - a bigger budget, or a smaller file - so a
+            # boot per part buys nothing. One attempt per version of the file: if the whole run times out
+            # anyway, the measurement was optimistic and the split stands.
+            return "drop-split"
+        return "kids"
+    if known:
+        # the file grew since the parts were cut: run the file again and let it be split afresh
+        return "stale-split"
+    return "whole"
+
+
 KNOWN_REDS = os.path.join(ROOT, "tests", "known_reds.json")
 
 
@@ -944,14 +975,6 @@ def main(argv):
             state["groups"], state["groups_head"] = groups, key
             _save(state)
 
-        def green(group):
-            # One rule, one implementation. This was a second copy of _group_green that still required
-            # returncode == 0, so a shard whose only failure was a registered known red counted as done in the
-            # summary and as "still to run" in the loop - the gate re-ran shard 4 on every window (log
-            # /tmp/b186.log, 79.9 s, the snackbar red) while printing "4 of 18 shards green". A rule with two
-            # implementations is two rules, and the one that decides what runs is the one that wins.
-            return _group_green(state, store, group)
-
         def ensure(group, label):
             """Run a group; if it does not fit the per-shard timeout, split it in half and run the halves.
 
@@ -959,33 +982,27 @@ def main(argv):
             what count. That is the difference between a suite with an end you can see and one that keeps
             being relaunched from the top.
             """
-            if green(group):
+            plan = shard_plan(state, store, group, shard_timeout, time.time() - started > budget)
+            if plan == "done":
                 return True
-            if time.time() - started > budget:
+            if plan == "out-of-time":
                 return False
-            known = state.get("split", {}).get(_key(group))
-            if known and _split_covers(state, group, known):
+            if plan == "drop-split":
                 whole = _whole_measurement(state, group)
-                tried = (state.get("whole_failed") or {}).get(group[0]) == _hash(group[0])
                 boot = _boot_seconds(state)
-                if whole is not None and _fits_window(whole, shard_timeout, boot) and not tried:
-                    # the window on offer can hold the whole file now - a bigger budget, or a smaller file -
-                    # so a boot per part buys nothing. One attempt per version of the file: if the whole run
-                    # times out anyway, the measurement was optimistic and the split stands, which is what
-                    # keeps this from becoming a file that re-splits itself every pass.
-                    state["split"].pop(_key(group), None)
-                    _save(state)
-                    print(_fit_line(group[0], whole, shard_timeout, boot))
-                    print(_dropped_split_line(label, group[0],
-                                              f"measures {whole:.1f}s and fits the {shard_timeout}s window",
-                                              shard_timeout))
-                else:
-                    ok = all(ensure(kid, label + "." + str(i)) for i, kid in enumerate(known, 1))
-                    if ok:
-                        _settle_split(state, group, known, shard_timeout)
-                    return ok
-            if known:
-                # the file grew since the parts were cut: run the file again and let it be split afresh
+                state["split"].pop(_key(group), None)
+                _save(state)
+                print(_fit_line(group[0], whole, shard_timeout, boot))
+                print(_dropped_split_line(label, group[0],
+                                          f"measures {whole:.1f}s and fits the {shard_timeout}s window",
+                                          shard_timeout))
+            elif plan == "kids":
+                known = state["split"][_key(group)]
+                ok = all(ensure(kid, label + "." + str(i)) for i, kid in enumerate(known, 1))
+                if ok:
+                    _settle_split(state, group, known, shard_timeout)
+                return ok
+            elif plan == "stale-split":
                 state["split"].pop(_key(group), None)
                 _save(state)
                 print(_stale_split_line(label, group[0]))
