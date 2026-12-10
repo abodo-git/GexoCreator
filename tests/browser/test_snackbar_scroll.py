@@ -217,6 +217,13 @@ def test_a_confirmation_does_not_move_the_page_it_confirms(app_factory):
     a.page.mouse.click(sched["x"] + sched["w"] // 2, sched["y"] + sched["h"] // 2)
     assert a.wait_for_text(BAD, timeout=6), (
         f"the confirmation never appeared, so nothing was measured; the screen says: {a.texts()[:400]}")
+    a.page.evaluate("""() => { window.__frames = []; const tick = () => {
+      const es = Array.from(document.querySelectorAll('flt-semantics'))
+        .filter(e => e.scrollHeight > e.clientHeight + 4).sort((x, y) => y.scrollHeight - x.scrollHeight);
+      const e = es[0];
+      if (e) window.__frames.push([Math.round(performance.now()), e.scrollTop, e.scrollHeight, e.clientHeight]);
+      if (window.__frames.length < 900) requestAnimationFrame(tick);
+    }; requestAnimationFrame(tick); return true; }""")
     baseline = _gray(at_end_frame)[LIST_BOX[1]:LIST_BOX[3], LIST_BOX[0]:LIST_BOX[2]]
     during, extents, covered, saw_drop = _sample_shifts(a, baseline, LIST_BOX, BAD)
     shot = a.shot("/downloads/snackbar_scroll_1440.png",
@@ -254,6 +261,18 @@ def test_a_confirmation_does_not_move_the_page_it_confirms(app_factory):
         f"after the confirmation than in the frame taken before it, and a move that lands and stays is the "
         f"whole complaint. Frames: {at_end_frame} before, {after_frame} after; the scroll offset read "
         f"{before} before and {left_at} after")
+
+    frames = a.page.evaluate("() => window.__frames || []")
+    off = [(t, top, h) for t, top, h, _view in frames if abs(top - before) > 2]
+    if off:
+        first, last = off[0], off[-1]
+        heights = sorted({h for _t, _top, h in off})
+        raise AssertionError(
+            f"the page sat {before - first[1]}px short of where the user left it for {last[0] - first[0]}ms "
+            f"while the confirmation was up: the scroll offset was {first[1]} from {first[0]}ms to {last[0]}ms "
+            f"of the sampled window, {len(off)} frames at 60hz, and the content height was {heights} against "
+            f"{before + 705} when the page was whole. A move that lasts nine frames is a move a person sees. "
+            f"Frame-rate samples: {frames[:6]} ... {frames[-3:]}; frames {at_end_frame} and {after_frame}")
 
     a.wheel_bottom()
     a.settled()
