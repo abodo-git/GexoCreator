@@ -43,39 +43,53 @@ def _wait_for_list(a, timeout: float = 8.0) -> None:
         f"the platform list never rendered a scrollable region; the screen says: {a.texts()[:400]}")
 
 
-# Measured with the confirmation up, four runs in fifteen: the offset was clamped 50px short 0.027 to 0.040s
-# after the bar appeared and held there, unmoving, until 3.696 to 3.787s. So the restore window this wait has
-# to outlast is 3.8s, and 4.5s is that with room. The other eleven runs never dipped at all.
+# A tolerance for telling two states apart, NOT acceptable behaviour. Measured with the confirmation up, four
+# runs in fifteen: the offset was clamped 50px short 0.027 to 0.040s after the bar appeared and held there,
+# unmoving, until 3.696 to 3.787s, so a wait that returns the first value it sees twice returns the clamped one.
+# The window exists only so this wait can say "still short" instead of "settled"; a page that stays short is a
+# defect the assertion below is supposed to catch, not a case to wait out. The other eleven runs never dipped.
 RESTORE_WINDOW = 4.5
+
+# What a person would not notice, from the app's own healthy behaviour: the eleven runs that restored at all
+# without the hold landed 0.002 to 0.007s after the text went. 0.25s is two orders above that and far below the
+# 3.7s hold, so this fails the hold and cannot fail a healthy restore on noise.
+RESTORE_BUDGET = 0.25
 
 
 def _offset_settled(a, before: int, quiet: float = 0.4, restore: float = RESTORE_WINDOW,
-                    timeout: float = 9.0, clock=time.time) -> int:
-    """The offset once the page has stopped moving, read without touching the scroll.
+                    timeout: float = 9.0, clock=time.time, step: float = 0.02):
+    """The offset once the page has stopped moving, and how long it took to come back.
 
-    Still is not settled. The restore that puts the list back runs after the bar goes, so a read taken the
-    instant the text disappears catches the page mid-restore - but a clamped offset is also still, and it
-    holds still for 3.7s before anything restores it. A wait that returned the first value it saw twice
-    therefore returned the clamped one, and this test failed about one run in eight on timing alone.
+    Still is not settled, and neither is short. A clamped offset holds still for 3.7s before anything restores
+    it, so this waits for the value it expects back: anything at or above `before` is settled as soon as it
+    holds, and anything below it is a clamped value, polled on a short step until either it comes back or the
+    tolerance window passes. Past the window the clamped value is returned so the comparison still fails.
 
-    So the value has to be told apart, not sampled until it stops moving: anything at `before` is settled as
-    soon as it holds, and anything below it is a clamped value and is only accepted once the restore window
-    has passed. The wait still has to be able to fail: a page that never comes back keeps reading the
-    clamped value, the window passes, and that value is returned to fail the comparison it was read for.
+    Returns (offset, seconds). Seconds is how long the offset was short after the text went, or None when it
+    was never seen short - there is then nothing to time, and the healthy case is 0.002 to 0.007s.
     """
     start = clock()
     end = start + timeout
     last = None
+    short = False
+    back_after = None
     while clock() < end:
         got = a.page.evaluate(SCROLLER)
         if got is not None:
             now = int(got[0])
+            if now < before:
+                short = True
+            elif short and back_after is None:
+                back_after = clock() - start
             if last is not None and now == last:
-                if now >= before or clock() - start >= restore:
-                    return now
+                if now >= before:
+                    return now, back_after
+                if clock() - start >= restore:
+                    return now, None
             last = now
-        a.page.wait_for_timeout(int(quiet * 1000))
-    return _offset(a)
+        a.page.wait_for_timeout(int((quiet if now >= before else step) * 1000)) \
+            if got is not None else a.page.wait_for_timeout(int(step * 1000))
+    return _offset(a), back_after
 
 
 def _offset(a) -> int:
@@ -114,12 +128,18 @@ def test_a_confirmation_does_not_move_the_page_it_confirms(app_factory):
     assert a.wait_for_text_gone(BAD, timeout=8), (
         "the confirmation was still on screen, so its effect on the page was not over")
 
-    left_at = _offset_settled(a, before)
+    left_at, back_after = _offset_settled(a, before)
     assert left_at == before, (
         f"the page moved when a confirmation appeared: it was scrolled to {before} and the bar left it at "
         f"{left_at}, so the content the user was reading jumped and stayed jumped. A bar that takes room in "
         f"the page shortens its scrollable extent while it is up, the offset is clamped, and nothing restores "
         f"it; frame {shot}")
+    if back_after is not None:
+        assert back_after <= RESTORE_BUDGET, (
+            f"the page moved and stayed moved for {back_after:.2f}s before anything put it back: it was "
+            f"scrolled to {before}, the bar took the offset to a clamped position, and the restore did not "
+            f"land until {back_after:.2f}s later. A person reading the last row sees the page jump and sit "
+            f"50px short for that whole time. Healthy restores land in 0.002 to 0.007s; frame {shot}")
 
     a.wheel_bottom()
     again = _offset(a)
@@ -165,7 +185,7 @@ def test_a_confirmation_does_not_yank_a_list_the_user_is_reading(app_factory):
     assert a.wait_for_text_gone(BAD, timeout=8), (
         "the confirmation was still on screen, so its effect on the page was not over")
 
-    left_at = _offset_settled(a, mine)
+    left_at, _ = _offset_settled(a, mine)
     # A couple of pixels is Flutter rounding the same position after a relayout, and it is not what this
     # test is about: the defect is 50px and a restore over a mid-list scroll would land the list at its end,
     # hundreds of pixels away. Anything in between means something wrote an offset back over the user.
@@ -258,7 +278,7 @@ def test_the_user_can_scroll_under_the_confirmation_and_keeps_where_they_stop(ap
 
     assert a.wait_for_text_gone(BAD, timeout=8), "the confirmation never went away"
     a.settled()
-    left_at = _offset_settled(a, chosen)
+    left_at, _ = _offset_settled(a, chosen)
     assert abs(left_at - chosen) <= 4, (
         f"the bar's removal pulled the user back: they scrolled to {chosen} while it was up and were left at "
         f"{left_at}, so the restore undid their own scroll instead of leaving it alone")
@@ -341,11 +361,15 @@ def test_the_wait_does_not_return_a_clamped_offset():
     """The rule, run on the recorded trace. restore=0.0 is the predicate this replaced: accept the first
     value seen twice. It returns the clamped 614, which is the assertion failure that cost the night."""
     old = _Replay(_CLAMPED)
-    assert _offset_settled(old, 664, restore=0.0, clock=old.now) == 614
+    assert _offset_settled(old, 664, restore=0.0, clock=old.now)[0] == 614
     new = _Replay(_CLAMPED)
-    assert _offset_settled(new, 664, clock=new.now) == 664
+    offset, back_after = _offset_settled(new, 664, clock=new.now)
+    assert offset == 664
+    assert back_after is not None and back_after > RESTORE_BUDGET, (
+        "the recorded trace is the hold this test has to fail on, and the restore it timed was "
+        f"{back_after}")
 
 
 def test_the_wait_still_fails_a_page_that_never_comes_back():
     stuck = _Replay(_NEVER_BACK)
-    assert _offset_settled(stuck, 664, clock=stuck.now) == 614
+    assert _offset_settled(stuck, 664, clock=stuck.now)[0] == 614
