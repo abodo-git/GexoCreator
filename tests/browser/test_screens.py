@@ -200,10 +200,13 @@ def test_publish_shows_the_cover_image_inside_the_viewport(app_factory):
     gets one drawn on first view."""
     a = app_factory(seed=lambda home: seed_project(home, title="Cover project", with_video=True))
     a.click_label("Cover project")
-    a.page.wait_for_timeout(1200)
-    # the cover is the play control now, so it is labelled as one for a screen reader
+    # the cover is the play control now, so it is labelled as one for a screen reader; wait for it to be
+    # drawn rather than for a fixed 1200ms, which is what the cover needs on the slowest machine and never
+    # says whether it arrived
+    covered = a.wait_until(lambda: any("Play the video" in n["label"] for n in a.nodes()), timeout=8)
     imgs = [n for n in a.nodes() if "Play the video" in n["label"]]
-    assert imgs, f"no cover image on the publish screen; labels: {[n['label'][:30] for n in a.nodes()][:12]}"
+    assert covered and imgs, (
+        f"no cover image on the publish screen; labels: {[n['label'][:30] for n in a.nodes()][:12]}")
     n = imgs[0]
     assert n["w"] >= 120 and n["h"] >= 60, f"the cover is {n['w']}x{n['h']}: too small to read as a picture"
     assert n["x"] >= 0 and n["x"] + n["w"] <= VIEWPORT_W and n["y"] >= 0, f"the cover sits outside the viewport: {_box(n)}"
@@ -219,10 +222,9 @@ def test_the_publish_tab_asks_for_a_project_instead_of_denying_the_user_has_any(
     """
     a = app_factory(seed=lambda home: seed_project(home, title=TITLE_WITH_TRAILING_COMMA, with_video=True),
                     lang="en", size={"width": 360, "height": 800})
-    a.page.wait_for_timeout(1200)
-    assert a.has_text("Words project"), f"the seed is not on the projects screen: {a.texts()[:300]}"
+    assert a.wait_for_text("Words project", timeout=8), (
+        f"the seed is not on the projects screen: {a.texts()[:300]}")
     a.click_label("Publish")
-    a.page.wait_for_timeout(1200)
     shot = a.shot("/downloads/publish_no_project_360.png",
                   proves="the Publish tab with projects on disk and none open asks for one")
     texts = a.texts()
@@ -236,11 +238,9 @@ def test_the_publish_tab_asks_for_a_project_instead_of_denying_the_user_has_any(
 def test_a_first_run_still_says_there_are_no_projects(app_factory):
     """The other half: with nothing on disk the old line is the true one."""
     a = app_factory(lang="en", size={"width": 360, "height": 800})
-    a.page.wait_for_timeout(1200)
     a.click_label("Publish")
-    a.page.wait_for_timeout(1200)
-    texts = a.texts()
-    assert "No projects yet" in texts, f"an empty install does not say there are no projects: {texts[:400]}"
+    assert a.wait_for_text("No projects yet", timeout=8), (
+        f"an empty install does not say there are no projects: {a.texts()[:400]}")
 
 
 def test_the_arabic_publish_tab_asks_for_a_project_too(app_factory):
@@ -252,13 +252,12 @@ def test_the_arabic_publish_tab_asks_for_a_project_too(app_factory):
     """
     a = app_factory(seed=lambda home: seed_project(home, title=TITLE_WITH_TRAILING_COMMA, with_video=True),
                     lang="ar", size={"width": 360, "height": 800})
-    a.page.wait_for_timeout(1200)
     a.click_label("النشر")
-    a.page.wait_for_timeout(1200)
     shot = a.shot("/downloads/publish_no_project_360_ar.png",
                   proves="the Arabic Publish tab, projects on disk and none open, asks for one")
+    asked = a.wait_for_text("افتح مشروعا أولا", timeout=8)
     texts = a.texts()
-    assert "افتح مشروعا أولا" in texts, (
+    assert asked, (
         f"the Arabic Publish tab does not ask for a project: {texts[:400]}; frame {shot}")
     assert "لا توجد مشاريع بعد" not in texts, (
         f"the Arabic Publish tab says there are no projects while one is listed on المشاريع: "
@@ -279,9 +278,11 @@ def test_the_ask_for_a_project_line_is_centred_like_the_projects_empty_state(app
                       "ar": ("افتح مشروعا أولا", "المشاريع", "النشر")}[lang]
     a = app_factory(seed=lambda home: seed_project(home, title=TITLE_WITH_TRAILING_COMMA, with_video=True),
                     lang=lang, size={"width": w, "height": h})
-    a.page.wait_for_timeout(1200)
+    assert a.wait_for_text(TITLE_WITH_TRAILING_COMMA, timeout=8), (
+        f"the seeded project never appeared on the projects screen in {lang} at {w}: {a.texts()[:300]}")
     a.click_label(tab)
-    a.page.wait_for_timeout(1200)
+    assert a.wait_for_text(line, timeout=8), (
+        f"the ask-for-a-project line is not on the Publish tab in {lang} at {w}: {a.texts()[:300]}")
     shot = a.shot(f"/downloads/publish_no_project_{lang}{w}.png",
                   proves=f"the ask-for-a-project line centred at {w} in {lang}")
     ns = a.nodes()

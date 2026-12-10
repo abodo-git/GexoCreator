@@ -31,8 +31,9 @@ def _tap(a, label: str) -> dict:
     assert spots, (f"no {label!r} on the editor screen; the tree says: "
                    f"{[(n['label'][:24], n['w'], n['h']) for n in a.nodes() if n['label']][:16]}")
     box = min(spots, key=lambda n: n["w"] * n["h"])
+    before = a.snapshot()
     a.page.mouse.click(box["x"] + box["w"] / 2, box["y"] + box["h"] / 2)
-    a.page.wait_for_timeout(900)
+    a.settled(changed_from=before)
     return box
 
 
@@ -49,17 +50,20 @@ def test_adding_a_scene_says_so_and_the_undo_takes_it_back(app_factory, w, h, la
     wd = WORDS[lang]
     a = app_factory(seed=lambda home: seed_project(home, title="A project to edit"),
                     lang=lang, size={"width": w, "height": h})
-    a.page.wait_for_timeout(1500)
+    assert a.wait_for_text("A project to edit", timeout=8), (
+        f"the seeded project never appeared on the projects screen: {a.texts()[:300]}")
     a.click_label("A project to edit")
     a.click_label(wd["publish"])
     a.click_label(wd["open"])
     assert _scene_count(a.home) == 1, "the seeded project did not start with one scene"
 
     a.click_label(wd["add"])
-    a.page.wait_for_timeout(800)
+    # the file on disk is what this asserts, and the app writes it on its own thread: wait for the write,
+    # not for a fixed 800ms after the tap
+    added_on_disk = a.wait_until(lambda: _scene_count(a.home) == 2, timeout=8)
     shot = a.shot(f"/downloads/scene_added_{lang}{w}.png",
                   proves=f"the undo bar after adding a scene, at {w} in {lang}")
-    assert _scene_count(a.home) == 2, (
+    assert added_on_disk, (
         f"Add scene did not add a scene to the project file: {a.texts()[:400]}; frame {shot}")
     texts = a.texts()
     assert wd["added"] in texts, (
@@ -76,10 +80,10 @@ def test_adding_a_scene_says_so_and_the_undo_takes_it_back(app_factory, w, h, la
         f"the undo bar is below the bottom of the {h}px screen: {box}; frame {shot}")
 
     a.click_label(wd["undo"])
-    a.page.wait_for_timeout(800)
+    undone_on_disk = a.wait_until(lambda: _scene_count(a.home) == 1, timeout=8)
     shot2 = a.shot(f"/downloads/scene_undone_{lang}{w}.png",
                    proves=f"the same screen after Undo, at {w} in {lang}")
-    assert _scene_count(a.home) == 1, (
+    assert undone_on_disk, (
         f"Undo said nothing and changed nothing: the project still has 2 scenes; frame {shot2}")
     assert wd["added"] not in a.texts(), (
         f"the undo bar is still on screen after it was used: {a.texts()[:400]}; frame {shot2}")
@@ -96,7 +100,8 @@ def test_deleting_the_last_scene_says_why_it_stays(app_factory, w, h, lang):
     wd = WORDS[lang]
     a = app_factory(seed=lambda home: seed_project(home, title="A project to edit"),
                     lang=lang, size={"width": w, "height": h})
-    a.page.wait_for_timeout(1500)
+    assert a.wait_for_text("A project to edit", timeout=8), (
+        f"the seeded project never appeared on the projects screen: {a.texts()[:300]}")
     a.click_label("A project to edit")
     a.click_label(wd["publish"])
     a.click_label(wd["open"])
