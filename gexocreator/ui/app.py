@@ -344,6 +344,15 @@ def main(page: ft.Page):
     # itemExtent is not available (the list is a Column with scroll=AUTO, no estimated extent) and a stable
     # key on the scrolling Column was tried and did not help; both are recorded in docs/VERIFICATION.md.
     #
+    # NOT REPRODUCED, 10 December 2026, and the sentence above should not be read as established. A bare
+    # page.update() with nothing drawn, six seconds after the publish view was built, with the list at 664,
+    # sampled at frame rate for 541 frames: the offset did not leave 664 for one frame, and the height and
+    # viewport never changed. What does reproduce it is the bar LEAVING the overlay: the frame-rate sampler
+    # recorded the content height at 1369, then 1319 for one relayout pass, then 1353, then 1369, with the
+    # offset pulled to 614 - 1319 minus the 705 viewport, the new maximum - and held there for 66 to 156ms.
+    # Adding the bar is clean. So the removal path re-derives the extent; a flush on its own did not, here,
+    # today. The original observation stays as recorded because somebody saw it once.
+    #
     # It is scoped to the end of the list on purpose, because that is the only place the clamp was measured:
     # mid-list a flush leaves the offset alone (616 stays 616). So the app remembers whether the list was at
     # its end, and puts it back there; it never writes an offset back over a list the user is part-way down.
