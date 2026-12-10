@@ -511,6 +511,24 @@ def _split_line(v):
             f"{v['parts']:.1f}s ({v['delta']:+.1f}s) - the split earns its boots")
 
 
+def _dropped_split_line(label, name, why, window):
+    """A decision, in words that cannot be read as a failure: its own author took this for a timeout."""
+    return (f"{label}: decision - dropped the split for {os.path.basename(name)} because it {why}; "
+            f"the file runs whole in this window")
+
+
+def _stale_split_line(label, name):
+    """The other decision: the recorded parts no longer name every test the file holds."""
+    return (f"{label}: decision - dropped the split recorded for {os.path.basename(name)} because it no "
+            f"longer names every test the file holds; the file runs whole in this window and is split "
+            f"afresh if it does not fit")
+
+
+def _timeout_split_line(label, window, parts):
+    """A run that did not fit: this is the line that reports the window being lost."""
+    return f"{label}: did not fit {window}s, split into {parts} parts"
+
+
 def _settle_split(state, group, kids, window):
     """Record the split's own total next to the whole's, once its parts have run.
 
@@ -694,8 +712,9 @@ def main(argv):
                     # keeps this from becoming a file that re-splits itself every pass.
                     state["split"].pop(_key(group), None)
                     _save(state)
-                    print(f"{label}: {os.path.basename(group[0])} measures {whole:.1f}s inside this "
-                          f"{shard_timeout}s window - dropped its split and running the file whole")
+                    print(_dropped_split_line(label, group[0],
+                                              f"measures {whole:.1f}s and fits the {shard_timeout}s window",
+                                              shard_timeout))
                 else:
                     ok = all(ensure(kid, label + "." + str(i)) for i, kid in enumerate(known, 1))
                     if ok:
@@ -705,8 +724,7 @@ def main(argv):
                 # the file grew since the parts were cut: run the file again and let it be split afresh
                 state["split"].pop(_key(group), None)
                 _save(state)
-                print(f"{label}: the recorded split no longer names every test in "
-                      f"{os.path.basename(group[0])} - dropped it and running the file again")
+                print(_stale_split_line(label, group[0]))
             result = _run(group, shard_timeout)
             if result is None:
                 kids = None
@@ -729,7 +747,7 @@ def main(argv):
                 if kids:
                     state.setdefault("split", {})[_key(group)] = kids
                     _save(state)
-                    print(f"{label}: did not fit {shard_timeout}s, split into {len(kids)} parts")
+                    print(_timeout_split_line(label, shard_timeout, len(kids)))
                     return all(ensure(kid, label + "." + str(i)) for i, kid in enumerate(kids, 1))
                 print(f"{label}: {group[0]} did not fit {shard_timeout}s and has nothing to split - run it by hand")
                 return False

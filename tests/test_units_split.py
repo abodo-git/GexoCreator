@@ -153,3 +153,16 @@ def test_a_failed_whole_run_is_never_recommended():
     line = units._split_line(dict(v, file=FILE))
     assert "run it whole" not in line, line
     assert "timed out" in line and "split stands" in line, line
+
+
+def test_the_decision_lines_cannot_be_read_as_a_timeout():
+    """Its own author misread "the recorded split no longer names every test in X - dropped it and running
+    the file again" as a timeout. A line that reports a decision must say so, and a line that reports a
+    timeout must not read like one, so the two cannot be confused by anyone reading the log later."""
+    dropped = units._dropped_split_line("shard 6/18", "tests/browser/test_x.py", "fits the 85s window", 85.0)
+    stale = units._stale_split_line("shard 6/18", "tests/browser/test_x.py")
+    timeout = units._timeout_split_line("shard 6/18", 85.0, 2)
+    for line in (dropped, stale):
+        assert "decision" in line, line
+        assert "did not fit" not in line, line
+    assert "did not fit" in timeout and "decision" not in timeout, timeout
