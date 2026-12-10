@@ -142,7 +142,18 @@ def test_the_heavy_list_says_what_kind_of_number_each_entry_is(tmp_path, monkeyp
 
 
 def test_a_failed_whole_run_is_never_recommended():
-    """Tonight's exact string, from the closing report of the gate that had already recorded the failure:
+    """GUARD, NOT THE PROOF.
+
+    This test cannot pass on the build before 0e2cf67 for a structural reason - _split_verdict had no
+    whole_failed argument - so passing it here does not show that a test caught the defect. The proof that
+    the behaviour was wrong is the line the gate printed that night:
+
+        split: test_ar_card.py whole 85.0s fits the 85s window, parts 87.2s (+2.2s) - run it whole
+
+    printed for a file whose whole run had already timed out at that hash. This test is what stops it
+    coming back; it is not the evidence that it was there.
+
+    Tonight's exact string, from the closing report of the gate that had already recorded the failure:
     "split: test_ar_card.py whole 85.0s fits the 85s window, parts 87.2s (+2.2s) - run it whole".
 
     The record knew better - whole_failed held the hash - and the line did not read it. A runner must never
