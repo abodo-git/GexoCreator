@@ -740,10 +740,18 @@ def _split_lines(state):
 def _group_green(state, head, group):
     """A group is green when its own run passed and ran the tests it was supposed to, or when every part it
     was split into did. A run that exits 0 having run fewer tests than the group holds is not green: the
-    count is the only thing standing between a cut-short shard and a false green."""
+    count is the only thing standing between a cut-short shard and a false green.
+
+    A shard whose only failure is a registered known red counts as DONE, not as green: it ran, its result is
+    recorded, and the verdict at the end names the red. Without this the gate could never close on a tree
+    carrying a known red - `ran` counted green shards only, so the known-reds branch, which needs every shard
+    in, was unreachable for the exact case it was written for. Measured on the browser gate at c01d5e7:
+    shard 4 recorded the snackbar red, `ran` stayed at 3 of 18, and the run printed "NOT a full pass" on
+    every window while re-running nothing it could use.
+    """
     rec = state["shards"].get(head, {})
     own = rec.get(_key(group)) or {}
-    if own.get("returncode") == 0 and _count_ok(state, group, own):
+    if (own.get("returncode") == 0 or _known_red_ok(own)) and _count_ok(state, group, own):
         return True
     kids = state.get("split", {}).get(_key(group))
     return bool(kids) and _split_covers(state, group, kids) and all(_group_green(state, head, kid) for kid in kids)
@@ -759,6 +767,15 @@ def _known_reds():
             return json.load(f)
     except (OSError, ValueError):
         return []
+
+
+def _known_red_ok(rec):
+    """Whether this recorded shard failed only on a registered known red, so the shard is done and its red is
+    the verdict's business rather than a reason to run it again."""
+    test = (rec.get("failure") or {}).get("test")
+    if not test:
+        return False
+    return test in {e.get("test") for e in _known_reds() if e.get("test")}
 
 
 def known_reds_verdict(failing, entries, baseline=None):
