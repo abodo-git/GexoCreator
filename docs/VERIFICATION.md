@@ -1956,3 +1956,33 @@ because the loop (`ensure`, and the closures around it) is still defined inside 
 evidence for this rule is the extraction, not the log line in fb2e2cb's message. Extracting the loop's
 decision helpers into module-level functions is the next change of this kind; until it lands, treat this
 section as the record that the guarantee is weaker than it looks.
+
+### The registered red's cause sentence was wrong, and two cheaper fixes are now measured out
+
+2026-12-10, after the browser gate closed carrying one registered red. Three measurements, in the order they
+were made, because the first two rule out fixes that looked obvious.
+
+**The viewport does not move; the content extent does.** The sampler records `[scrollTop, scrollHeight,
+clientHeight]` every frame. Through the dip the content height reads 1319, then 1353, then 1369, while
+`clientHeight` is 705 in every frame and the offset sits at 614 = 1319 - 705. So pinning the list's viewport
+cannot fix this, and any plan that starts there is a fix in appearance only.
+
+**The dip is not the bar's height.** The registered cause said the bar's semantics node is published inside
+the list's subtree, which would make the 50px the bar's contribution. Making the bar 16px taller (padding
+12 -> 20) left the dip at exactly 50px, one frame at 0.22 s, unchanged. A node contributing its own height
+would have moved the dip by 16. What this file has said since 09:09 stands and is the honest sentence: the
+50px is a property of flushing the page, not of the bar, the dialog or the overlay - a zero-size contentless
+container in the overlay reproduces it exactly. The cause sentence in tests/known_reds.json is being replaced
+with that, and the entry goes with the fix.
+
+**Reusing one overlay container does not help.** Creating the bar once and showing or hiding it by setting its
+content and `visible` flag, instead of appending and removing it, leaves the same 1319/1353/1369 series - the
+framework re-derives the extent on a content swap too - and made the visible symptom worse: 233 frames at 614,
+held 4059 ms for the whole life of the bar, against 2 frames of 50px for the baseline on the same tree.
+Reverted. The lesson recorded above ("in-place content updates are clean") was measured on the list's own
+content, not on the overlay's subtree, and does not generalise to it.
+
+So a fixed item extent is the next lever, and it is justified by those three measurements rather than assumed:
+nothing cheaper removed the dependency. Before it lands, the tallest row in both languages has to be measured
+on this tree, because the rows carry Arabic subtitles that wrap and a fixed extent below the tallest clipped
+row trades a 50px flicker for clipped text.
