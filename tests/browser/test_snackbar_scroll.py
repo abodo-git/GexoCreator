@@ -119,10 +119,11 @@ def _sample_shifts(a, baseline: np.ndarray, box, text: str, every: float = 0.05,
     end = start + timeout
     gone_at = None
     seen = []
+    extents = []
     while time.time() < end and len(seen) < cap:
         png = a.page.screenshot(clip=clip)
         shift, gap = _shift_of_arrays(baseline, _gray(png), reach)
-        seen.append((shift, gap))
+        seen.append((round(time.time() - start, 2), shift, gap))
         if shift:
             # keep the frame that moved: a shift seen once in a run is worth more as a picture than as a count
             try:
@@ -133,6 +134,9 @@ def _sample_shifts(a, baseline: np.ndarray, box, text: str, every: float = 0.05,
         # reading the screen is a DOM walk of every semantics node, so it is done every fourth frame rather
         # than every frame: the instrument must not be the load that changes what it measures
         if len(seen) % check_every == 0 or len(seen) == 1:
+            got = a.page.evaluate(SCROLLER)
+            if got is not None:
+                extents.append((round(time.time() - start, 2), [int(v) for v in got]))
             if a.has_text(text):
                 gone_at = None
             elif gone_at is None:
@@ -140,7 +144,7 @@ def _sample_shifts(a, baseline: np.ndarray, box, text: str, every: float = 0.05,
             elif time.time() - gone_at >= grace:
                 break
         a.page.wait_for_timeout(int(every * 1000))
-    return seen, round(time.time() - start, 2), gone_at is not None
+    return seen, extents, round(time.time() - start, 2), gone_at is not None
 
 
 def _offset_settled(a, before: int, quiet: float = 0.4, restore: float = RESTORE_WINDOW,
@@ -214,7 +218,7 @@ def test_a_confirmation_does_not_move_the_page_it_confirms(app_factory):
     assert a.wait_for_text(BAD, timeout=6), (
         f"the confirmation never appeared, so nothing was measured; the screen says: {a.texts()[:400]}")
     baseline = _gray(at_end_frame)[LIST_BOX[1]:LIST_BOX[3], LIST_BOX[0]:LIST_BOX[2]]
-    during, covered, saw_drop = _sample_shifts(a, baseline, LIST_BOX, BAD)
+    during, extents, covered, saw_drop = _sample_shifts(a, baseline, LIST_BOX, BAD)
     shot = a.shot("/downloads/snackbar_scroll_1440.png",
                   proves="the confirmation is on screen and the platform list behind it has not moved")
     assert a.wait_for_text_gone(BAD, timeout=8), (
@@ -231,13 +235,19 @@ def test_a_confirmation_does_not_move_the_page_it_confirms(app_factory):
         # claim - a test that fails because its instrument ran out of time teaches the next person nothing.
         print(f"\nthe sampling covered {covered}s without seeing the bar go, so the drop moment was not "
               f"measured in this run; {len(during)} frames still checked against the frame before it")
-    worst_during = max(abs(s) for s, _ in during)
-    moved_during = sum(1 for s, _ in during if s)
+    worst_during = max(abs(s) for _, s, _ in during)
+    moved_during = sum(1 for _, s, _ in during if s)
+    moved_at = [(t, s) for t, s, _ in during if s]
+    extent_changes = []
+    for (t, got) in extents:
+        if not extent_changes or extent_changes[-1][1] != got:
+            extent_changes.append((t, got))
     assert worst_during == 0, (
         f"the page moved while the confirmation was up: {moved_during} of {len(during)} frames taken during "
         f"its life sit up to {worst_during}px away from the frame taken before it, and a page that moves and "
         f"comes back has still moved - the repairs measured on this app take 59 to 91ms, which is four to six "
-        f"frames at 60hz. {len(during)} frames over {covered}s, through the bar's life and past its removal. "
+        f"frames at 60hz. {len(during)} frames over {covered}s, through the bar's life and past its removal; "
+        f"moved at {moved_at}; scroll [top, height, view] over that time: {extent_changes}. "
         f"Frames compared against {at_end_frame}")
     assert shift == 0, (
         f"the page the user was reading moved: the list's content sits {shift}px lower in the frame taken "
@@ -259,7 +269,7 @@ def test_a_confirmation_does_not_move_the_page_it_confirms(app_factory):
         f"{end_check_frame}; the scroll offset read {again} after that scroll")
     print(f"\nthe page did not move: best shift 0px, the nearest other alignment fits {margin:.2f} worse. "
           f"{len(during)} frames over {covered}s through the bar's life and past its removal, "
-          f"worst shift {worst_during}px, "
+          f"worst shift {worst_during}px at {moved_at}, "
           f"{moved_during} of them off zero. Diagnostics, not assertions: scrollTop {before} before, "
           f"{left_at} after, {again} reachable again, restore {back_after}; an explicit scroll to the end "
           f"moved it {at_end_shift}px (nearest other alignment {at_end_gap:.2f} worse). "
