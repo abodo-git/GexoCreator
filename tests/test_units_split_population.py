@@ -63,7 +63,7 @@ def test_shard_plan_reaches_stale_split_and_then_runs_the_parts(collected):
     """The real path, not a hand-planted record: a group's file gains an id, the split is invalidated, the
     re-cut starts from the current ids, and the next look at it is the parts rather than a whole-file retry."""
     key = "tree-0123456789ab"
-    known = {"kids": [[IDS[0]], [IDS[1], IDS[2]]], "ids": {F: list(IDS)}}
+    known = U.SplitRecord([[IDS[0]], [IDS[1], IDS[2]]], {F: list(IDS)})
     state = {"head": key, "shards": {key: {}}, "split": {U._key([F]): known}}
     assert U.shard_plan(state, key, [F], 80) == "kids"
 
@@ -72,7 +72,7 @@ def test_shard_plan_reaches_stale_split_and_then_runs_the_parts(collected):
 
     # what the loop does with that verdict: re-cut from the current ids and record the new population
     ids = U._group_population(state, [F])
-    state["split"][U._key([F])] = {"kids": [[ids[F][0]], ids[F][1:]], "ids": ids}
+    state["split"][U._key([F])] = U.SplitRecord([[ids[F][0]], ids[F][1:]], ids)
     assert U.shard_plan(state, key, [F], 80) == "kids"
 
 
@@ -119,3 +119,14 @@ def test_the_shard_green_rule_reads_a_record_without_iterating_it(collected):
     rec = U.SplitRecord([[IDS[0]], [IDS[1], IDS[2]]], {F: list(IDS)})
     state = {"head": key, "shards": {key: {}}, "split": {U._key([F]): rec}}
     assert U._group_green(state, key, [F]) is False
+
+
+def test_shard_plan_never_asks_a_record_for_its_truth(collected):
+    """The guard found this twice in the real gate: `if known` on a record raises. shard_plan holds records, so
+    it must ask `is not None`. Measured 2026-12-10 at 19:31, after thirty minutes of browser measurement."""
+    key = "tree-0123456789ab"
+    rec = U.SplitRecord([[IDS[0]], [IDS[1], IDS[2]]], {F: list(IDS)})
+    state = {"head": key, "shards": {key: {}}, "split": {U._key([F]): rec}}
+    assert U.shard_plan(state, key, [F], 80) in ("kids", "stale-split", "drop-split")
+    empty = {"head": key, "shards": {key: {}}, "split": {}}
+    assert U.shard_plan(empty, key, [F], 80) == "whole"

@@ -1002,7 +1002,7 @@ def shard_plan(state, head, group, shard_timeout, out_of_time=False):
     if out_of_time:
         return "out-of-time"
     known = state.get("split", {}).get(_key(group))
-    if known and _split_covers(state, group, known) and not _split_stale(state, group, known):
+    if known is not None and _split_covers(state, group, known) and not _split_stale(state, group, known):
         whole = _whole_measurement(state, group)
         tried = (state.get("whole_failed") or {}).get(group[0]) == _hash(group[0])
         if whole is not None and _fits_window(whole, shard_timeout, _boot_seconds(state)) and not tried:
@@ -1011,7 +1011,7 @@ def shard_plan(state, head, group, shard_timeout, out_of_time=False):
             # anyway, the measurement was optimistic and the split stands.
             return "drop-split"
         return "kids"
-    if known:
+    if known is not None:
         # the file grew since the parts were cut: run the file again and let it be split afresh
         return "stale-split"
     return "whole"
