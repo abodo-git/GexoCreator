@@ -202,3 +202,21 @@ def test_a_placeholder_cost_is_measured_again_and_a_real_one_is_not(monkeypatch)
         "a real measurement of exactly the cap is a measurement, and re-measuring it every pass is a loop")
     st["durations"]["tests/browser/test_x.py"] = {"seconds": 12.0, "hash": "old"}
     assert units._needs_measure(st, "tests/browser/test_x.py") is True, "a different key is a stale measurement"
+
+def test_a_file_that_cannot_fit_one_window_is_not_measured_again(monkeypatch):
+    """Measured once, did not fit, recorded as such - and left alone until the file changes.
+
+    A record that stayed a plain placeholder above the cap was measured again on every pass, at a full window
+    each time: test_screens sat in that loop at 95s a window and the pass never reached a shard. A file too big
+    to measure is a file to split, not a file to measure again.
+    """
+    monkeypatch.setattr(units, "_hash", lambda path: "h")
+    big = {"seconds": float(units.SHARD_TIMEOUT), "hash": "h", "placeholder": True, "unmeasurable": True}
+    st = {"durations": {"tests/browser/test_x.py": dict(big)}}
+    assert units._needs_measure(st, "tests/browser/test_x.py") is False
+    st["durations"]["tests/browser/test_x.py"] = {"seconds": float(units.SHARD_TIMEOUT), "hash": "h",
+                                                  "placeholder": True}
+    assert units._needs_measure(st, "tests/browser/test_x.py") is True, "a plain placeholder is still measured"
+    st["durations"]["tests/browser/test_x.py"] = dict(big, hash="old")
+    assert units._needs_measure(st, "tests/browser/test_x.py") is True, "an edited file is measured again"
+

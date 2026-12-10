@@ -219,9 +219,14 @@ def _needs_measure(state, path):
     can arise another way.
     """
     rec = (state.get("durations") or {}).get(path) or {}
-    if rec.get("placeholder"):
-        return True
     if rec.get("hash") != _hash(path):
+        return True
+    if rec.get("unmeasurable"):
+        # measured once and it did not fit one window. Measuring it again costs the whole window and learns
+        # the same thing, which is what a file recorded as a placeholder above the cap did on every pass:
+        # test_screens sat in that loop at 95s a window, so the pass never reached a shard.
+        return False
+    if rec.get("placeholder"):
         return True
     # Records written before the flag existed, at a number a measurement cannot produce: a single-file run is
     # killed at the cap, so nothing that finished can be recorded above it. This is not the boundary test that
@@ -506,7 +511,7 @@ def main(argv):
                     # shard of its own and the shard splits by test id when it runs
                     state.setdefault("durations", {})[f] = {"seconds": float(SHARD_TIMEOUT),
                                                             "hash": _hash(f), "heavy": True,
-                                                            "placeholder": True}
+                                                            "placeholder": True, "unmeasurable": True}
                     _save(state)
                     print(f"measure: {os.path.basename(f)} is heavier than one window ({MEASURE_TIMEOUT}s+)")
                     continue
