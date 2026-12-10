@@ -64,3 +64,43 @@ def test_a_tiny_red_suite_says_which_assertion_failed(tmp_path):
     assert "NOT a full pass" in out, out
     assert "test_one_and_one_is_three" in out, out
     assert "one and one are two" in out, out
+
+
+def test_shard_results_are_filed_under_the_tree_not_the_commit(tmp_path):
+    """A docs-only commit must not invalidate a measured shard.
+
+    The store was keyed to the commit hash. A docs-only commit leaves the tree byte-identical, so every
+    measured browser shard was thrown away and re-bought - 105 s and a Chrome boot per file. Measured on the
+    real gate: b135b44 to dca9878 (docs/VERIFICATION.md only, tree unchanged) restarted shard 1/18, while
+    docs/VERIFICATION.md has claimed since 2026-12-07 that greens are keyed to the tree.
+
+    This asserts on the store rather than on a "measure:" line, because the measure phase re-measures a
+    placeholder cost every pass by design and would hide the difference. The sentinel makes the question
+    unambiguous: a shard record that survives a docs-only commit was not invalidated; one that disappears
+    was.
+    """
+    import json
+
+    root = _fixture(tmp_path, {"test_one.py": GREEN})
+    first = _run(root, "run", "--allow-dirty")
+    assert first.returncode == 0, first.stdout + first.stderr
+    tree = [w for w in first.stdout.split() if w.startswith("tree-")]
+    assert tree, first.stdout
+    tree_key = tree[0].split(")")[0]
+
+    state_path = root / ".units-state.json"
+    state = json.loads(state_path.read_text())
+    # the defect: results were filed under the commit, so a docs-only commit could never match them
+    assert list(state["shards"]) == [tree_key], f"shard results are filed under {list(state['shards'])}, not {tree_key}"
+    assert state["shards"][tree_key], "the green run recorded no shard result at all"
+
+    # a marker the runner will not rewrite, so its survival means the record was kept rather than refiled
+    state["shards"][tree_key]["tests/test_sentinel.py"] = {"sentinel": True}
+    state_path.write_text(json.dumps(state))
+
+    second = _run(root, "run", "--allow-dirty")
+    assert second.returncode == 0, second.stdout + second.stderr
+    after = json.loads(state_path.read_text())
+    assert after["head"] == tree_key, f"the tree key moved with no commit at all: {after['head']} != {tree_key}"
+    assert after["shards"].get(tree_key, {}).get("tests/test_sentinel.py") == {"sentinel": True}, (
+        "a second run at the same tree invalidated the shard result:\n" + second.stdout)

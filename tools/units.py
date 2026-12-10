@@ -827,7 +827,13 @@ def main(argv):
         # last head already knew
         state = {"durations": state.get("durations", {}), "shards": {}, "head": key,
                  "split": state.get("split", {}), "part_seconds": state.get("part_seconds", {})}
-    done = state["shards"].setdefault(head, {})
+    # Shard results are filed under the TREE, not the commit: a docs-only commit leaves the tree
+    # identical, and filing by commit made it throw away every measured browser shard - 105 seconds and
+    # a Chrome boot per file - while docs/VERIFICATION.md has claimed since 2026-12-07 that greens are
+    # keyed to the tree. Measured: b135b44 -> dca9878 (docs only) kept tree-109694baab1b and the gate
+    # started shard 1/18 again. `head` stays for display; `store` is what results are filed under.
+    store = state["head"]
+    done = state["shards"].setdefault(store, {})
 
     if cmd == "run":
         started = time.time()
@@ -1002,7 +1008,7 @@ def main(argv):
                 print(f"units: budget spent, shard {i} of {len(groups)} still to run")
                 break
 
-    total, ran = _combined(state, head, groups)
+    total, ran = _combined(state, store, groups)
 
     # Accounting, not arithmetic: every file in the suite has to be inside a shard that recorded a result.
     # The failure this catches is a parse that misreads pytest's summary - "3 failed, 272 passed" was once
@@ -1020,7 +1026,7 @@ def main(argv):
         return out
 
     for g in groups:
-        if _group_green(state, head, g):
+        if _group_green(state, store, g):
             covered |= files_of(g)
     missing = sorted(set(_files()) - covered)
     if ran == len(groups) and missing:
@@ -1058,7 +1064,7 @@ def main(argv):
             _save(state)
         failing = []
         for g in groups:
-            rec = (state["shards"].get(head, {}).get(_key(g)) or {})
+            rec = (state["shards"].get(store, {}).get(_key(g)) or {})
             f = rec.get("failure") or {}
             if f.get("test"):
                 failing.append(f["test"])
