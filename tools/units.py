@@ -459,7 +459,7 @@ def _parts_total(state, kids):
     return round(total, 1), missing
 
 
-def _split_verdict(whole, parts, window):
+def _split_verdict(whole, parts, window, whole_failed=False):
     """What a file that had to be split is actually asking for: three states, not two.
 
     A file that fits the window should be run whole - a split there buys nothing and pays a boot per part.
@@ -475,7 +475,12 @@ def _split_verdict(whole, parts, window):
         return out
     out["fits"] = float(whole) <= float(window)
     out["delta"] = round(float(parts) - float(whole), 1)
-    if out["fits"]:
+    if whole_failed:
+        # the measurement said it would fit and a whole run at this version of the file timed out anyway.
+        # The outcome outranks the arithmetic: a line that recommends "run it whole" here would be the
+        # runner contradicting its own record, which is what it printed tonight.
+        out["verdict"] = "whole-failed"
+    elif out["fits"]:
         out["verdict"] = "fits-whole"
     elif out["delta"] > 0:
         out["verdict"] = "needs-structure"
@@ -491,6 +496,10 @@ def _split_line(v):
     if v.get("whole") is None:
         return (f"split: {name} parts {v['parts']:.1f}s against a {v['window']:.0f}s window, whole not "
                 f"measured - no verdict on whether the split earns its boots")
+    if v.get("verdict") == "whole-failed":
+        return (f"split: {name} whole {v['whole']:.1f}s measured inside the {v['window']:.0f}s window but a "
+                f"whole run at this version timed out, so the split stands; parts {v['parts']:.1f}s "
+                f"({v['delta']:+.1f}s)")
     if v["verdict"] == "fits-whole":
         return (f"split: {name} whole {v['whole']:.1f}s fits the {v['window']:.0f}s window, parts "
                 f"{v['parts']:.1f}s ({v['delta']:+.1f}s) - run it whole")
@@ -512,7 +521,8 @@ def _settle_split(state, group, kids, window):
     parts, missing = _parts_total(state, kids)
     if not parts or missing:
         return None
-    v = _split_verdict(whole, parts, window)
+    failed = (state.get("whole_failed") or {}).get(group[0]) == _hash(group[0])
+    v = _split_verdict(whole, parts, window, whole_failed=failed)
     v["file"] = group[0]
     v["parts_count"] = len(kids)
     state.setdefault("split_verdict", {})[_key(group)] = v

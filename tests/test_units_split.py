@@ -139,3 +139,17 @@ def test_the_heavy_list_says_what_kind_of_number_each_entry_is(tmp_path, monkeyp
     assert "test_shared.py 70s (a share of a group, not a measurement)" in line, line
     assert "test_killed.py 95s (unmeasurable, killed at the cap)" in line, line
     assert line.index("test_real.py") < line.index("test_capped.py"), "biggest number first"
+
+
+def test_a_failed_whole_run_is_never_recommended():
+    """Tonight's exact string, from the closing report of the gate that had already recorded the failure:
+    "split: test_ar_card.py whole 85.0s fits the 85s window, parts 87.2s (+2.2s) - run it whole".
+
+    The record knew better - whole_failed held the hash - and the line did not read it. A runner must never
+    recommend a run it has already recorded as failed, so the verdict reads the outcome, not the arithmetic.
+    """
+    v = units._split_verdict(85.0, 87.2, 85.0, whole_failed=True)
+    assert v["verdict"] == "whole-failed"
+    line = units._split_line(dict(v, file=FILE))
+    assert "run it whole" not in line, line
+    assert "timed out" in line and "split stands" in line, line
