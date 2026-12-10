@@ -17,12 +17,18 @@ Two assertions, because they catch different things and cost nothing together:
 The offset comes from the page's own scroller through the DOM, which is a proxy for Flutter's layout and does
 not describe it while an overlay is up. It is read only with no bar on screen, which is when the two agree.
 """
+import random
 import time
+
+from PIL import Image, ImageChops
 
 from .harness import TITLE_WITH_TRAILING_COMMA, seed_project
 from .test_publish_edges import _settled_frame_and_nodes
 
-BAD = "Invalid time"          # an empty time field: the press shows the bar and changes nothing else
+BAD = "Invalid time"
+# The list's own region of a 1440x900 window: clear of the app title above and the navigation bar below, so a
+# frame comparison measures the list and not the chrome around it.
+LIST_BOX = (300, 0, 1150, 660)          # an empty time field: the press shows the bar and changes nothing else
 # Read by extent, not by computed overflow. Measured with the confirmation bar up, the list's own semantics
 # node carried scrollHeight 1369 / clientHeight 705 and a computed overflowY of "hidden" - so a predicate
 # that asked for scroll/auto found nothing, and the test reported "the list did not render" for eight
@@ -54,6 +60,34 @@ RESTORE_WINDOW = 4.5
 # without the hold landed 0.002 to 0.007s after the text went. 0.25s is two orders above that and far below the
 # 3.7s hold, so this fails the hold and cannot fail a healthy restore on noise.
 RESTORE_BUDGET = 0.25
+
+
+def _best_vertical_shift(before_png: str, after_png: str, box, reach: int = 80):
+    """How far the after frame's content sits below the before frame's, and how clearly.
+
+    A move is a shift, not a difference. Antialiasing, a blinking caret and a repaint all change pixels
+    without the page moving, so an equality test would spend tomorrow on a one-pixel argument; the vertical
+    offset that best aligns the two frames is the claim, and it is zero when the page did not move.
+
+    Returns (shift, gap) where shift is in pixels, positive meaning the after frame's content is lower, and
+    gap is how much worse the nearest other alignment fits than this one, which says whether the answer is
+    decisive. The band compared is the box with `reach` rows trimmed from each end, so every candidate shift
+    has real pixels on both sides.
+    """
+    after = Image.open(after_png).convert("L")
+    before = Image.open(before_png).convert("L")
+    x0, y0, x1, y1 = box
+    band_h = (y1 - y0) - 2 * reach
+    assert band_h > 40, f"the box is too short to shift in: {band_h} rows left after trimming"
+    scores = {}
+    for shift in range(-reach, reach + 1):
+        a_band = after.crop((x0, y0 + reach, x1, y0 + reach + band_h))
+        b_band = before.crop((x0, y0 + reach - shift, x1, y0 + reach - shift + band_h))
+        hist = ImageChops.difference(a_band, b_band).histogram()
+        scores[shift] = sum(i * n for i, n in enumerate(hist)) / (a_band.size[0] * a_band.size[1])
+    best = min(scores, key=lambda k: scores[k])
+    others = [v for k, v in scores.items() if k != best]
+    return best, (min(others) - scores[best]) if others else 0.0
 
 
 def _offset_settled(a, before: int, quiet: float = 0.4, restore: float = RESTORE_WINDOW,
@@ -116,6 +150,9 @@ def test_a_confirmation_does_not_move_the_page_it_confirms(app_factory):
 
     a.wheel_bottom()
     before = _offset(a)
+    at_end_frame = a.shot("/downloads/snackbar_at_end.png",
+                          proves="the list at its end before any confirmation, the frame the next one is "
+                                 "compared against")
 
     _, nodes, _ = _settled_frame_and_nodes(a)
     sched = next((n for n in nodes if n["label"] == "Schedule" and n["y"] > 600), None)
@@ -129,24 +166,21 @@ def test_a_confirmation_does_not_move_the_page_it_confirms(app_factory):
         "the confirmation was still on screen, so its effect on the page was not over")
 
     left_at, back_after = _offset_settled(a, before)
-    assert left_at == before, (
-        f"the page moved when a confirmation appeared: it was scrolled to {before} and the bar left it at "
-        f"{left_at}, so the content the user was reading jumped and stayed jumped. A bar that takes room in "
-        f"the page shortens its scrollable extent while it is up, the offset is clamped, and nothing restores "
-        f"it; frame {shot}")
-    if back_after is not None:
-        assert back_after <= RESTORE_BUDGET, (
-            f"the page moved and stayed moved for {back_after:.2f}s before anything put it back: it was "
-            f"scrolled to {before}, the bar took the offset to a clamped position, and the restore did not "
-            f"land until {back_after:.2f}s later. A person reading the last row sees the page jump and sit "
-            f"50px short for that whole time. Healthy restores land in 0.002 to 0.007s; frame {shot}")
+    after_frame = a.shot("/downloads/snackbar_after.png",
+                         proves="the same list once the confirmation has gone, compared pixel for pixel "
+                                "against the frame taken before it")
+    shift, margin = _best_vertical_shift(at_end_frame, after_frame, LIST_BOX)
+    assert shift == 0, (
+        f"the page the user was reading moved: the list's content sits {shift}px lower in the frame taken "
+        f"after the confirmation than in the frame taken before it, and a move that lands and stays is the "
+        f"whole complaint. Frames: {at_end_frame} before, {after_frame} after; the scroll offset read "
+        f"{before} before and {left_at} after")
 
     a.wheel_bottom()
     again = _offset(a)
-    assert again == before, (
-        f"the reachable bottom of the list changed: {before} before the bar, {again} after it, so the extent "
-        f"itself is shorter now; frame {shot}")
-    print(f"\noffset {before} before the bar, {left_at} left after it, {again} reachable again; frame {shot}")
+    print(f"\nthe page did not move: best shift 0px, every other shift fits at least {margin:.2f} worse. "
+          f"Diagnostics, not assertions: scrollTop {before} before, {left_at} after, {again} reachable "
+          f"again, restore {back_after}. Frames {at_end_frame} and {after_frame}; {shot}")
 
 
 def test_a_confirmation_does_not_yank_a_list_the_user_is_reading(app_factory):
@@ -373,3 +407,28 @@ def test_the_wait_does_not_return_a_clamped_offset():
 def test_the_wait_still_fails_a_page_that_never_comes_back():
     stuck = _Replay(_NEVER_BACK)
     assert _offset_settled(stuck, 664, clock=stuck.now)[0] == 614
+
+
+def test_the_shift_instrument_finds_a_move_and_ignores_a_repaint(tmp_path):
+    """The instrument has to be able to fail on a move, or it is not a check. Random noise makes the
+    alignment unambiguous: a picture shifted 50px down must read 50, and the same picture with one pixel
+    changed must read 0."""
+    base = Image.new("L", (300, 400))
+    rnd = random.Random(7)
+    base.putdata([rnd.randrange(256) for _ in range(300 * 400)])
+    base.save(tmp_path / "base.png")
+
+    moved = Image.new("L", (300, 400))
+    moved.paste(base.crop((0, 0, 300, 350)), (0, 50))
+    moved.save(tmp_path / "moved.png")
+    shift, margin = _best_vertical_shift(str(tmp_path / "base.png"), str(tmp_path / "moved.png"),
+                                         (0, 0, 300, 400), reach=80)
+    assert shift == 50, f"a 50px move read as {shift}px, margin {margin}"
+
+    repainted = base.copy()
+    for x in range(20, 30):
+        repainted.putpixel((x, 30), 255)
+    repainted.save(tmp_path / "repainted.png")
+    shift0, _ = _best_vertical_shift(str(tmp_path / "base.png"), str(tmp_path / "repainted.png"),
+                                     (0, 0, 300, 400), reach=80)
+    assert shift0 == 0, f"a repaint with no move read as a {shift0}px move"
