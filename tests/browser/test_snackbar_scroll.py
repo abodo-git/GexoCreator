@@ -123,6 +123,13 @@ def _sample_shifts(a, baseline: np.ndarray, box, text: str, every: float = 0.05,
         png = a.page.screenshot(clip=clip)
         shift, gap = _shift_of_arrays(baseline, _gray(png), reach)
         seen.append((shift, gap))
+        if shift:
+            # keep the frame that moved: a shift seen once in a run is worth more as a picture than as a count
+            try:
+                with open(f"/downloads/snackbar_moved_{shift}px_frame{len(seen)}.png", "wb") as fh:
+                    fh.write(png)
+            except OSError:
+                pass
         # reading the screen is a DOM walk of every semantics node, so it is done every fourth frame rather
         # than every frame: the instrument must not be the load that changes what it measures
         if len(seen) % check_every == 0 or len(seen) == 1:
@@ -214,7 +221,7 @@ def test_a_confirmation_does_not_move_the_page_it_confirms(app_factory):
         "the confirmation was still on screen, so its effect on the page was not over")
 
     left_at, back_after = _offset_settled(a, before)
-    after_frame = a.shot("/downloads/snackbar_after.png",
+    after_frame = a.shot(f"/downloads/snackbar_after_{left_at}.png",
                          proves="the same list once the confirmation has gone, compared pixel for pixel "
                                 "against the frame taken before it")
     shift, margin = _best_vertical_shift(at_end_frame, after_frame, LIST_BOX)
@@ -239,12 +246,23 @@ def test_a_confirmation_does_not_move_the_page_it_confirms(app_factory):
         f"{before} before and {left_at} after")
 
     a.wheel_bottom()
+    a.settled()
     again = _offset(a)
+    end_check_frame = a.shot(f"/downloads/snackbar_at_end_check_{again}.png",
+                             proves="the same list after an explicit scroll to its end, which is where the "
+                                    "frame above has to already be")
+    at_end_shift, at_end_gap = _best_vertical_shift(after_frame, end_check_frame, LIST_BOX)
+    assert at_end_shift == 0, (
+        f"the page was not at its end when the confirmation left it: an explicit scroll to the bottom moved it "
+        f"{at_end_shift}px, so the frames the other assertions compared were never the end of the list, and "
+        f"their agreement said nothing about the place this test is named for. Frames {after_frame} and "
+        f"{end_check_frame}; the scroll offset read {again} after that scroll")
     print(f"\nthe page did not move: best shift 0px, the nearest other alignment fits {margin:.2f} worse. "
           f"{len(during)} frames over {covered}s through the bar's life and past its removal, "
           f"worst shift {worst_during}px, "
           f"{moved_during} of them off zero. Diagnostics, not assertions: scrollTop {before} before, "
-          f"{left_at} after, {again} reachable again, restore {back_after}. "
+          f"{left_at} after, {again} reachable again, restore {back_after}; an explicit scroll to the end "
+          f"moved it {at_end_shift}px (nearest other alignment {at_end_gap:.2f} worse). "
           f"Frames {at_end_frame}, {after_frame}; {shot}")
 
 
