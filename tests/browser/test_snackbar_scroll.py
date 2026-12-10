@@ -43,22 +43,37 @@ def _wait_for_list(a, timeout: float = 8.0) -> None:
         f"the platform list never rendered a scrollable region; the screen says: {a.texts()[:400]}")
 
 
-def _offset_settled(a, quiet: float = 0.4, timeout: float = 8.0) -> int:
+# Measured with the confirmation up, four runs in fifteen: the offset was clamped 50px short 0.027 to 0.040s
+# after the bar appeared and held there, unmoving, until 3.696 to 3.787s. So the restore window this wait has
+# to outlast is 3.8s, and 4.5s is that with room. The other eleven runs never dipped at all.
+RESTORE_WINDOW = 4.5
+
+
+def _offset_settled(a, before: int, quiet: float = 0.4, restore: float = RESTORE_WINDOW,
+                    timeout: float = 9.0, clock=time.time) -> int:
     """The offset once the page has stopped moving, read without touching the scroll.
 
-    The restore that puts the list back runs after the bar goes, so a read taken the instant the text
-    disappears catches the page mid-restore. This waits for the position to hold still, which is not the
-    assertion: a page that never comes back reads the same value twice and still fails the comparison it was
-    read for.
+    Still is not settled. The restore that puts the list back runs after the bar goes, so a read taken the
+    instant the text disappears catches the page mid-restore - but a clamped offset is also still, and it
+    holds still for 3.7s before anything restores it. A wait that returned the first value it saw twice
+    therefore returned the clamped one, and this test failed about one run in eight on timing alone.
+
+    So the value has to be told apart, not sampled until it stops moving: anything at `before` is settled as
+    soon as it holds, and anything below it is a clamped value and is only accepted once the restore window
+    has passed. The wait still has to be able to fail: a page that never comes back keeps reading the
+    clamped value, the window passes, and that value is returned to fail the comparison it was read for.
     """
-    end = time.time() + timeout
+    start = clock()
+    end = start + timeout
     last = None
-    while time.time() < end:
+    while clock() < end:
         got = a.page.evaluate(SCROLLER)
         if got is not None:
-            if last is not None and int(got[0]) == last:
-                return last
-            last = int(got[0])
+            now = int(got[0])
+            if last is not None and now == last:
+                if now >= before or clock() - start >= restore:
+                    return now
+            last = now
         a.page.wait_for_timeout(int(quiet * 1000))
     return _offset(a)
 
@@ -99,7 +114,7 @@ def test_a_confirmation_does_not_move_the_page_it_confirms(app_factory):
     assert a.wait_for_text_gone(BAD, timeout=8), (
         "the confirmation was still on screen, so its effect on the page was not over")
 
-    left_at = _offset_settled(a)
+    left_at = _offset_settled(a, before)
     assert left_at == before, (
         f"the page moved when a confirmation appeared: it was scrolled to {before} and the bar left it at "
         f"{left_at}, so the content the user was reading jumped and stayed jumped. A bar that takes room in "
@@ -150,7 +165,7 @@ def test_a_confirmation_does_not_yank_a_list_the_user_is_reading(app_factory):
     assert a.wait_for_text_gone(BAD, timeout=8), (
         "the confirmation was still on screen, so its effect on the page was not over")
 
-    left_at = _offset_settled(a)
+    left_at = _offset_settled(a, mine)
     # A couple of pixels is Flutter rounding the same position after a relayout, and it is not what this
     # test is about: the defect is 50px and a restore over a mid-list scroll would land the list at its end,
     # hundreds of pixels away. Anything in between means something wrote an offset back over the user.
@@ -243,7 +258,7 @@ def test_the_user_can_scroll_under_the_confirmation_and_keeps_where_they_stop(ap
 
     assert a.wait_for_text_gone(BAD, timeout=8), "the confirmation never went away"
     a.settled()
-    left_at = _offset_settled(a)
+    left_at = _offset_settled(a, chosen)
     assert abs(left_at - chosen) <= 4, (
         f"the bar's removal pulled the user back: they scrolled to {chosen} while it was up and were left at "
         f"{left_at}, so the restore undid their own scroll instead of leaving it alone")
@@ -292,3 +307,45 @@ def test_the_harness_moves_the_list_it_measures(app_factory):
     assert moved, (
         f"scroll_frac did not move the list: it was taken to {up['top']} and the list is at "
         f"{(now or {}).get('top')}, its end is {box['top']}. Same box {now and (now['x'], now['y'], now['w'], now['h'])}")
+
+
+class _Replay:
+    """A page whose offset follows a recorded trace, so the wait's rule can be run on the numbers the app
+    actually produced instead of on a guess at them."""
+
+    def __init__(self, trace):
+        self.t = 0.0
+        self.trace = trace          # [(seconds, offset), ...] in order
+        self.page = self
+
+    def now(self):
+        return self.t
+
+    def evaluate(self, _fn):
+        offset = self.trace[0][1]
+        for at, value in self.trace:
+            if self.t >= at:
+                offset = value
+        return [offset, 2000, 800]
+
+    def wait_for_timeout(self, ms):
+        self.t += ms / 1000.0
+
+
+# The trace from the probe runs that clamped: 664, clamped to 614 at 0.03s, held to 3.70s, back at 3.75s.
+_CLAMPED = [(0.0, 664), (0.03, 614), (3.70, 664)]
+_NEVER_BACK = [(0.0, 664), (0.03, 614)]
+
+
+def test_the_wait_does_not_return_a_clamped_offset():
+    """The rule, run on the recorded trace. restore=0.0 is the predicate this replaced: accept the first
+    value seen twice. It returns the clamped 614, which is the assertion failure that cost the night."""
+    old = _Replay(_CLAMPED)
+    assert _offset_settled(old, 664, restore=0.0, clock=old.now) == 614
+    new = _Replay(_CLAMPED)
+    assert _offset_settled(new, 664, clock=new.now) == 664
+
+
+def test_the_wait_still_fails_a_page_that_never_comes_back():
+    stuck = _Replay(_NEVER_BACK)
+    assert _offset_settled(stuck, 664, clock=stuck.now) == 614
