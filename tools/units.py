@@ -1038,6 +1038,24 @@ def _known_red_ok(rec):
     return test in {e.get("test") for e in _known_reds() if e.get("test")}
 
 
+def _failing_tests(state, store, groups):
+    """The test ids this pass saw fail, in the form the known-red verdict needs them.
+
+    A split group has no record of its own - only its parts do - so this has to read the same records the
+    totals read. Reading the top-level key alone counted a part's failure in the total while leaving it out of
+    the attribution, and the verdict then said "a red with no test id" while the id and its assertion sat in
+    the part's record: measured 2026-12-10 on the browser gate, 1 failed of 129 across 21 shards, the red being
+    the registered snackbar test in shard 4 part 1.
+    """
+    out = []
+    for g in groups:
+        for rec in _flatten(state, g, store):
+            t = (rec.get("failure") or {}).get("test")
+            if t and t not in out:
+                out.append(t)
+    return out
+
+
 def known_reds_verdict(failing, entries, baseline=None):
     """Can this red pass the gate, or does it stop it?
 
@@ -1391,12 +1409,7 @@ def main(argv):
         if state.get("known_reds_baseline") is None and entries:
             state["known_reds_baseline"] = len(entries)
             _save(state)
-        failing = []
-        for g in groups:
-            rec = (state["shards"].get(store, {}).get(_key(g)) or {})
-            f = rec.get("failure") or {}
-            if f.get("test"):
-                failing.append(f["test"])
+        failing = _failing_tests(state, store, groups)
         verdict, named = known_reds_verdict(failing, entries, state.get("known_reds_baseline"))
         if verdict == "listed":
             print(f"units: {total['failed']} failed of {total['passed'] + total['failed']} across {ran} shards "
