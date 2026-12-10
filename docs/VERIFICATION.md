@@ -1536,6 +1536,20 @@ tracked path that was left out, then the key itself; the definition is that outp
 exists because "a hash of the tree's contents" read as true for a day while the shard results were filed
 under the commit hash, and a phrase that enumerates nothing cannot be checked against the code.
 
+Why the key covers the harness as well as the app. A shard's number is produced by `tools/units.py`,
+`tests/conftest.py` and `tests/browser/harness.py` as much as by the app: a measurement taken by a different
+harness is not comparable to one taken by this one, and the split and coverage rules themselves change what a
+green means. So a key that excluded `tools/` or the harness would let a change in how a thing is measured keep
+the old measurement alive, which is the same silent failure the key exists to prevent, only harder to see -
+the app would be unchanged and the green would be about a runner that no longer exists. The cost is real and
+was paid three times on 2026-12-10: every runner fix moved the tree key and threw away 33 measured browser
+files, about thirty minutes of windows each time. That is the price of the key being whole-tree, and it is
+cheaper than a green nobody can date.
+
+**If the key is ever split, the measurement code goes in the part that invalidates, not the part that
+persists.** A cheap-app key that survives a harness change is a stored green about a runner that has been
+edited, and nothing downstream can tell.
+
 ## 2026-12-07 - the unreadable-project row, rendered for the first time
 
 - The row that says a project file would not load had never been on a screen. It is the only way out of a

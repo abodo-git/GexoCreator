@@ -168,12 +168,13 @@ def _load():
     except Exception:
         state = {"durations": {}, "shards": {}, "head": None}
     state["head"] = key
+    state["split"] = {k: SplitRecord.from_json(v) for k, v in (state.get("split") or {}).items()}
     return state
 
 
 def _save(state):
     with open(STATE, "w", encoding="utf-8") as f:
-        json.dump(state, f, indent=1, sort_keys=True)
+        json.dump(state, f, indent=1, sort_keys=True, default=_json_default)
 
 
 def _now():
@@ -637,7 +638,7 @@ def _flatten(state, group, head):
     "0 passed ... in 0s". The shards and their sum have to be read from the same place.
     """
     rec = state["shards"].get(head or "", {})
-    kids = state.get("split", {}).get(_key(group))
+    kids = _split_kids(state.get("split", {}).get(_key(group)))
     if kids:
         out = []
         for kid in kids:
@@ -647,22 +648,119 @@ def _flatten(state, group, head):
     return [r] if r else []
 
 
-def _split_covers(state, group, kids):
-    """Whether a recorded split still names every test the file holds now.
+class SplitRecord:
+    """A split: the parts, and the ids this group was given when they were cut.
 
-    A part list is a list of test ids, captured when the file was first too slow for one window. The file
-    keeps changing, so the list can go stale: a test added afterwards is collected, belongs to no part, and
-    a shard whose parts all ran green is reported green with that test never run. That is how the whole
-    suite came up 123 tests of 124 while every shard said green. Halves of a multi-file shard are file
-    lists, not test ids, and cannot go stale this way."""
-    if len(group) != 1 or "::" in group[0]:
+    It refuses to be iterated, and that is the point. A dict does not refuse: `for part in record` yields "kids"
+    and "ids", and one of those keys handed to the runner as a group became the file "i" - measured 2026-12-10,
+    three windows after the shape changed, reported as "collection could not say how many tests i holds". A test
+    pins the consumer that exists today; refusing iteration removes the mistake from the language of the code.
+    Same rule as the tree key: a wrong thing that can be written will be written.
+    """
+
+    __slots__ = ("parts", "population")
+
+    def __init__(self, parts, population):
+        self.parts = [list(p) for p in parts]
+        self.population = {f: list(ids) for f, ids in (population or {}).items()}
+
+    def __iter__(self):
+        raise TypeError("a split record is not a list of parts: read .parts, and .population for what they "
+                        "were cut from")
+
+    def __len__(self):
+        raise TypeError("a split record is not a list of parts: read .parts")
+
+    def as_json(self):
+        return {"kids": self.parts, "ids": self.population}
+
+    @classmethod
+    def from_json(cls, raw):
+        """Read a record off disk, in either shape: a dict with its population, or a bare list from before."""
+        if isinstance(raw, cls):
+            return raw
+        if isinstance(raw, dict) and "kids" in raw:
+            return cls(raw["kids"], raw.get("ids") or {})
+        if isinstance(raw, list):
+            return cls(raw, {})
+        raise TypeError(f"not a split record: {raw!r}")
+
+
+def _json_default(obj):
+    if isinstance(obj, SplitRecord):
+        return obj.as_json()
+    raise TypeError(f"not JSON: {obj!r}")
+
+
+def _split_kids(known):
+    """The parts of a split record, old shape or new, or an empty list when there is no record."""
+    if known is None:
+        return []
+    return SplitRecord.from_json(known).parts
+
+
+def _group_population(state, group):
+    """The test ids this group owns, per file.
+
+    A whole-file entry owns every id the file collects; a `file::id` entry owns that one id. A group can own
+    part of a file, and on 2026-12-10 two browser groups did exactly that: test_switch_offer.py's six ids were
+    cut three and three across two group keys.
+    """
+    out = {}
+    for entry in group:
+        if "::" in entry:
+            f, tid = entry.split("::", 1)
+            out.setdefault(f, []).append(f + "::" + tid)      # full ids throughout, so a set compare means one thing
+        else:
+            out[entry] = list(_nodes(entry))
+    return out
+
+
+def _split_covers(state, group, known):
+    """Whether the recorded parts ran every id the split was cut from.
+
+    Judged against the ids recorded ON the split, never re-derived from the file at read time. Two questions
+    were being answered by one check: whether a split ran everything it was cut from (local, closed by the
+    record) and whether the file got run at all (global, the union across groups - the record layer's job).
+    Re-deriving asked the local check the global question, so a correct half read as stale forever and its
+    shard re-ran the whole file every window: measured 2026-12-10, 80s of a 95s window, two windows in a row,
+    while a third split of the same file covered it and was never asked again.
+
+    A record from before the population was stored falls back to the old whole-file test, so an old state file
+    is not trusted on the strength of a field it does not have.
+    """
+    kids = _split_kids(known)
+    ids = SplitRecord.from_json(known).population or None
+    if ids is None:
+        if len(group) != 1 or "::" in group[0]:
+            return True
+        have = [x for kid in kids for x in kid if "::" in x]
+        n = _collected(state, group[0])
+        if n is None or len(have) != n or len(set(have)) != len(have):
+            return False
+        got = _nodes(group[0])
+        return set(have) == set(got) if got else True
+    for f, want in ids.items():
+        if any(x == f for kid in kids for x in kid):
+            continue        # a part that is the whole file covers it
+        have = [x for kid in kids for x in kid if "::" in x and x.split("::", 1)[0] == f]
+        if sorted(have) != sorted(want) or len(set(have)) != len(have):
+            return False
+    return True
+
+
+def _split_stale(state, group, known):
+    """Whether this group's ids for the file have changed since the split was filed.
+
+    The verdict keeps its meaning and changes its scope. Stale is not "the file grew" - it is "this group's
+    ids for this file are not the ones the split was cut from". It invalidates rather than loops, because the
+    re-cut starts from the current ids for this group, so the next window finds them covered. A record with no
+    population cannot say what it was cut from, and is stale by definition.
+    """
+    ids = SplitRecord.from_json(known).population or None
+    if ids is None:
         return True
-    have = [x for kid in kids for x in kid if "::" in x]
-    n = _collected(state, group[0])
-    if n is None or len(have) != n or len(set(have)) != len(have):
-        return False
-    ids = _nodes(group[0])
-    return set(have) == set(ids) if ids else True
+    return _group_population(state, group) != ids
 
 
 def _whole_measurement(state, group):
@@ -686,7 +784,7 @@ def _parts_total(state, kids):
     """What a split's parts actually cost, summed, and how many of them recorded no number at all."""
     total, missing = 0.0, 0
     for kid in kids:
-        sub = state.get("split", {}).get(_key(kid))
+        sub = _split_kids(state.get("split", {}).get(_key(kid)))
         if sub:
             more, lost = _parts_total(state, sub)
             total += more
@@ -857,8 +955,9 @@ def _group_green(state, head, group):
     own = rec.get(_key(group)) or {}
     if (own.get("returncode") == 0 or _known_red_ok(own)) and _count_ok(state, group, own):
         return True
-    kids = state.get("split", {}).get(_key(group))
-    return bool(kids) and _split_covers(state, group, kids) and all(_group_green(state, head, kid) for kid in kids)
+    known = state.get("split", {}).get(_key(group))
+    kids = _split_kids(known)
+    return bool(kids) and _split_covers(state, group, known) and all(_group_green(state, head, kid) for kid in kids)
 
 
 def shard_plan(state, head, group, shard_timeout, out_of_time=False):
@@ -877,7 +976,7 @@ def shard_plan(state, head, group, shard_timeout, out_of_time=False):
     if out_of_time:
         return "out-of-time"
     known = state.get("split", {}).get(_key(group))
-    if known and _split_covers(state, group, known):
+    if known and _split_covers(state, group, known) and not _split_stale(state, group, known):
         whole = _whole_measurement(state, group)
         tried = (state.get("whole_failed") or {}).get(group[0]) == _hash(group[0])
         if whole is not None and _fits_window(whole, shard_timeout, _boot_seconds(state)) and not tried:
@@ -1111,10 +1210,12 @@ def main(argv):
                                           f"measures {whole:.1f}s and fits the {shard_timeout}s window",
                                           shard_timeout))
             elif plan == "kids":
-                known = state["split"][_key(group)]
+                # the parts, not the record: iterating the record yields its keys, and a key run as a group is
+                # how a window spent itself collecting the file "i"
+                known = _split_kids(state["split"][_key(group)])
                 ok = all(ensure(kid, label + "." + str(i)) for i, kid in enumerate(known, 1))
                 if ok:
-                    _settle_split(state, group, known, shard_timeout)
+                    _settle_split(state, group, _split_kids(known), shard_timeout)
                 return ok
             elif plan == "stale-split":
                 state["split"].pop(_key(group), None)
@@ -1140,7 +1241,10 @@ def main(argv):
                         size = -(-len(ids) // k)
                         kids = [ids[i:i + size] for i in range(0, len(ids), size)]
                 if kids:
-                    state.setdefault("split", {})[_key(group)] = kids
+                    # the population goes on the record: coverage is judged against what this group owned when
+                    # the parts were cut, and staleness against what it owns now
+                    state.setdefault("split", {})[_key(group)] = SplitRecord(
+                        kids, _group_population(state, group))
                     _save(state)
                     print(_timeout_split_line(label, shard_timeout, len(kids)))
                     return all(ensure(kid, label + "." + str(i)) for i, kid in enumerate(kids, 1))
@@ -1206,7 +1310,7 @@ def main(argv):
         out = set()
         for item in group:
             out.add(item.split("::")[0])
-        kids = state.get("split", {}).get(_key(group))
+        kids = _split_kids(state.get("split", {}).get(_key(group)))
         if kids and _group_green(state, head, group):
             for kid in kids:
                 out |= files_of(kid)
