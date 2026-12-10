@@ -17,10 +17,12 @@ Two assertions, because they catch different things and cost nothing together:
 The offset comes from the page's own scroller through the DOM, which is a proxy for Flutter's layout and does
 not describe it while an overlay is up. It is read only with no bar on screen, which is when the two agree.
 """
+import io
 import random
 import time
 
-from PIL import Image, ImageChops
+import numpy as np
+from PIL import Image
 
 from .harness import TITLE_WITH_TRAILING_COMMA, seed_project
 from .test_publish_edges import _settled_frame_and_nodes
@@ -62,32 +64,60 @@ RESTORE_WINDOW = 4.5
 RESTORE_BUDGET = 0.25
 
 
-def _best_vertical_shift(before_png: str, after_png: str, box, reach: int = 80):
-    """How far the after frame's content sits below the before frame's, and how clearly.
+def _gray(png) -> np.ndarray:
+    """A frame as a 2-D float array, from a path or from PNG bytes."""
+    if isinstance(png, (bytes, bytearray)):
+        image = Image.open(io.BytesIO(png))
+    else:
+        image = Image.open(png)
+    return np.asarray(image.convert("L"), dtype=np.float32)
 
-    A move is a shift, not a difference. Antialiasing, a blinking caret and a repaint all change pixels
-    without the page moving, so an equality test would spend tomorrow on a one-pixel argument; the vertical
-    offset that best aligns the two frames is the claim, and it is zero when the page did not move.
 
-    Returns (shift, gap) where shift is in pixels, positive meaning the after frame's content is lower, and
-    gap is how much worse the nearest other alignment fits than this one, which says whether the answer is
-    decisive. The band compared is the box with `reach` rows trimmed from each end, so every candidate shift
-    has real pixels on both sides.
+def _shift_of_arrays(baseline: np.ndarray, frame: np.ndarray, reach: int = 80):
+    """How far the frame's content sits below the baseline's, and how decisive that is.
+
+    A move is a shift, not a difference: antialiasing, a caret, a scrollbar appearing and a repaint all change
+    pixels without the page moving, so an equality test spends tomorrow on a one-pixel argument. This returns
+    (shift, gap): shift in pixels, positive meaning the frame's content is lower, and gap how much worse the
+    nearest other alignment fits, which is what says the answer means anything.
     """
-    after = Image.open(after_png).convert("L")
-    before = Image.open(before_png).convert("L")
-    x0, y0, x1, y1 = box
-    band_h = (y1 - y0) - 2 * reach
-    assert band_h > 40, f"the box is too short to shift in: {band_h} rows left after trimming"
+    h, w = frame.shape
+    band = frame[reach:h - reach, :]
     scores = {}
     for shift in range(-reach, reach + 1):
-        a_band = after.crop((x0, y0 + reach, x1, y0 + reach + band_h))
-        b_band = before.crop((x0, y0 + reach - shift, x1, y0 + reach - shift + band_h))
-        hist = ImageChops.difference(a_band, b_band).histogram()
-        scores[shift] = sum(i * n for i, n in enumerate(hist)) / (a_band.size[0] * a_band.size[1])
+        above = baseline[reach - shift:h - reach - shift, :]
+        scores[shift] = float(np.mean(np.abs(band - above)))
     best = min(scores, key=lambda k: scores[k])
     others = [v for k, v in scores.items() if k != best]
     return best, (min(others) - scores[best]) if others else 0.0
+
+
+def _best_vertical_shift(before_png: str, after_png: str, box, reach: int = 80):
+    """The shift between two frames of the same region, by their files."""
+    x0, y0, x1, y1 = box
+    baseline = _gray(before_png)[y0:y1, x0:x1]
+    frame = _gray(after_png)[y0:y1, x0:x1]
+    assert baseline.shape == frame.shape, f"the two frames are not the same size: {baseline.shape} and {frame.shape}"
+    return _shift_of_arrays(baseline, frame, reach)
+
+
+def _sample_shifts(a, baseline: np.ndarray, box, frames: int = 20, every: float = 0.05, reach: int = 80):
+    """Frames taken while the confirmation is up, each compared against the frame taken before it.
+
+    A page that moves and comes back has still moved, and the repairs measured on this app take 59 to 91ms,
+    which is four to six frames at 60hz. Endpoints alone cannot see that, so the claim is asserted at every
+    sampled moment of the bar's life and not only at the ends of it. The clip is the list's own region, so the
+    bar itself is never in the compared pixels.
+    """
+    x0, y0, x1, y1 = box
+    clip = {"x": x0, "y": y0, "width": x1 - x0, "height": y1 - y0}
+    seen = []
+    for _ in range(frames):
+        png = a.page.screenshot(clip=clip)
+        shift, gap = _shift_of_arrays(baseline, _gray(png), reach)
+        seen.append((shift, gap))
+        a.page.wait_for_timeout(int(every * 1000))
+    return seen
 
 
 def _offset_settled(a, before: int, quiet: float = 0.4, restore: float = RESTORE_WINDOW,
@@ -160,6 +190,8 @@ def test_a_confirmation_does_not_move_the_page_it_confirms(app_factory):
     a.page.mouse.click(sched["x"] + sched["w"] // 2, sched["y"] + sched["h"] // 2)
     assert a.wait_for_text(BAD, timeout=6), (
         f"the confirmation never appeared, so nothing was measured; the screen says: {a.texts()[:400]}")
+    baseline = _gray(at_end_frame)[LIST_BOX[1]:LIST_BOX[3], LIST_BOX[0]:LIST_BOX[2]]
+    during = _sample_shifts(a, baseline, LIST_BOX)
     shot = a.shot("/downloads/snackbar_scroll_1440.png",
                   proves="the confirmation is on screen and the platform list behind it has not moved")
     assert a.wait_for_text_gone(BAD, timeout=8), (
@@ -170,6 +202,13 @@ def test_a_confirmation_does_not_move_the_page_it_confirms(app_factory):
                          proves="the same list once the confirmation has gone, compared pixel for pixel "
                                 "against the frame taken before it")
     shift, margin = _best_vertical_shift(at_end_frame, after_frame, LIST_BOX)
+    worst_during = max(abs(s) for s, _ in during)
+    moved_during = sum(1 for s, _ in during if s)
+    assert worst_during == 0, (
+        f"the page moved while the confirmation was up: {moved_during} of {len(during)} frames taken during "
+        f"its life sit up to {worst_during}px away from the frame taken before it, and a page that moves and "
+        f"comes back has still moved - the repairs measured on this app take 59 to 91ms, which is four to six "
+        f"frames at 60hz. Frames compared against {at_end_frame}")
     assert shift == 0, (
         f"the page the user was reading moved: the list's content sits {shift}px lower in the frame taken "
         f"after the confirmation than in the frame taken before it, and a move that lands and stays is the "
@@ -178,9 +217,11 @@ def test_a_confirmation_does_not_move_the_page_it_confirms(app_factory):
 
     a.wheel_bottom()
     again = _offset(a)
-    print(f"\nthe page did not move: best shift 0px, every other shift fits at least {margin:.2f} worse. "
-          f"Diagnostics, not assertions: scrollTop {before} before, {left_at} after, {again} reachable "
-          f"again, restore {back_after}. Frames {at_end_frame} and {after_frame}; {shot}")
+    print(f"\nthe page did not move: best shift 0px, the nearest other alignment fits {margin:.2f} worse. "
+          f"{len(during)} frames sampled through the bar's life, worst shift {worst_during}px, "
+          f"{moved_during} of them off zero. Diagnostics, not assertions: scrollTop {before} before, "
+          f"{left_at} after, {again} reachable again, restore {back_after}. "
+          f"Frames {at_end_frame}, {after_frame}; {shot}")
 
 
 def test_a_confirmation_does_not_yank_a_list_the_user_is_reading(app_factory):
