@@ -1113,6 +1113,15 @@ def test_publish_row_warns_before_a_platform_cuts_the_caption(page, monkeypatch)
     assert any("\u26a0" in t for t in texts(page)), texts(page)
 
 
+def test_the_caption_screen_says_which_platforms_will_cut_it(page, monkeypatch):
+    """The row's marker is a pointer, and a tooltip is a hover - neither is a home for the sentence on a
+    phone. The screen that holds the caption box is where the caption gets fixed, so the numbers are on it,
+    in the same words as the publish result line."""
+    make_project(page, monkeypatch, caption="x" * 400)
+    go(page, 2)
+    assert any("caption is longer than" in t and "\u26a0" in t for t in texts(page)), texts(page)
+
+
 def test_publish_row_stays_quiet_when_the_caption_fits(page, monkeypatch):
     make_project(page, monkeypatch, caption="short caption")
     go(page, 2)

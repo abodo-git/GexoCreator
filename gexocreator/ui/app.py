@@ -1118,6 +1118,24 @@ def main(page: ft.Page):
             snack(L("done"))
 
         info_col += [ft.Row([cap_box, ft.TextButton(L("save"), icon=ft.Icons.SAVE, on_click=save_caption)], spacing=8, wrap=True)]
+        # The sentence about a cut caption belongs where the caption can be changed. The row's marker says
+        # "this one will be cut" and its tooltip is a hover on a desktop; here the user is already in the box
+        # that fixes it, so the numbers are on screen while he types. Same words as the publish result line,
+        # same numbers, from the same fit.
+        cut_fits = []
+        for _pid in PLATFORMS:
+            _cf = publish_export.caption_fit(_pid, p.caption_text or p.title, p.hashtags)
+            if _cf["truncated"]:
+                cut_fits.append((_cf, _pid))
+        if cut_fits:
+            _cf, _pid = max(cut_fits, key=lambda t: t[0].get("lost") or 0)
+            if _cf["cut"] == "tags":
+                _n = len(_cf["dropped_tags"])
+                _said = L("warn_tag" if _n == 1 else "warn_tags").format(dropped=_n, limit=_cf["limit"])
+            else:
+                _said = L("warn_caption").format(limit=_cf["limit"], lost=_cf["lost"])
+            _names = ", ".join(isolate(PLATFORMS[x].name, cap_rtl) for _, x in cut_fits)
+            info_col.append(ft.Text(f"\u26a0 {_said}{DOT}{_names}", size=12, color=ft.Colors.ORANGE))
         if p.variants:
             # extra renders of the same project, kept under it instead of becoming new projects.
             # below the caption box: the field's floating label draws above its top edge.
