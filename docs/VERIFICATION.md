@@ -2159,3 +2159,18 @@ known red: a red with no test id" while the id and the assertion sat one level d
 function reading the same records two different ways is how a gate tells the truth about a total and
 nonsense about the same failure in the same sentence. Fixed on 2026-12-10 (43dd333) with the red proof in
 `tests/test_units_known_reds_split.py`, and the rule it leaves: whatever the totals read, the verdict reads.
+
+## The harness does not reap its Chrome children, and the check is a condition, not a count
+
+Swept on 2026-12-11 after a night of gate work: two orphaned `python -m gexocreator.ui --web` servers were
+killed, and the box carried 173 chrome processes of which 170 were zombies, 293 defunct processes in total.
+The servers were the visible leak; the zombies are the one no test reports. A harness that does not reap its
+children accumulates a number that shows up later as failures with nothing to do with their cause.
+
+The fix belongs in `tests/browser/harness.py`, which is part of the tree key, so it lands with the next
+key-moving change.
+
+The check is a condition, not a count. Counting from outside an hour later tells you the damage after it is
+done. The teardown asserts that every child the harness started is reaped, and it fails loudly at the first
+one left behind - so the run that leaks is the run that says so, while the frame and the log that explain it
+are still in front of the person reading.
