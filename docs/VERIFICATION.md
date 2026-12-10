@@ -2136,3 +2136,26 @@ When the label is fixed, those three assertions move to the Arabic and assert th
 string the code happens to hold. The fix moves the tree key, so it is batched with the next key-moving change
 and may carry the four owed lines with it if the timing works; if it does not, the fix lands alone and the
 lines wait for their own change. A batch of five is not a reason for none of them to land.
+
+## A red's proof must not live in a record that gets rewritten
+
+The red that cost the most on 2026-12-10 was not the red itself. `test_the_arabic_spent_voice_card_fits_at_360`
+went red once in shard 3 part 1 and green on the re-run, and the green replaced the shard's record - so the
+assertion, the frame's own text and the only evidence of the red went with it, and the shard now reads as a
+plain pass. A value that outlives the thing it measured is a lie; so is evidence that a later green can erase.
+
+So the red record is append-only, and its key is (tree, test id). A later run ADDS a resolution to it - green
+at this time, on this tree - and never replaces the evidence. A red proven once stays proven, with its frame
+and its text, whatever the next run says. The reading of such a record is then two facts, not one: it failed
+here, and it has since passed there.
+
+This is the fifth change owed to `tools/units.py` and it moves the tree key like the other four.
+
+## The sum and the attribution walk one tree of records
+
+Shard totals walked a split group's parts; the known-red attribution walked only the top-level key, and a
+split group has no record of its own. The gate therefore printed "1 FAILED of 129 across 21 shards - not a
+known red: a red with no test id" while the id and the assertion sat one level down in the part's record. One
+function reading the same records two different ways is how a gate tells the truth about a total and
+nonsense about the same failure in the same sentence. Fixed on 2026-12-10 (43dd333) with the red proof in
+`tests/test_units_known_reds_split.py`, and the rule it leaves: whatever the totals read, the verdict reads.
