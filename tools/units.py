@@ -15,11 +15,13 @@ A shard counts only for the commit it ran on: change the tree and the shards are
 """
 from __future__ import annotations
 
+import atexit
 import glob
 import hashlib
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -147,6 +149,83 @@ def _load():
 def _save(state):
     with open(STATE, "w", encoding="utf-8") as f:
         json.dump(state, f, indent=1, sort_keys=True)
+
+
+def _now():
+    return time.strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def _pid_alive(pid):
+    """Whether the process that started a window is still there.
+
+    The record is written before the work and cleared only when the work reports, so the reader has to decide
+    what a leftover record means - not the writer. A SIGKILLed runner, or one the box drops, runs no handler
+    of ours at all: the polite case cannot be the only case. `os.kill(pid, 0)` asks the kernel whether the pid
+    answers; a pid that raises is gone.
+    """
+    try:
+        os.kill(int(pid), 0)
+    except (OSError, ValueError, TypeError):
+        return False
+    return True
+
+
+def _window_line(state, key):
+    """The not-run line for a window that started and never reported, or None.
+
+    Three states only: green, red, not-run. A killed window is not-run - it is not a red, and it is not an
+    absence, which is what a bare "16 of 18 shards" says. The reason is carried too, because the reason is
+    what makes it fixable: still running, killed politely, or gone with no handler having run.
+    """
+    w = state.get("window") or {}
+    if not w:
+        return None
+    if w.get("status") == "killed":
+        why = w.get("reason") or "killed"
+    elif _pid_alive(w.get("pid")):
+        why = f"still running as pid {w.get('pid')}"
+    else:
+        why = f"process {w.get('pid')} is gone and recorded no result (SIGKILL, or the box dropped it)"
+    tree = w.get("tree")
+    where = "" if tree == key else f" on {tree}, which is not this tree"
+    return (f"units: the last {w.get('kind')} window started {w.get('started_at')}{where}: {why} - NOT RUN "
+            f"(not a red, not an absence)")
+
+
+def _window_begin(state, kind, key):
+    """Say that a window has started, before any work in it, and make a polite kill record itself.
+
+    `timeout` sends SIGTERM. Without a handler the window dies leaving whatever it had written, and the only
+    trace is a shard that never appears - indistinguishable from work nobody started. The handler writes the
+    reason and prints the line, then leaves by os._exit so atexit cannot erase the record it just wrote.
+    """
+    state["window"] = {"kind": kind, "tree": key, "started_at": _now(), "pid": os.getpid()}
+
+    def killed(signum, frame):
+        state["window"]["status"] = "killed"
+        state["window"]["reason"] = f"killed by signal {signum}, which is the window's timeout"
+        _save(state)
+        print(_window_line(state, key), flush=True)
+        os._exit(3)
+
+    try:
+        signal.signal(signal.SIGTERM, killed)
+    except (ValueError, OSError):
+        pass
+    _save(state)
+
+
+def _window_end(_state=None):
+    """A window that reported clears its own record. Called through atexit so every exit path clears it.
+
+    It re-reads the file instead of writing back the dict it was handed: the run replaces its own `state` dict
+    when it reloads after measuring, and writing the old object back would erase every shard result the new
+    one had recorded. Measured on the smoke fixture: shards filed under [] after this was written the obvious
+    way.
+    """
+    state = _load()
+    if state.pop("window", None) is not None:
+        _save(state)
 
 
 def _key_parts(path):
@@ -864,6 +943,14 @@ def main(argv):
     state = _load()
     head = _head()
     key = _tree_key()
+    # a window that started and never reported is a state of the gate, not something the next reader has to
+    # remember: say it before anything else, on every invocation, so `status` carries it beside the shards
+    stale = _window_line(state, key)
+    if stale:
+        print(stale)
+    if cmd == "run":
+        _window_begin(state, "browser" if "--browser" in argv else "units", key)
+        atexit.register(_window_end)
     # the partition is frozen for a commit: re-sharding after every measured shard would move files between
     # groups, and a green answer for a set of files that no longer exists is not a green answer for this tree
     if state.get("groups_head") != key or not state.get("groups"):
