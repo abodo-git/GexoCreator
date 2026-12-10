@@ -98,9 +98,19 @@ def test_shard_results_are_filed_under_the_tree_not_the_commit(tmp_path):
     state["shards"][tree_key]["tests/test_sentinel.py"] = {"sentinel": True}
     state_path.write_text(json.dumps(state))
 
+    # a docs-only commit: docs/ is in IGNORED, so the key must not move. Only the docs file is staged:
+    # `git add -A` here also swept in tests/__pycache__/*.pyc, which is not ignored, and that moved the key -
+    # which is how this test first failed for the wrong reason.
+    (root / "docs").mkdir()
+    (root / "docs" / "VERIFICATION.md").write_text("notes, no code\n")
+    who = ["-c", "user.email=fixture@example.invalid", "-c", "user.name=fixture"]
+    for cmd in (["git", "add", "docs/VERIFICATION.md"], ["git", *who, "commit", "-qm", "docs only"]):
+        done = subprocess.run(cmd, cwd=root, capture_output=True, text=True)
+        assert done.returncode == 0, f"{' '.join(cmd)}: {done.stdout}{done.stderr}"
+
     second = _run(root, "run", "--allow-dirty")
     assert second.returncode == 0, second.stdout + second.stderr
     after = json.loads(state_path.read_text())
-    assert after["head"] == tree_key, f"the tree key moved with no commit at all: {after['head']} != {tree_key}"
+    assert after["head"] == tree_key, f"the tree key moved on a docs-only commit: {after['head']} != {tree_key}"
     assert after["shards"].get(tree_key, {}).get("tests/test_sentinel.py") == {"sentinel": True}, (
-        "a second run at the same tree invalidated the shard result:\n" + second.stdout)
+        "a docs-only commit invalidated a measured shard result:\n" + second.stdout)

@@ -106,6 +106,32 @@ def _tree_key():
     return "tree-" + h.hexdigest()[:12]
 
 
+def _key_inputs():
+    """The (path, sha1) pairs the key is hashed from, sorted: every tracked file not in IGNORED.
+
+    Tracked means `git ls-files`: a new file that is not staged is not in the key, so it cannot move it. That
+    is the difference that made a docs-only commit look like it moved the key in a throwaway repo - the test
+    staged with `git add -A` and swept in tests/__pycache__/*.pyc, which is tracked, not ignored, and does
+    move the key. In a repo with a .gitignore for __pycache__ it cannot happen.
+    """
+    files = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True).stdout.split()
+    out = []
+    for path in sorted(files):
+        if _ignored(path):
+            continue
+        try:
+            with open(os.path.join(ROOT, path), "rb") as f:
+                out.append((path, hashlib.sha1(f.read()).hexdigest()[:12]))
+        except OSError:
+            out.append((path, "missing"))
+    return out
+
+
+def _key_skipped():
+    files = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True).stdout.split()
+    return [p for p in sorted(files) if _ignored(p)]
+
+
 def _ignoring():
     return "ignoring docs/, root-level *.md, the two state files"
 
@@ -810,6 +836,18 @@ def main(argv):
             detail = " ".join(f"{os.path.basename(f)}={_cost(state, f):.0f}s" for f in g)
             print(f"shard {i}: ~{cost:.0f}s  {detail}")
         print(_heavy_line(state))
+        return 0
+
+    if cmd == "key":
+        # What the key is made of, path by path. The key was described as "the tree's contents" for a day and
+        # that phrase is why a shard store keyed to the commit hash could sit under a doc that claimed the
+        # tree: the phrase sounds true and enumerates nothing. This prints the inputs, so the definition is
+        # the list rather than the prose, and a mismatch between the two shows up as a diff.
+        for path, digest in _key_inputs():
+            print(f"  in  {path}  {digest}")
+        for path in _key_skipped():
+            print(f"  out {path}  (ignored)")
+        print(f"key: {key}")
         return 0
 
     if cmd == "run" and "--allow-dirty" not in argv:

@@ -1525,6 +1525,17 @@ test_ui + test_publish + test_widths + test_errors 113 passed; browser publish s
 
 A stored green says "this tree passed". If the record is filed under anything else - a commit hash, a timestamp, a run id - then it is a claim about something it was not measured against, and the two ways it fails are both silent: it stands for code that changed, or it is thrown away for code that did not. This file has claimed since 2026-12-07 that browser greens are keyed to the tree, and `tools/units.py` filed them under the short commit hash, so a docs-only commit discarded every measured browser shard and re-bought 105 s and a Chrome boot per file - measured on the real gate: b135b44 to dca9878 (`docs/VERIFICATION.md` only, tree identical) restarted shard 1/18. Fixed by filing under the tree key. When you add a cache, write down what it is a claim about, and make the key that thing; a key you did not choose deliberately is a claim you did not make.
 
+What the key is made of, as a list rather than a phrase. The key is `sha1` over the sorted pairs of path and
+file content for every path `git ls-files` reports, minus four exclusions: `docs/`, root-level `*.md`,
+`.units-state.json`, `.browser-state.json`. Everything else that is tracked counts - the app, the tests, the
+configs, `.gitignore` itself. Untracked files count for nothing, so a new file nobody staged cannot move the
+key. A tracked cache artefact does count: `__pycache__/*.pyc` is not on the exclusion list, so a repo that
+commits one has a key that moves when a test is merely imported, and the fix is a `.gitignore`, not a longer
+list here. `python tools/units.py key` prints every path that went into the hash, with its digest, and every
+tracked path that was left out, then the key itself; the definition is that output, not this paragraph. It
+exists because "a hash of the tree's contents" read as true for a day while the shard results were filed
+under the commit hash, and a phrase that enumerates nothing cannot be checked against the code.
+
 ## 2026-12-07 - the unreadable-project row, rendered for the first time
 
 - The row that says a project file would not load had never been on a screen. It is the only way out of a
