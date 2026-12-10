@@ -425,6 +425,13 @@ def main(page: ft.Page):
                                         SCROLL_GUARD_MS)
                 if step == "stop":
                     return
+                # The guard above only covers a scroll in the last SCROLL_GUARD_MS, and the loop can run
+                # twelve steps over 1.2s: a person who scrolled away 400ms ago would be yanked back to a
+                # remembered offset by a restore that has outlived the moment it was issued for. Measured
+                # on the publish list: scrolled to 0 while the bar was up, left at 664 when it went. The
+                # list says whether it is still at its end, so the restore stops the moment it is not.
+                if not scroll_state["at_end"]:
+                    return
                 if step == "scroll":
                     try:
                         # an absolute offset, not -1: -1 is measured from an extent that is briefly wrong
