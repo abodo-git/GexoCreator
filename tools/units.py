@@ -473,7 +473,30 @@ def _run(group, timeout):
         failed = 1
     return {"passed": passed, "failed": failed, "skipped": skipped, "seconds": round(took, 1),
             "returncode": r.returncode, "last": tail[0][:200], "per_file": _per_file(r.stdout),
-            "files": list(group), "boots": boots}
+            "files": list(group), "boots": boots,
+            "failure": _failure_detail(r.stdout or "")}
+
+
+def _failure_detail(out):
+    """What actually failed, in the words of the test, so a red shard does not cost a second hunt.
+
+    A shard that fails used to print "4 passed, 1 failed" and nothing else. The failing test's own assertion
+    message was in the captured output and thrown away, so finding out which assertion it was meant running
+    the file again and again until it failed on its own - which for an intermittent failure is exactly the
+    wrong way to learn it. This keeps the test id, the assertion line and the message.
+    """
+    lines = (out or "").splitlines()
+    name = None
+    for ln in lines:
+        if ln.startswith("FAILED ") and "::" in ln:
+            name = ln[len("FAILED "):].split(" ")[0]
+            break
+    detail = [ln.strip()[len("E "):] if ln.strip().startswith("E ") else ln.strip()
+              for ln in lines if ln.strip().startswith("E ")]
+    message = " | ".join(detail[:4])[:600]
+    if not name and not message:
+        return None
+    return {"test": name, "message": message}
 
 
 def _flatten(state, group, head):
@@ -933,6 +956,8 @@ def main(argv):
             _save(state)
             print(f"{label}: {result['passed']} passed, {result['failed']} failed, {result['seconds']}s  "
                   f"{' '.join(os.path.basename(f) for f in group)}")
+            if result["returncode"] != 0 and result.get("failure"):
+                print(f"{label}: what failed - {result['failure']['test']}: {result['failure']['message']}")
             return result["returncode"] == 0
 
         for i, group in enumerate(groups, 1):

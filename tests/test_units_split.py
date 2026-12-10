@@ -260,3 +260,20 @@ def test_an_estimate_never_sizes_a_shard(monkeypatch):
     st = {"durations": {"tests/browser/test_a.py": {"seconds": 90.0, "hash": "h", "boots": 15, "boot": 3.5,
                                                     "estimate": 12.0}}}
     assert units._cost(st, "tests/browser/test_a.py") == 90.0
+
+
+def test_a_red_shard_records_what_actually_failed():
+    """A shard used to print "4 passed, 1 failed" and throw the assertion away, so learning which assertion
+    it was meant running the file until it failed again. For an intermittent failure that is the wrong way
+    to learn it."""
+    out = """tests/browser/test_x.py::test_a_thing F
+=========================== short test summary info ============================
+FAILED tests/browser/test_x.py::test_a_thing - AssertionError: the page moved
+E       AssertionError: the page moved when a confirmation appeared: it was scrolled to 664 and the bar
+E       assert 614 == 664
+1 failed in 16.16s
+"""
+    got = units._failure_detail(out)
+    assert got["test"] == "tests/browser/test_x.py::test_a_thing"
+    assert "614 == 664" in got["message"], got
+    assert units._failure_detail("5 passed in 71.7s") is None
