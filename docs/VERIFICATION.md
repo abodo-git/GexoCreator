@@ -2075,3 +2075,37 @@ any shard can run again. Landing them alone pays that cost for the notes. Landin
 that has to move the key anyway - a red a shard finds, a real fix - pays it once instead of twice. So they
 are batched deliberately with that change, not forgotten, and the numbers they would print are recorded here
 until then.
+
+## Green, previously red once, cause unknown - not a pass
+
+`tests/browser/test_ar_card.py::test_the_arabic_spent_voice_card_fits_at_360` went red once on
+tree-184cb227fde4, in shard 3/21 part 1 at 21:52-21:53 on 2026-12-10: 2 passed, 1 failed, 21.6 s. It has been
+green on the same tree six times since: the same three ids as a group twice (61.3 s, 61.9 s) and the single
+test alone four times (49.18 s, 49.10 s, 48.95 s, 48.51 s).
+
+The gate records it as green. It is not a pass. The honest line is **green, previously red once, cause
+unknown**, and it stays that way until the cause is named. Re-running a red until it goes green and then
+calling the shard passed is the gate laundering a red into a green, which is worse than the red: a red says
+look here, a laundered green says there was never anything to look at.
+
+What is left of the failure is the frame, `docs/frames/ar_spent_voice_card_red_2026-12-10.png`: 360x800, RTL,
+the spent-voice card at the top with its action inside it and nothing visibly clipped. The assertion text was
+not kept, because a red shard prints counts only - owed line 3 below. So the cause cannot be recovered from
+the gate's own record, and the id itself had to be read off the screenshot's filename.
+
+Hypothesis, not a finding: the red landed in the first window after the box resumed from a pause (the window
+ran 21:52:58 to 21:53:34, the resume notice arrived at 21:53:34), so a cold box may paint slower than the
+settled state the test measures. That is the same family as the mid-animation 43.832, and the answer there
+was to wait for the settled state rather than to loosen the assertion. The assertion is not loosened.
+
+## An untranslated label: "Telegram channel"
+
+Found by eye in the frame above, at 360 in an Arabic RTL page: the section header reads "Telegram channel" in
+Latin directly above the Arabic "جزء التصدير". The screen is otherwise Arabic, so the label is a defect of
+the kind he notices by eye. Exact string: `Telegram channel`. Source: the platform label in
+`gexocreator/publish/platforms.py` (`Platform("telegram", "Telegram channel", ...)`), used as a raw label
+rather than through the catalogue. Frame: `docs/frames/ar_spent_voice_card_red_2026-12-10.png`.
+
+Recorded as its own item. It does not ride with the fit work, and it is not part of the three owed runner
+lines. Three tests also assert the literal string - `tests/test_ui.py` (twice), `tests/browser/test_wide_column.py`,
+`tests/browser/test_schedule_words.py` - so a fix moves the tree key and those assertions move with it.
