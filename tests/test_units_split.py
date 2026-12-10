@@ -1,0 +1,118 @@
+"""A file that had to be split has to say whether the split earned its boots.
+
+The case this covers, measured: test_snackbar_scroll.py ran 78.7s whole, was split because a window could
+not hold it, and its two parts came to 54.1 + 33.1 = 87.2s - the split cost 8.5s rather than saving any,
+because every part pays another Chrome boot. Nothing in the runner noticed. The parts were green, so the
+shard was green, and the only trace of the 8.5s was in two log lines nobody adds up.
+
+So a split now carries a verdict in three states, not two: it fits the window and should be run whole; it
+does not fit and the split earns its keep; it does not fit and the split costs more than it saves, which is
+not a split decision at all but a file that needs fewer boots. That third state is the finding, and these
+tests hold the runner to naming it with the numbers that prove it.
+"""
+import importlib.util
+import os
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_spec = importlib.util.spec_from_file_location("units_runner", os.path.join(ROOT, "tools", "units.py"))
+units = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(units)
+
+FILE = "tests/browser/test_example.py"
+A = [FILE + "::test_one", FILE + "::test_two"]
+B = [FILE + "::test_three"]
+
+
+def test_a_file_that_fits_the_window_gets_no_split_at_all():
+    """The first state. 70s inside an 85s window is a file to run whole; splitting it pays a boot per part
+    to save nothing, and a runner that keeps that split is paying for a decision nobody made."""
+    v = units._split_verdict(70.0, 95.0, 85.0)
+    assert v["fits"] is True
+    assert v["verdict"] == "fits-whole"
+    assert v["needs_structure"] is False
+    assert "run it whole" in units._split_line(dict(v, file=FILE))
+
+
+def test_a_file_that_does_not_fit_and_splits_cheaper_keeps_its_split():
+    v = units._split_verdict(200.0, 150.0, 85.0)
+    assert v["fits"] is False
+    assert v["verdict"] == "split-earns-it"
+    assert v["needs_structure"] is False
+    assert v["delta"] == -50.0
+
+
+def test_a_split_that_costs_more_than_the_whole_is_flagged_with_the_number():
+    """The third state, on numbers like the ones this suite actually produced: test_screens at 95s against
+    an 85s window, split into parts that cost more than the whole. The line has to carry both totals and
+    say what the difference means, because 'it split' and 'the split cost 23.3s' are different findings."""
+    v = units._split_verdict(95.0, 118.3, 85.0)
+    assert v["fits"] is False
+    assert v["needs_structure"] is True
+    assert v["verdict"] == "needs-structure"
+    assert v["delta"] == 23.3
+    line = units._split_line(dict(v, file=FILE))
+    assert "95.0" in line and "118.3" in line
+    assert "fewer boots" in line
+    assert "does not fit the 85s window" in line
+
+
+def test_the_snackbar_numbers_are_the_fits_whole_case_not_a_structural_one():
+    """78.7s whole inside an 85s window: the split that actually happened there was never necessary, and the
+    runner's job is to say so rather than to keep paying two boots for it."""
+    v = units._split_verdict(78.7, 87.2, 85.0)
+    assert v["fits"] is True
+    assert v["needs_structure"] is False
+    assert v["verdict"] == "fits-whole"
+
+
+def test_a_split_with_no_trusted_whole_gets_no_verdict():
+    """A placeholder or a share of a group is a number about something else. Comparing parts against one of
+    those would invent a finding, so the runner says it has none instead."""
+    v = units._split_verdict(None, 87.2, 85.0)
+    assert v["verdict"] == "unknown-whole"
+    assert v["needs_structure"] is False
+    assert "whole not measured" in units._split_line(dict(v, file=FILE))
+
+
+def test_the_parts_total_adds_up_nested_splits():
+    c = [FILE + "::test_three", FILE + "::test_four"]
+    st = {"split": {units._key([FILE]): [A, c], units._key(c): [c[0:1], c[1:]]},
+          "part_seconds": {units._key(A): 54.1, units._key(c[0:1]): 20.0, units._key(c[1:]): 13.1}}
+    total, missing = units._parts_total(st, st["split"][units._key([FILE])])
+    assert missing == 0
+    assert total == 87.2, total
+
+
+def test_a_total_with_a_hole_in_it_is_not_a_total():
+    st = {"split": {units._key([FILE]): [A, B]}, "part_seconds": {units._key(A): 54.1}}
+    total, missing = units._parts_total(st, st["split"][units._key([FILE])])
+    assert missing == 1
+    assert total == 54.1
+
+
+def test_only_a_real_measurement_of_this_version_counts_as_the_whole(monkeypatch):
+    monkeypatch.setattr(units, "_hash", lambda path: "h1")
+    group = [FILE]
+    for rec in ({"hash": "h0", "seconds": 78.7},                      # measured a different version
+                {"hash": "h1", "seconds": 85.0, "placeholder": True},  # a share of a group
+                {"hash": "h1", "seconds": 85.0, "unmeasurable": True},  # a killed single-file measurement
+                {}):
+        st = {"durations": {FILE: rec}}
+        assert units._whole_measurement(st, group) is None, rec
+    st = {"durations": {FILE: {"hash": "h1", "seconds": 78.7}}}
+    assert units._whole_measurement(st, group) == 78.7
+
+
+def test_the_verdicts_that_need_a_structural_fix_come_first():
+    st = {"split_verdict": {
+        units._key([FILE]): dict(units._split_verdict(200.0, 150.0, 85.0), file="tests/browser/a.py"),
+        units._key(["tests/browser/b.py"]): dict(units._split_verdict(95.0, 118.3, 85.0),
+                                                 file="tests/browser/b.py")}}
+    lines = units._split_lines(st).splitlines()
+    assert "b.py" in lines[0]
+    assert "fewer boots" in lines[0]
+    assert "earns its boots" in lines[1]
+
+
+def test_no_splits_says_so_rather_than_printing_nothing():
+    assert "none" in units._split_lines({})

@@ -406,6 +406,112 @@ def _split_covers(state, group, kids):
     return set(have) == set(ids) if ids else True
 
 
+def _whole_measurement(state, group):
+    """The file's own trusted measurement in seconds, or None when there is not one.
+
+    Only a record measured against the file's current bytes counts, and only when it is a measurement: a
+    placeholder, or a share of a group, is a number about something else. Reading one of those as the whole
+    is how a file gets planned against a cost it never had."""
+    if len(group) != 1 or "::" in group[0]:
+        return None
+    rec = (state.get("durations") or {}).get(group[0]) or {}
+    if rec.get("hash") != _hash(group[0]):
+        return None
+    if rec.get("placeholder") or rec.get("unmeasurable"):
+        return None
+    seconds = rec.get("seconds")
+    return float(seconds) if seconds is not None else None
+
+
+def _parts_total(state, kids):
+    """What a split's parts actually cost, summed, and how many of them recorded no number at all."""
+    total, missing = 0.0, 0
+    for kid in kids:
+        sub = state.get("split", {}).get(_key(kid))
+        if sub:
+            more, lost = _parts_total(state, sub)
+            total += more
+            missing += lost
+            continue
+        sec = (state.get("part_seconds") or {}).get(_key(kid))
+        if sec is None:
+            missing += 1
+            continue
+        total += float(sec)
+    return round(total, 1), missing
+
+
+def _split_verdict(whole, parts, window):
+    """What a file that had to be split is actually asking for: three states, not two.
+
+    A file that fits the window should be run whole - a split there buys nothing and pays a boot per part.
+    A file that does not fit has to be split, because there is nowhere else to put it, and a split whose
+    parts add up to less than the whole is earning its keep. A file that does not fit and whose parts cost
+    more than the whole is not asking for a better split at all: it is asking for less work per file, which
+    is fewer boots. That is a structural fix, and flagging it with the number that proves it turns it from a
+    mystery into a line in the report."""
+    out = {"whole": None if whole is None else round(float(whole), 1),
+           "parts": round(float(parts), 1), "window": float(window),
+           "fits": None, "delta": None, "needs_structure": False, "verdict": "unknown-whole"}
+    if whole is None:
+        return out
+    out["fits"] = float(whole) <= float(window)
+    out["delta"] = round(float(parts) - float(whole), 1)
+    if out["fits"]:
+        out["verdict"] = "fits-whole"
+    elif out["delta"] > 0:
+        out["verdict"] = "needs-structure"
+        out["needs_structure"] = True
+    else:
+        out["verdict"] = "split-earns-it"
+    return out
+
+
+def _split_line(v):
+    """One line per split: the whole's number, the parts' number, and what the difference means."""
+    name = os.path.basename(v.get("file") or "?")
+    if v.get("whole") is None:
+        return (f"split: {name} parts {v['parts']:.1f}s against a {v['window']:.0f}s window, whole not "
+                f"measured - no verdict on whether the split earns its boots")
+    if v["verdict"] == "fits-whole":
+        return (f"split: {name} whole {v['whole']:.1f}s fits the {v['window']:.0f}s window, parts "
+                f"{v['parts']:.1f}s ({v['delta']:+.1f}s) - run it whole")
+    if v["needs_structure"]:
+        return (f"split: {name} whole {v['whole']:.1f}s does not fit the {v['window']:.0f}s window, parts "
+                f"{v['parts']:.1f}s ({v['delta']:+.1f}s) - the split costs more than it saves, so this "
+                f"file needs fewer boots, not a better split")
+    return (f"split: {name} whole {v['whole']:.1f}s does not fit the {v['window']:.0f}s window, parts "
+            f"{v['parts']:.1f}s ({v['delta']:+.1f}s) - the split earns its boots")
+
+
+def _settle_split(state, group, kids, window):
+    """Record the split's own total next to the whole's, once its parts have run.
+
+    Written where the parts finish rather than at planning time, because the numbers it compares only exist
+    after the parts have run. A split with a part that recorded no number gets no verdict: a total with a
+    hole in it is not a total."""
+    whole = _whole_measurement(state, group)
+    parts, missing = _parts_total(state, kids)
+    if not parts or missing:
+        return None
+    v = _split_verdict(whole, parts, window)
+    v["file"] = group[0]
+    v["parts_count"] = len(kids)
+    state.setdefault("split_verdict", {})[_key(group)] = v
+    _save(state)
+    print(_split_line(v))
+    return v
+
+
+def _split_lines(state):
+    """Every split verdict this state holds, the ones needing a structural fix first."""
+    rows = list((state.get("split_verdict") or {}).values())
+    if not rows:
+        return "split: none - no file needed splitting"
+    rows.sort(key=lambda v: (not v.get("needs_structure"), -(v.get("delta") or 0)))
+    return "\n".join(_split_line(v) for v in rows)
+
+
 def _group_green(state, head, group):
     """A group is green when its own run passed and ran the tests it was supposed to, or when every part it
     was split into did. A run that exits 0 having run fewer tests than the group holds is not green: the
@@ -551,7 +657,22 @@ def main(argv):
                 return False
             known = state.get("split", {}).get(_key(group))
             if known and _split_covers(state, group, known):
-                return all(ensure(kid, label + "." + str(i)) for i, kid in enumerate(known, 1))
+                whole = _whole_measurement(state, group)
+                tried = (state.get("whole_failed") or {}).get(group[0]) == _hash(group[0])
+                if whole is not None and whole <= shard_timeout and not tried:
+                    # the window on offer can hold the whole file now - a bigger budget, or a smaller file -
+                    # so a boot per part buys nothing. One attempt per version of the file: if the whole run
+                    # times out anyway, the measurement was optimistic and the split stands, which is what
+                    # keeps this from becoming a file that re-splits itself every pass.
+                    state["split"].pop(_key(group), None)
+                    _save(state)
+                    print(f"{label}: {os.path.basename(group[0])} measures {whole:.1f}s inside this "
+                          f"{shard_timeout}s window - dropped its split and running the file whole")
+                else:
+                    ok = all(ensure(kid, label + "." + str(i)) for i, kid in enumerate(known, 1))
+                    if ok:
+                        _settle_split(state, group, known, shard_timeout)
+                    return ok
             if known:
                 # the file grew since the parts were cut: run the file again and let it be split afresh
                 state["split"].pop(_key(group), None)
@@ -565,6 +686,10 @@ def main(argv):
                     mid = len(group) // 2
                     kids = [group[:mid], group[mid:]]
                 elif len(group) == 1 and "::" not in group[0]:
+                    # a whole run of this file has now failed at this version of it: that is the evidence
+                    # that the measurement was optimistic, and it is why the split stands next time
+                    state.setdefault("whole_failed", {})[group[0]] = _hash(group[0])
+                    _save(state)
                     ids = _nodes(group[0])
                     if len(ids) > 1:
                         # a file that is already known to be heavier than a window goes straight to quarters:
@@ -666,6 +791,7 @@ def main(argv):
               f"on {key} ({head}) in {total['seconds']}s - the whole suite, every shard, same tree, "
               f"{got_all} of {want_all} tests counted; {_ignoring()}")
         print(_heavy_line(state))
+        print(_split_lines(state))
         return 0
     if ran == len(groups):
         print(f"units: {total['failed']} FAILED of {total['passed'] + total['failed']} across {ran} shards on {key} ({head})")
@@ -673,6 +799,7 @@ def main(argv):
     print(f"units: {ran} of {len(groups)} shards green on {key} ({head}), "
           f"{total['passed']} passed so far - NOT a full pass; {_ignoring()}")
     print(_heavy_line(state))
+    print(_split_lines(state))
     return 2
 
 
