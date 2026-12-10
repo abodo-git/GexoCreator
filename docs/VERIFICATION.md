@@ -1550,6 +1550,18 @@ cheaper than a green nobody can date.
 persists.** A cheap-app key that survives a harness change is a stored green about a runner that has been
 edited, and nothing downstream can tell.
 
+What that cost on 2026-12-10, recorded because it is the number the next decision needs. Eight commits went in
+that day - six to the runner, one docs, one test-only - and every one of the runner and test commits moved the
+tree key. Each move threw away both gates: units re-measured its 38 files and re-ran six shards (about five
+minutes of windows, paid five times), and the browser gate re-measured its 33 files before it could size a
+shard (about forty minutes of windows, paid four times). That is roughly three hours of the day spent measuring
+the same files because the thing being changed was the thing that measures them.
+
+The shape that would fix it is a key in two named parts: app inputs and harness inputs, so a test change re-keys
+the unit records and not the browser measurements, and the browser gate can say "measured by harness X" the way
+it says "measured on tree Y". It is not done here because it changes what every stored green means and needs its
+own full re-measure - a scheduled decision with a cost attached, not a line to slip in between shards.
+
 ## 2026-12-07 - the unreadable-project row, rendered for the first time
 
 - The row that says a project file would not load had never been on a screen. It is the only way out of a
