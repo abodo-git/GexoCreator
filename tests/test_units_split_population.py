@@ -36,22 +36,22 @@ def collected(monkeypatch):
 
 def test_a_part_owning_half_of_a_file_is_covered_by_its_own_population(collected):
     """The defect itself: this group owns one id, its split ran that id, and it is complete - not stale."""
-    known = {"kids": [[IDS[0]]], "ids": {F: [IDS[0]]}}
+    known = U.SplitRecord([[IDS[0]]], {F: [IDS[0]]})
     assert U._split_covers({}, [F], known) is True
 
 
 def test_a_split_that_misses_an_id_it_was_cut_from_is_not_covered(collected):
-    known = {"kids": [[IDS[0]], [IDS[1]]], "ids": {F: list(IDS)}}
+    known = U.SplitRecord([[IDS[0]], [IDS[1]]], {F: list(IDS)})
     assert U._split_covers({}, [F], known) is False
 
 
 def test_the_whole_file_in_one_part_covers_it(collected):
-    known = {"kids": [[F]], "ids": {F: list(IDS)}}
+    known = U.SplitRecord([[F]], {F: list(IDS)})
     assert U._split_covers({}, [F], known) is True
 
 
 def test_a_group_that_gains_an_id_makes_its_split_stale(collected):
-    known = {"kids": [[IDS[0]], [IDS[1], IDS[2]]], "ids": {F: list(IDS)}}
+    known = U.SplitRecord([[IDS[0]], [IDS[1], IDS[2]]], {F: list(IDS)})
     assert U._split_stale({}, [F], known) is False
     collected["ids"] = list(IDS) + [F + "::test_new"]
     # still covered for what it was cut from, and now stale: invalidated, not looped
@@ -77,7 +77,17 @@ def test_shard_plan_reaches_stale_split_and_then_runs_the_parts(collected):
 
 
 def test_an_old_record_with_no_population_is_stale_not_trusted(collected):
+    """The one place a bare list is the correct subject: a record written before the population was stored."""
     assert U._split_stale({}, [F], [[IDS[0]], [IDS[1], IDS[2]]]) is True
+
+
+def test_a_record_read_off_disk_is_the_class_not_a_dict(collected):
+    """The JSON shape is the loader's subject, and it must come back as the class the runner holds."""
+    raw = {"kids": [[IDS[0]], [IDS[1], IDS[2]]], "ids": {F: list(IDS)}}
+    rec = U.SplitRecord.from_json(raw)
+    assert isinstance(rec, U.SplitRecord)
+    assert U._split_covers({}, [F], rec) is True
+    assert U._split_stale({}, [F], rec) is False
 
 
 def test_a_split_record_refuses_to_be_iterated():

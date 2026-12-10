@@ -76,16 +76,22 @@ def test_a_split_with_no_trusted_whole_gets_no_verdict():
 
 def test_the_parts_total_adds_up_nested_splits():
     c = [FILE + "::test_three", FILE + "::test_four"]
-    st = {"split": {units._key([FILE]): [A, c], units._key(c): [c[0:1], c[1:]]},
+    # the runner holds SplitRecords, so the test holds SplitRecords: a stand-in of a different shape can never
+    # catch a defect in that shape's interface (2026-12-10: three truthiness defects survived tests that did)
+    st = {"split": {units._key([FILE]): units.SplitRecord([A, c], {FILE: A + c}),
+                    units._key(c): units.SplitRecord([c[0:1], c[1:]], {FILE: c})},
           "part_seconds": {units._key(A): 54.1, units._key(c[0:1]): 20.0, units._key(c[1:]): 13.1}}
-    total, missing = units._parts_total(st, st["split"][units._key([FILE])])
+    # the state holds the record; the runner hands _parts_total the parts, so the test does the same
+    total, missing = units._parts_total(st, units._split_kids(st["split"][units._key([FILE])]))
     assert missing == 0
     assert total == 87.2, total
 
 
 def test_a_total_with_a_hole_in_it_is_not_a_total():
-    st = {"split": {units._key([FILE]): [A, B]}, "part_seconds": {units._key(A): 54.1}}
-    total, missing = units._parts_total(st, st["split"][units._key([FILE])])
+    st = {"split": {units._key([FILE]): units.SplitRecord([A, B], {FILE: A + B})},
+          "part_seconds": {units._key(A): 54.1}}
+    # the state holds the record; the runner hands _parts_total the parts, so the test does the same
+    total, missing = units._parts_total(st, units._split_kids(st["split"][units._key([FILE])]))
     assert missing == 1
     assert total == 54.1
 
