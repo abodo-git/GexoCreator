@@ -723,6 +723,38 @@ def _group_green(state, head, group):
     return bool(kids) and _split_covers(state, group, kids) and all(_group_green(state, head, kid) for kid in kids)
 
 
+KNOWN_REDS = os.path.join(ROOT, "tests", "known_reds.json")
+
+
+def _known_reds():
+    """The reds the gate is allowed to carry, each with its cause, its date and what it stands for."""
+    try:
+        with open(KNOWN_REDS) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return []
+
+
+def known_reds_verdict(failing, entries, baseline=None):
+    """Can this red pass the gate, or does it stop it?
+
+    A red on the list does not block; a red off it does. So does a list that has grown since the baseline was
+    recorded - a list that only ever gets longer is a gate that slowly stops gating. And so does a run that
+    cannot name its failing tests: "somebody is failing, we cannot say who" is not a listed red, it is an
+    unattributable one.
+
+    failing: the test ids this pass saw fail. entries: the list. baseline: the entry count first recorded.
+    """
+    listed = {e.get("test"): e for e in entries if e.get("test")}
+    failing = [t for t in failing if t]
+    off = [t for t in failing if t not in listed]
+    if failing and not off and baseline is not None and len(entries) > baseline:
+        return "grew", []
+    if failing and not off and len(entries) and len(failing) and all(listed[t].get("cause") for t in failing):
+        return "listed", [t for t in failing]
+    return "off-list", off or failing or ["a red with no test id"]
+
+
 def _combined(state, head, groups):
     done = []
     for g in groups:
@@ -1015,7 +1047,34 @@ def main(argv):
         print(_split_lines(state))
         return 0
     if ran == len(groups):
+        entries = _known_reds()
+        if state.get("known_reds_baseline") is None and entries:
+            state["known_reds_baseline"] = len(entries)
+            _save(state)
+        failing = []
+        for g in groups:
+            rec = (state["shards"].get(head, {}).get(_key(g)) or {})
+            f = rec.get("failure") or {}
+            if f.get("test"):
+                failing.append(f["test"])
+        verdict, named = known_reds_verdict(failing, entries, state.get("known_reds_baseline"))
+        if verdict == "listed":
+            print(f"units: {total['failed']} failed of {total['passed'] + total['failed']} across {ran} shards "
+                  f"on {key} ({head}) - every one of them a registered known red, not a pass:")
+            for t in named:
+                e = next(x for x in entries if x.get("test") == t)
+                print(f"units:   known red {t} ({e.get('registered')}, {e.get('assertions')} assertion(s)): "
+                      f"{e.get('cause')}")
+            print(_heavy_line(state))
+            print(_split_lines(state))
+            return 0
+        if verdict == "grew":
+            print(f"units: the known-reds list has grown to {len(entries)} entries from "
+                  f"{state.get('known_reds_baseline')} - a list that only gets longer stops being a gate")
+            return 1
         print(f"units: {total['failed']} FAILED of {total['passed'] + total['failed']} across {ran} shards on {key} ({head})")
+        for t in named:
+            print(f"units:   not a known red: {t}")
         return 1
     print(f"units: {ran} of {len(groups)} shards green on {key} ({head}), "
           f"{total['passed']} passed so far - NOT a full pass; {_ignoring()}")

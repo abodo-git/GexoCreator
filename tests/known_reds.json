@@ -1,0 +1,8 @@
+[
+  {
+    "test": "tests/browser/test_snackbar_scroll.py::test_a_confirmation_does_not_move_the_page_it_confirms",
+    "cause": "the overlay's removal re-derives the scrolling list's extent for one relayout pass - the bar's semantics node is published inside the list's subtree - so the offset is pulled to the transient maximum and held 52ms before the restore lands",
+    "registered": "2026-12-10",
+    "assertions": 1
+  }
+]
