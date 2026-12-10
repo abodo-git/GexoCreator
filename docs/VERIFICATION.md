@@ -1817,3 +1817,46 @@ template, a fixture or a changelog the app reads becomes markdown, behaviour cha
 `tests/fixtures/README.md` therefore counts, and only the repo root's own notes do not. Each one is a claim that changing that file cannot change what a test does. Verified by
 hand: touching `gexocreator/core/i18n.py` changes the key, reverting it restores the same key, and this
 paragraph - a docs-only change - leaves the key untouched.
+
+## 2026-12-10 - the 50px under a confirmation bar is a published-extent dip, and the app cannot see it
+
+Measured at 1440x900 on the publish list, frame by frame, with a requestAnimationFrame sampler reading the
+list's own semantics element and, in the same run, an instrument inside the app recording what its scroll
+handler was told.
+
+**The trigger is any change to the overlay, not the bar.** A container with no content, no drawing and zero
+size, appended to `page.overlay` and removed two seconds later, produces exactly the bar's sequence:
+
+    664, 1369, 705   ->   614, 1319, 705   ->   614, 1353, 705   ->   614, 1369, 705
+
+on the add and again on the removal, the same 50 and the same 16. The bar's own box is 44px tall at y776
+from the frame it appears to the frame it goes, and it is not in the tree at all during the removal
+sequence, so the bar's layout space is not the cause and the dip is not 44.
+
+**The dip is symmetric and universal; the visible move is not.** With the list parked at 0, the extent dips
+by the same 50 on both the add and the removal and the offset does not move, because there is nothing to
+clamp. The defect is therefore "an overlay change while the user is within 50px of the end of a list" -
+which is where a user is after they have finished reading one, and where Schedule lives.
+
+**The children do not move.** At scrollHeight 1319 the list has the same 62 children, summing 2430, with
+byte-for-byte the same individual heights as at 1369. The extent is not the sum of the children (2430
+against 1369) and was never derived from them, so nothing shrinks and nothing drops out.
+
+**The app never sees it.** Aligning wall-clock milliseconds on both sides: the dip begins at the same
+millisecond as the overlay's `update()`, and between that update and the removal two seconds later the app's
+scroll handler receives zero events. Its last events all report `max_scroll_extent` 663.5. The app's model
+holds the list at its end throughout, which is why a `scroll_to` aimed at that offset is discarded as a
+no-op: the model already holds the value it would ask for. Every restore written against this defect was a
+correction applied from the wrong side of that boundary.
+
+Two readings that look alike and are not: the one-to-two frames where the paint really does move 50px (the
+pixel instrument catches exactly the frames whose DOM reads 614), and the 614 that persists afterwards when
+nothing restores it (byte-identical frames, a wheel that moves it 0px). The first is the artifact; the
+second is a stale mirror.
+
+Recorded for whoever writes the next marker: the framework's own scroll events arrive 3 to 4 frames after
+the app's `update()`, not inside the same frame, so a one-frame boolean would miss them and a suppression
+window would have to be about 3 to 4 frames wide - a measured number, not a chosen one.
+
+The red in `tests/browser/test_snackbar_scroll.py` stays as it is: it names this defect, and an intermittent
+red that names a race is telling the truth.
