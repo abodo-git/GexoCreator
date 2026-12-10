@@ -1942,3 +1942,17 @@ tree reported a 55 ms clamp held for 3 frames and a 9-frame move, and earlier ru
 ten. So the cause is what the entry registers, and any single run's frame count is an observation, not the
 red's definition. Anyone tightening the entry to a threshold read off one run would be registering the
 machine's mood.
+
+### The shard-green rule is single-implementation by inspection, not by test
+
+2026-12-10: the rule had two implementations. `_group_green` counted a shard whose only failure was a
+registered known red as done; a nested copy inside `main()` still required `returncode == 0`, and the copy was
+what decided which shards ran. The gate therefore re-ran a shard its own summary counted as green, twice, at
+79.9 s a window, and no test could see it because the copy was unreachable from a test.
+
+The copy is gone - `main()`'s `green()` now calls `_group_green`, and `grep` finds the rule once. That is
+single-implementation **by inspection**: a test covers `_group_green`, and nothing tests the loop's use of it,
+because the loop (`ensure`, and the closures around it) is still defined inside `main()`. So the durable
+evidence for this rule is the extraction, not the log line in fb2e2cb's message. Extracting the loop's
+decision helpers into module-level functions is the next change of this kind; until it lands, treat this
+section as the record that the guarantee is weaker than it looks.
