@@ -157,6 +157,23 @@ def clean_when(text: str) -> str:
     return " ".join((text or "").translate(_BIDI).split())
 
 
+def restore_target(cached, live_max):
+    """The offset to restore to: the remembered one, unless the content has grown past it.
+
+    A remembered offset is a stored value and can outlive the content it was measured from - the same
+    fault this codebase has been pulling out of its other tools all morning. So it is checked against the
+    extent the list reports now: if the content is taller than the number we remembered, a row was added
+    while the bar was up and the honest target is the live end, not the stale number. A live extent
+    SMALLER than the remembered one is the transient this containment exists for (1369 -> 1319 for one
+    relayout pass), not a reason to distrust the number.
+    """
+    if cached is None:
+        return -1
+    if live_max is not None and live_max > cached:
+        return -1
+    return cached
+
+
 def restore_decision(was_at_end: bool, ms_since_move: float, guard_ms: int) -> str:
     """What one attempt of the end-of-list restore does.
 
@@ -356,7 +373,8 @@ def main(page: ft.Page):
     # It is scoped to the end of the list on purpose, because that is the only place the clamp was measured:
     # mid-list a flush leaves the offset alone (616 stays 616). So the app remembers whether the list was at
     # its end, and puts it back there; it never writes an offset back over a list the user is part-way down.
-    scroll_state = {"pixels": None, "max": None, "moved_at": 0.0, "col": None, "at_end": False}
+    scroll_state = {"pixels": None, "max": None, "moved_at": 0.0, "col": None, "at_end": False,
+                    "restore_to": None}
 
     def on_list_scroll(e):
         """Remember where the list is, whether it is at its end, and when it last moved."""
@@ -374,13 +392,22 @@ def main(page: ft.Page):
         """Put the list back at its end after a flush, unless it was not there or the user is moving it.
 
         Yanking somebody's view while their thumb is moving is worse than the jump this is fixing, so any
-        scroll inside SCROLL_GUARD_MS drops the restore entirely. The target is the end of the list rather
-        than a remembered number: the extent is intact (664 is still reachable), so the end is the honest
-        target and it cannot drift.
+        scroll inside SCROLL_GUARD_MS drops the restore entirely.
+
+        The target is the offset the list had when it was last at its end, not "the end" read live. That is
+        containment, not a cure: it was "the end" because the extent was believed intact, and the frame
+        sampler showed it is not. While the bar leaves the overlay the content height drops 1369 -> 1319 for
+        one relayout pass, so "the end" is 614 for that pass and the restore lands there. A remembered 664 is
+        not a function of the bar at all, which is the property that matters; the relayout still happens and
+        the transient still exists. The cause is on the list: the bar's own semantics node is published
+        inside the scrolling list's subtree (composition probe, 10 December), so the list's published extent
+        moves with the bar. Fixing that means fixing how the overlay is parented, which is the framework's
+        side, not this app's.
         """
         col = scroll_state["col"]
         if col is None or not scroll_state["at_end"]:
             return
+        target = scroll_state["restore_to"]
 
         was_at_end = True       # the flush-time read above, not a live one: see restore_decision
 
@@ -400,7 +427,8 @@ def main(page: ft.Page):
                     return
                 if step == "scroll":
                     try:
-                        await col.scroll_to(offset=-1)      # Flet: a negative offset is measured from the end
+                        # an absolute offset, not -1: -1 is measured from an extent that is briefly wrong
+                        await col.scroll_to(offset=restore_target(target, scroll_state["max"]))
                     except Exception:
                         pass        # too early in the relayout: the next step tries again
                 await asyncio.sleep(RESTORE_STEP)
@@ -434,6 +462,9 @@ def main(page: ft.Page):
             left=inset, right=inset, bottom=NAV_H,
             on_click=lambda e: None,
         )
+        # remember where the list was before the bar exists: the restore aims there, not at an end that the
+        # removal path moves underneath it
+        scroll_state["restore_to"] = scroll_state["max"] if scroll_state["at_end"] else None
         page.overlay.append(bar)
         page.update()
         keep_scroll_position()      # this flush clamps the list too, if it is at its end
