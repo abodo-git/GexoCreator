@@ -1184,7 +1184,9 @@ def test_the_variant_button_speaks_arabic(monkeypatch, tmp_path):
     make_project(pg, monkeypatch)
     switch_to_arabic(pg)
     go(pg, 2)
-    assert "تصيير 9:16 لـ TikTok" in clickable_labels(pg), clickable_labels(pg)
+    # the platform name is Arabic too: this assertion used to pin the English brand inside an Arabic sentence,
+    # so a test named "speaks arabic" was keeping a Latin word on the screen.
+    assert "تصيير 9:16 لـ تيك توك" in clickable_labels(pg), clickable_labels(pg)
 
 
 # ---------- the editor: reorder, palette, transition, and a rebuild that reuses the voice cache

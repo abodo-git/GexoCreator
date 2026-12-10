@@ -109,3 +109,28 @@ def test_the_arabic_views_all_sit_in_the_reading_column_at_1440(app_factory):
                        proves="the Arabic settings fields end on the column's right edge at 1100"))
 
     print(f"\nArabic views in the column at {W}: {len(seen)} frames; {', '.join(seen)}")
+
+
+def test_the_platforms_are_named_in_arabic(app_factory):
+    """The publish section's platform names in Arabic, not the registry's English.
+
+    Found by eye in a failure frame on 2026-12-10: an Arabic RTL publish screen with "Telegram channel" in
+    Latin above "جزء التصدير". The registry's `Platform.name` was printed raw at every display site, so all
+    thirteen platforms read as English on an Arabic screen - and three tests asserted that English string, so
+    the defect had owners keeping it green.
+    """
+    a = app_factory(seed=lambda home: seed_project(home, title=TITLE_WITH_TRAILING_COMMA, with_video=True),
+                    lang="ar", size={"width": W, "height": H})
+    a.page.wait_for_timeout(2000)
+    a.click_label("Words project")
+    a.page.wait_for_timeout(1800)
+    im, nodes, moved = _settled_frame_and_nodes(a)
+    assert not moved, "the canvas was still moving when the Arabic publish section was read"
+    labels = [n["label"] for n in nodes if n["label"]]
+    english = [x for x in labels if "Telegram channel" in x]
+    arabic = [x for x in labels if "تيليجرام" in x]
+    assert not english, (
+        f"the Arabic screen still names the platform in English: {english[:5]}; every label was {labels[:25]}")
+    assert arabic, f"no Arabic platform name on the Arabic publish section; labels were {labels[:25]}"
+    a.shot("/downloads/ar_platform_names.png",
+           proves="the Arabic publish section names its platforms in Arabic")

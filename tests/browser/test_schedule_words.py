@@ -326,7 +326,9 @@ def test_the_arabic_phone_row_keeps_its_order_and_its_date(app_factory):
     lines = [x for x in tile["label"].split("\n") if x.strip()]
     date_at = next(i for i, x in enumerate(lines) if WHEN[:16] in x)
     project_at = next(i for i, x in enumerate(lines) if "Words project" in x)
-    platform_at = next(i for i, x in enumerate(lines) if "Telegram channel" in x)
+    # the Arabic row names the platform in Arabic: this line used to pin the English string, which is how a
+    # label defect keeps a green test. Assert the translation, not whatever the code happens to hold.
+    platform_at = next(i for i, x in enumerate(lines) if "قناة تيليجرام" in x)
     assert project_at < platform_at < date_at, (
         f"the Arabic row's lines are out of order: {lines}")
     date_line = lines[date_at]

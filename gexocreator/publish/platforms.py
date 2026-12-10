@@ -2,6 +2,8 @@
 'export' = export pack + reminder only. Limits are conservative published values."""
 from dataclasses import dataclass
 
+from ..core.i18n import STRINGS
+
 
 @dataclass(frozen=True)
 class Platform:
@@ -30,3 +32,34 @@ PLATFORMS = {p.id: p for p in [
     Platform("threads", "Threads", "export", 500, 300, ("9:16", "1:1", "16:9"), ()),
     Platform("snapchat", "Snapchat", "export", 250, 60, ("9:16",), ()),
 ]}
+
+
+# What each platform is called in Arabic. The registry's `name` is the English label and stays the fallback:
+# a language with no entry reads the English name rather than a key. Measured 2026-12-11 on the Arabic publish
+# screen: every one of the thirteen printed in Latin above Arabic controls, because the display sites used
+# `Platform.name` raw. The spellings here are the conventional Arabic ones; the three a person may want to
+# overrule are X, TikTok and LinkedIn, where many Arabic apps keep the Latin brand.
+AR_NAMES = {
+    "telegram": "قناة تيليجرام",
+    "mastodon": "ماستودون",
+    "wordpress": "ووردبريس",
+    "youtube": "يوتيوب",
+    "facebook": "صفحة فيسبوك",
+    "instagram": "إنستغرام",
+    "tiktok": "تيك توك",
+    "x": "إكس",
+    "linkedin": "لينكدإن",
+    "bluesky": "بلو سكاي",
+    "pinterest": "بينترست",
+    "threads": "ثريدز",
+    "snapchat": "سناب شات",
+}
+
+
+def platform_name(lang, pid):
+    """The platform's name in the reader's language, falling back to the registry's English name."""
+    p = PLATFORMS.get(pid)
+    english = p.name if p else str(pid)
+    if lang == "ar":
+        return AR_NAMES.get(pid) or english
+    return STRINGS.get(lang, {}).get("plat_" + str(pid)) or english

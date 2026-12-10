@@ -8,7 +8,7 @@ from ..core.errors import classify, fallback_notice, friendly, switch_offer, tex
 from ..core.project import Project, Scene
 from ..core.pipeline import run_all, render_variant, MissingKey
 from ..core.gemini import VOICES, QuotaError, SpentVoice, bench, bench_snapshot, spent_until
-from ..publish.platforms import PLATFORMS
+from ..publish.platforms import PLATFORMS, platform_name
 from ..publish import manager, scheduler, export as publish_export
 from ..core import atomic, naming
 import datetime, time
@@ -544,7 +544,7 @@ def main(page: ft.Page):
         rows = []
         for it in items:
             pid = it.get("platform", "")
-            name = PLATFORMS[pid].name if pid in PLATFORMS else pid
+            name = platform_name(st["lang"], pid)
             title = it.get("title") or ""
             if not title:
                 try:
@@ -1134,7 +1134,7 @@ def main(page: ft.Page):
                 _said = L("warn_tag" if _n == 1 else "warn_tags").format(dropped=_n, limit=_cf["limit"])
             else:
                 _said = L("warn_caption").format(limit=_cf["limit"], lost=_cf["lost"])
-            _names = ", ".join(isolate(PLATFORMS[x].name, cap_rtl) for _, x in cut_fits)
+            _names = ", ".join(isolate(platform_name(st["lang"], x), cap_rtl) for _, x in cut_fits)
             info_col.append(ft.Text(f"\u26a0 {_said}{DOT}{_names}", size=12, color=ft.Colors.ORANGE))
         if p.variants:
             # extra renders of the same project, kept under it instead of becoming new projects.
@@ -1213,22 +1213,22 @@ def main(page: ft.Page):
                 # a platform with no account cannot be posted to: at that time the app exports the pack and
                 # the reminder says so. "Scheduled" there promised a post it was never going to make.
                 said = L("kind_post") if it.get("promised") == "post" else L("kind_remind")
-                snack(f"{isolate(PLATFORMS[pid].name, ui_rtl)}: {said} {isolate(f'{w:%Y-%m-%d %H:%M}', ui_rtl)}")
+                snack(f"{isolate(platform_name(st['lang'], pid), ui_rtl)}: {said} {isolate(f'{w:%Y-%m-%d %H:%M}', ui_rtl)}")
             linked = manager.is_linked(pid)
             def act(e, pid=pid):
                 # a failed export or post must say why, not crash the handler
                 try:
                     r = manager.publish(p, pid, naming.export_dir(p, OUT))
                 except Exception as ex:
-                    snack(f"{PLATFORMS[pid].name}: {friendly(ex, st['lang'])}"); return
-                line = f"{isolate(PLATFORMS[pid].name, is_rtl(st['lang']))}: {L(r['status'])}"
+                    snack(f"{platform_name(st['lang'], pid)}: {friendly(ex, st['lang'])}"); return
+                line = f"{isolate(platform_name(st['lang'], pid), is_rtl(st['lang']))}: {L(r['status'])}"
                 warn_key = {"aspect": "warn_aspect", "length": "warn_length",
                             "caption": "warn_caption", "tags": "warn_tags"}
                 for c in (r.get("checks") or []):
                     k = warn_key.get(c["kind"], "warn_length")
                     if c["kind"] == "tags" and c["dropped"] == 1:
                         k = "warn_tag"
-                    line += DOT + L(k).format(platform=PLATFORMS[pid].name, **{x: c[x] for x in c if x != "kind"})
+                    line += DOT + L(k).format(platform=platform_name(st["lang"], pid), **{x: c[x] for x in c if x != "kind"})
                 if r.get("error"):
                     # a direct post that fell back to an export: say why, in the app's own words
                     err = str(r["error"]).lower()
@@ -1272,7 +1272,7 @@ def main(page: ft.Page):
 
             target = next((a for a in plat.aspects if a != p.aspect), None)
             has_variant = any((p.variants or {}).get(a) and os.path.exists(p.variants[a]) for a in plat.aspects)
-            variant_btn = ([ft.FilledTonalButton(L("render_for").format(aspect=target, platform=plat.name),
+            variant_btn = ([ft.FilledTonalButton(L("render_for").format(aspect=target, platform=platform_name(st["lang"], plat.id)),
                                                 icon=ft.Icons.ASPECT_RATIO, on_click=do_variant)]
                            if target and not has_variant and p.aspect not in plat.aspects else [])
             # Every row ends with the same two controls in the same places: Schedule, then the filled one.
@@ -1306,7 +1306,7 @@ def main(page: ft.Page):
                 # content padding inset the name and the buttons from the column's edges, so the rows read as
                 # a separate, narrower block from the boxes over them - which is what made the row look
                 # disconnected at 1440 rather than the gap between a name and its actions
-                rows.append(ft.ListTile(title=ft.Text(plat.name), subtitle=sub,
+                rows.append(ft.ListTile(title=ft.Text(platform_name(st["lang"], plat.id)), subtitle=sub,
                                         content_padding=ft.Padding(0, 0, 0, 0),
                                         trailing=ft.Row(trail, spacing=BTN_GAP, tight=True)))
             else:
@@ -1316,7 +1316,7 @@ def main(page: ft.Page):
                 # the same marker, not a third line: at phone width the row keeps its name and status lines
                 # whether or not this platform will cut the caption, and the sentence is the row's tooltip
                 rows.append(ft.Container(ft.Column([
-                    ft.Text(plat.name, weight=ft.FontWeight.BOLD),
+                    ft.Text(platform_name(st["lang"], plat.id), weight=ft.FontWeight.BOLD),
                     ft.Container(content=ft.Text(status_line, size=12, color=ft.Colors.OUTLINE),
                                  tooltip=note or None)] + (
                     [ft.Row(extras, wrap=True, spacing=4)] if extras else []) + [
