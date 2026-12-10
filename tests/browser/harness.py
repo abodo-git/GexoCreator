@@ -337,14 +337,41 @@ def _playwright():
     return sync_playwright
 
 
+@pytest.fixture(scope="module")
+def _chrome():
+    """One Chrome for the whole file, launched once instead of once per test.
+
+    test_screens.py runs fifteen tests and used to launch fifteen browsers: a launch costs about a second
+    and a half, so most of a hundred seconds of that file was the same browser starting again. What is
+    shared here is the process, not the state - every boot still gets its own context, which is its own
+    storage, against its own app server on its own port. Proven before it was trusted: all fifteen tests
+    pass alone, in file order, and in reverse order with this in place.
+    """
+    sync_playwright = _playwright()
+    pw = sync_playwright().start()
+    browser = None
+    try:
+        browser = pw.chromium.launch(executable_path=CHROME, args=["--no-sandbox"])
+        yield browser
+    finally:
+        if browser is not None:
+            try:
+                browser.close()
+            except Exception:
+                pass
+        try:
+            pw.stop()
+        except Exception:
+            pass
+
+
 @pytest.fixture
-def app_factory(tmp_path):
+def app_factory(tmp_path, _chrome):
     """Boot the real app against a throwaway data folder and hand back its page.
 
     `seed` runs before the app starts, so a test can begin from a project on disk instead of
     driving the whole pipeline to get one. Every instance is torn down at the end of the test.
     """
-    sync_playwright = _playwright()
     live = []
 
     def boot(seed=None, lang: str = "en", size=None, env_extra=None) -> AppPage:
@@ -362,13 +389,12 @@ def app_factory(tmp_path):
         env.update(env_extra or {})
         proc = subprocess.Popen([sys.executable, "-m", "gexocreator.ui", "--web", "--port", str(port)],
                                 cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
-        pw = sync_playwright().start()
-        browser = None
-        live.append((proc, pw, lambda: browser))
+        context = None
+        live.append((proc, lambda: context))
         try:
             _wait_up(port)
-            browser = pw.chromium.launch(executable_path=CHROME, args=["--no-sandbox"])
-            page = browser.new_page(viewport=size or VIEWPORT)
+            context = _chrome.new_context(viewport=size or VIEWPORT)
+            page = context.new_page()
             page.goto(f"http://127.0.0.1:{port}/", wait_until="load")
             # The app publishes a semantics tree only after accessibility is switched on, which is what
             # tapping the placeholder does. Waiting for that is the readiness condition; the five-second
@@ -377,8 +403,11 @@ def app_factory(tmp_path):
             page.evaluate("const e=document.querySelector('flt-semantics-placeholder'); if(e) e.click();")
             page.wait_for_function("() => document.querySelectorAll('flt-semantics').length > 5", timeout=30000)
         except Exception:
-            browser and browser.close()
-            pw.stop()
+            if context is not None:
+                try:
+                    context.close()
+                except Exception:
+                    pass
             proc.terminate()
             raise
         app = AppPage(page, str(home))
@@ -388,17 +417,13 @@ def app_factory(tmp_path):
     try:
         yield boot
     finally:
-        for proc, pw, get_browser in live:
-            b = get_browser()
-            if b is not None:
+        for proc, get_context in live:
+            c = get_context()
+            if c is not None:
                 try:
-                    b.close()
+                    c.close()
                 except Exception:
                     pass
-            try:
-                pw.stop()
-            except Exception:
-                pass
             proc.terminate()
             try:
                 proc.wait(timeout=10)

@@ -2,7 +2,7 @@
 import os
 import pytest
 
-from .harness import LAST_PAGE, app_page, app_factory  # noqa: F401  (pytest needs the fixtures in the conftest namespace)
+from .harness import LAST_PAGE, _chrome, app_page, app_factory  # noqa: F401  (pytest needs the fixtures in the conftest namespace)
 
 
 @pytest.hookimpl(hookwrapper=True)
