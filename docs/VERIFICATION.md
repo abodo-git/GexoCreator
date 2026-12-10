@@ -2109,3 +2109,30 @@ rather than through the catalogue. Frame: `docs/frames/ar_spent_voice_card_red_2
 Recorded as its own item. It does not ride with the fit work, and it is not part of the three owed runner
 lines. Three tests also assert the literal string - `tests/test_ui.py` (twice), `tests/browser/test_wide_column.py`,
 `tests/browser/test_schedule_words.py` - so a fix moves the tree key and those assertions move with it.
+
+## The counts line must separate a registered red from a new one
+
+Shard 4 part 1 prints `1 passed, 1 failed` and that is the whole story it tells. The failure there is the
+registered snackbar red; a new red appearing in the same shard on a later run prints the identical sentence,
+and the only reader who could tell them apart is one who remembers. That is the same wall as a not-run with no
+date: a fact with no owner and no expiry is a fact the next person has to re-derive.
+
+So the line names both halves: `1 failed: 1 registered (<id>), 0 new`, and the registration carries why it is
+allowed and the date on which it stops being allowed. A registered red that never expires is a red that was
+quietly reclassified as acceptable.
+
+This is the fourth owed runner line. It rides with the other three (the plan's sum, the green preflight line,
+the failing id and assertion on a red) in the next change that has to move the tree key.
+
+## Why the untranslated label survived: three tests pin the English
+
+The reason "Telegram channel" outlived an Arabic screen is not that nobody looked. Three tests assert the
+literal English string - `tests/test_ui.py` (twice), `tests/browser/test_wide_column.py`,
+`tests/browser/test_schedule_words.py` - so the string has an owner that keeps it green. A test that asserts
+the current value of the thing it is supposed to check has taken the defect's side, and it will keep
+reporting green while the defect stands.
+
+When the label is fixed, those three assertions move to the Arabic and assert the translation, not whatever
+string the code happens to hold. The fix moves the tree key, so it is batched with the next key-moving change
+and may carry the four owed lines with it if the timing works; if it does not, the fix lands alone and the
+lines wait for their own change. A batch of five is not a reason for none of them to land.
