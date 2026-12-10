@@ -1167,16 +1167,21 @@ def main(page: ft.Page):
             def when_text():
                 return clean_when(when.value)
         def cut_note(pid):
-            """Say it on the row, before the user posts, when this platform will shorten the caption."""
+            """The sentence to say when this platform will shorten the caption, or None.
+
+            It is a string, not a widget, because it is no longer a third line in the row. Measured on this
+            screen: a row is 64px without a note, 77px with a one-line note and 93px with one that wraps, so a
+            third line makes the row's height a function of the caption - and the list is what the user scans,
+            thirteen rows at a fixed height. The row carries a marker; the sentence is carried by the row's
+            tooltip and by the confirmation when the row's own Schedule is pressed.
+            """
             cf = publish_export.caption_fit(pid, p.caption_text or p.title, p.hashtags)
             if not cf["truncated"]:
                 return None
             if cf["cut"] == "tags":
                 n = len(cf["dropped_tags"])
-                return ft.Text(L("warn_tag" if n == 1 else "warn_tags").format(dropped=n, limit=cf["limit"]),
-                               size=11, color=ft.Colors.ORANGE)
-            return ft.Text(L("warn_caption").format(limit=cf["limit"], lost=cf["lost"]),
-                           size=11, color=ft.Colors.ORANGE)
+                return L("warn_tag" if n == 1 else "warn_tags").format(dropped=n, limit=cf["limit"])
+            return L("warn_caption").format(limit=cf["limit"], lost=cf["lost"])
 
         rows = []
         for pid, plat in PLATFORMS.items():
@@ -1273,7 +1278,11 @@ def main(page: ft.Page):
             else:
                 status_line = L("manual_only")
             note = cut_note(pid)
-            sub = ft.Column([ft.Text(status_line)] + ([note] if note else []), spacing=1, tight=True)
+            # a marker, not a line: the row's height stays the same whether or not this platform will cut the
+            # caption, which is what lets the list keep one row height. The sentence is one hover away.
+            status_line = f"{status_line}   \u26a0" if note else status_line
+            sub = ft.Column([ft.Container(content=ft.Text(status_line), tooltip=note or None)],
+                            spacing=1, tight=True)
             if wide_screen():
                 # the row's content lines up with the caption box above it, edge for edge. A ListTile's own
                 # content padding inset the name and the buttons from the column's edges, so the rows read as
@@ -1286,9 +1295,12 @@ def main(page: ft.Page):
                 # phone width: actions wrap under the name instead of squeezing it
                 # no icon: the same play triangle on eleven different platforms distinguishes
                 # nothing, and a made-up mark would claim a brand asset we do not have
+                # the same marker, not a third line: at phone width the row keeps its name and status lines
+                # whether or not this platform will cut the caption, and the sentence is the row's tooltip
                 rows.append(ft.Container(ft.Column([
                     ft.Text(plat.name, weight=ft.FontWeight.BOLD),
-                    ft.Text(status_line, size=12, color=ft.Colors.OUTLINE)] + ([note] if note else []) + (
+                    ft.Container(content=ft.Text(status_line, size=12, color=ft.Colors.OUTLINE),
+                                 tooltip=note or None)] + (
                     [ft.Row(extras, wrap=True, spacing=4)] if extras else []) + [
                     ft.Row(pair, spacing=4)], spacing=4, tight=True),
                     padding=ft.Padding(4, 8, 4, 8)))

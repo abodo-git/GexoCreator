@@ -1099,16 +1099,26 @@ def test_projects_list_shows_a_poster_frame(tmp_path, monkeypatch):
 
 
 # ---------- no silent caption cut: the publish row says it before the user posts
+def tooltips(page):
+    """The sentences carried by rows as tooltips: the row keeps two lines, so a warning about the row is a
+    marker on its status line and the sentence lives on the tooltip."""
+    return [c.tooltip for c in walk(page.controls) if getattr(c, "tooltip", None)]
+
+
 def test_publish_row_warns_before_a_platform_cuts_the_caption(page, monkeypatch):
     make_project(page, monkeypatch, caption="x" * 400)
     go(page, 2)
-    assert has_text(page, "caption is longer than 280 characters"), texts(page)
+    assert any("caption is longer than 280 characters" in t for t in tooltips(page)), tooltips(page)
+    # the marker, not a third line: a row carrying a warning is still the same height as one that is not
+    assert any("\u26a0" in t for t in texts(page)), texts(page)
 
 
 def test_publish_row_stays_quiet_when_the_caption_fits(page, monkeypatch):
     make_project(page, monkeypatch, caption="short caption")
     go(page, 2)
     assert not any("longer than" in s for s in texts(page))
+    assert not any("longer than" in t for t in tooltips(page)), tooltips(page)
+    assert not any("\u26a0" in s for s in texts(page)), texts(page)
 
 
 def test_the_caption_cut_warning_speaks_arabic(monkeypatch, tmp_path):
@@ -1116,13 +1126,13 @@ def test_the_caption_cut_warning_speaks_arabic(monkeypatch, tmp_path):
     make_project(pg, monkeypatch, caption="x" * 400)
     switch_to_arabic(pg)
     go(pg, 2)
-    assert has_text(pg, "نص المنشور أطول من 280"), texts(pg)
+    assert any("نص المنشور أطول من 280" in t for t in tooltips(pg)), tooltips(pg)
 
 
 def test_a_single_dropped_hashtag_reads_as_one(page, monkeypatch):
     make_project(page, monkeypatch, caption="x" * 246)
     go(page, 2)
-    assert has_text(page, "1 hashtag dropped to fit 250 characters"), texts(page)
+    assert any("1 hashtag dropped to fit 250 characters" in t for t in tooltips(page)), tooltips(page)
 
 
 # ---------- aspect variants offered on the row, kept under the project
