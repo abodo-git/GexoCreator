@@ -26,10 +26,14 @@ def pytest_runtest_makereport(item, call):
 def pytest_terminal_summary(terminalreporter, exitstatus, config):
     """Say what the clicks waited for. A bounded wait that is never looked at is a delay nobody measured."""
     try:
-        import harness
-        r = harness.click_wait_report()
+        from . import harness as h
+        r = h.click_wait_report()
     except Exception:
-        return
+        try:
+            import harness as h
+            r = h.click_wait_report()
+        except Exception:
+            return
     if not r.get("count"):
         return
     terminalreporter.write_line(f"clicks: {r['count']} tap(s), longest wait {r['max']}s "
