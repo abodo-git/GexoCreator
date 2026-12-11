@@ -1,14 +1,19 @@
 """A known-reds list is only worth having if it can refuse: these are the ways it must."""
 
+from datetime import date
+
 from tools.units import known_reds_verdict
 
 RED = "tests/browser/test_snackbar_scroll.py::test_a_confirmation_does_not_move_the_page_it_confirms"
 OTHER = "tests/test_something.py::test_something"
-ENTRIES = [{"test": RED, "cause": "a cause", "registered": "2026-12-10", "assertions": 1}]
+# a registration that is allowed to pass today: a cause, a date it was registered, and a date it
+# stops being allowed - an entry with no expiry is now refused, which is what the tests below pin
+ENTRIES = [{"test": RED, "cause": "a cause", "registered": "2026-12-10", "expires": "2026-12-24",
+            "assertions": 1}]
 
 
 def test_a_listed_red_does_not_block():
-    verdict, named = known_reds_verdict([RED], ENTRIES, baseline=1)
+    verdict, named = known_reds_verdict([RED], ENTRIES, baseline=1, today=date(2026, 12, 11))
     assert verdict == "listed" and named == [RED]
 
 
@@ -33,7 +38,10 @@ def test_a_red_with_no_test_id_is_not_a_listed_red():
 
 
 def test_an_entry_with_no_cause_is_not_a_listed_red():
-    verdict, _ = known_reds_verdict([RED], [{"test": RED, "registered": "2026-12-10", "assertions": 1}], 1)
+    """A registration with a date but no reason is still not a registration."""
+    verdict, _ = known_reds_verdict(
+        [RED], [{"test": RED, "registered": "2026-12-10", "expires": "2026-12-24", "assertions": 1}], 1,
+        today=date(2026, 12, 11))
     assert verdict == "off-list"
 
 
@@ -128,3 +136,46 @@ def test_a_split_that_no_longer_covers_its_group_is_recut():
     group = ["tests/browser/test_a.py"]
     state = {"shards": {"tree-x": {}}, "split": {u._key(group): [["tests/browser/test_a.py::test_1"]]}}
     assert u.shard_plan(state, "tree-x", group, 85) == "stale-split"
+
+
+def test_a_registration_with_no_expiry_stops_the_gate():
+    """A red allowed forever is a red that was quietly reclassified as acceptable.
+
+    docs/VERIFICATION.md: "the registration carries why it is allowed and the date on which it stops being
+    allowed. A registered red that never expires is a red that was quietly reclassified as acceptable."
+    Measured 2026-12-11: the snackbar entry carried `registered` and no expiry, and this function read no
+    expiry even when one was there, so the gate would have accepted it for as long as the repo exists.
+    """
+    no_expiry = [{"test": RED, "cause": "a cause", "registered": "2026-12-10", "assertions": 1}]
+    verdict, named = known_reds_verdict([RED], no_expiry, baseline=1, today=date(2026, 12, 11))
+    assert verdict == "expired", f"an entry with no expiry date was accepted: {verdict} {named}"
+
+
+def test_a_registration_past_its_expiry_stops_the_gate():
+    stale = [{"test": RED, "cause": "a cause", "registered": "2026-12-10", "expires": "2026-12-10",
+              "assertions": 1}]
+    verdict, named = known_reds_verdict([RED], stale, baseline=1, today=date(2026, 12, 11))
+    assert verdict == "expired" and named == [RED]
+
+
+def test_a_registration_inside_its_expiry_still_lets_the_gate_close():
+    live = [{"test": RED, "cause": "a cause", "registered": "2026-12-10", "expires": "2026-12-24",
+             "assertions": 1}]
+    verdict, named = known_reds_verdict([RED], live, baseline=1, today=date(2026, 12, 11))
+    assert verdict == "listed" and named == [RED]
+
+
+def test_the_reds_line_separates_a_registered_red_from_a_new_one(monkeypatch):
+    """Shard 4 part 1 prints "1 passed, 1 failed" and that is all it says.
+
+    A new red in the same shard on a later run prints the identical sentence, so the only reader who could
+    tell them apart is one who remembers. The line has to name both halves.
+    """
+    from tools import units as u
+    monkeypatch.setattr(u, "_known_reds", lambda: ENTRIES)
+    registered = u._reds_line("shard 4/19", _shard(1, test=RED))
+    assert "1 failed" in registered and "1 registered" in registered and "0 new" in registered, registered
+    fresh = u._reds_line("shard 4/19", _shard(1, test=OTHER))
+    assert "0 registered" in fresh and "1 new" in fresh, fresh
+    anonymous = u._reds_line("shard 4/19", _shard(1))
+    assert "0 registered" in anonymous and "1 new" in anonymous, anonymous

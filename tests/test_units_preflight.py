@@ -70,3 +70,31 @@ def test_a_tree_with_no_runner_tests_says_the_preflight_was_skipped(tmp_path):
     assert done.returncode == 0, out
     assert "preflight: no runner tests on this tree, skipped" in out, out
     assert "measure:" in out, out
+
+
+def test_a_green_preflight_says_it_ran_and_passed(tmp_path):
+    """Checked-and-green and not-checked must not read the same in a log.
+
+    The skip line for a tree with no runner tests is distinct and correct; the green case printed nothing, so
+    a log could not tell "the runner's own tests ran and passed" from "nothing ran". Measured 2026-12-11: a
+    green run's log carried no preflight line at all.
+    """
+    root = _fixture(tmp_path, {"test_units_self.py": "def test_ok():\n    assert True\n", "test_app.py": GREEN})
+    done = _run(root, "run", "--allow-dirty")
+    out = done.stdout + done.stderr
+    assert done.returncode == 0, out
+    assert "preflight: the runner's own tests ran and passed" in out, out
+
+
+def test_the_plan_prints_its_own_sum(tmp_path):
+    """The shard count is a number a reader has to trust; the loads and their sum are what produce it.
+
+    Measured 2026-12-11: a run's log carried the shard count and nothing that could be checked against it -
+    the arithmetic lived only in the state file and in docs/VERIFICATION.md.
+    """
+    root = _fixture(tmp_path, {"test_app.py": GREEN})
+    done = _run(root, "run", "--allow-dirty")
+    out = done.stdout + done.stderr
+    assert done.returncode == 0, out
+    assert "plan: 1 shard(s) from 1 entr(ies)" in out, out
+    assert "loads sum" in out and "measured at" in out, out

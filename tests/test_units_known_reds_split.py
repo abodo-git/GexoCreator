@@ -8,6 +8,7 @@ do. The verdict could not tell a registered red from a new one, which is the who
 import importlib.util
 import json
 import os
+from datetime import date
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -43,6 +44,7 @@ def test_a_red_in_a_split_part_reaches_the_verdict():
 def test_the_verdict_calls_that_red_registered_not_unattributable():
     u, group, store, state = state_with_a_split_part_failing()
     failing = u._failing_tests(state, store, [group])
-    entries = [{"test": RED, "cause": "the overlay's removal re-derives the list's extent", "registered": "2026-12-10", "assertions": 1}]
-    verdict, named = u.known_reds_verdict(failing, entries, 1)
+    entries = [{"test": RED, "cause": "the overlay's removal re-derives the list's extent",
+                "registered": "2026-12-10", "expires": "2026-12-24", "assertions": 1}]
+    verdict, named = u.known_reds_verdict(failing, entries, 1, today=date(2026, 12, 11))
     assert verdict == "listed", f"a registered red in a split part was judged {verdict!r}: {named!r}"

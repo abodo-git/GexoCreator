@@ -16,6 +16,7 @@ A shard counts only for the commit it ran on: change the tree and the shards are
 from __future__ import annotations
 
 import atexit
+from datetime import date
 import glob
 import hashlib
 import json
@@ -176,7 +177,10 @@ def runner_preflight():
     except subprocess.TimeoutExpired:
         return False, f"the runner's own tests did not finish in 300s: {[os.path.basename(f) for f in files]}"
     if r.returncode == 0:
-        return True, ""
+        # checked-and-green must not read like not-checked: the skip line above is distinct and correct, and
+        # the green case used to print nothing at all, so a log could not tell the two apart
+        return True, (f"preflight: the runner's own tests ran and passed "
+                      f"({len(files)} file(s)) - the runner was checked, not assumed")
     tail = [ln for ln in (r.stdout or "").strip().splitlines() if ln.strip()][-6:]
     return False, "\n".join(tail)
 
@@ -405,6 +409,23 @@ def _provenance(rec):
             return "the cap, not a measurement"
         return "a share of a group, not a measurement"
     return "measured"
+
+
+def _plan_line(state, groups):
+    """The plan's own arithmetic, in the log that shows the plan at work.
+
+    The shard count is a number a reader has to trust. The loads and their sum are the arithmetic that
+    produces it, and they lived only in the state file and in docs/VERIFICATION.md, so nothing in a log could
+    be checked against anything. Printed once per window, from the plan actually in force.
+    """
+    if not groups:
+        return "plan: none yet - no shard has been sized"
+    loads = [sum(_cost(state, f) for f in g) for g in groups]
+    files = [f for g in groups for f in g]
+    whole = [f for f in files if "::" not in f]
+    measured = sum(_cost(state, f) for f in whole)
+    return (f"plan: {len(groups)} shard(s) from {len(files)} entr(ies) - loads sum {sum(loads):.1f}s, "
+            f"{len(whole)} whole file(s) measured at {measured:.1f}s, target {SHARD_SECONDS:.0f}s a shard")
 
 
 def _heavy(state):
@@ -654,6 +675,25 @@ def _failure_detail(out):
     if not name and not message:
         return None
     return {"test": name, "message": message}
+
+
+def _reds_line(label, rec):
+    """Which half of a shard's failures are registered and which are new.
+
+    A shard that fails prints "1 passed, 1 failed" and that is the whole story it tells: a new red appearing
+    in the same shard on a later run prints the identical sentence, so the only reader who could tell them
+    apart is one who remembers. The line names both halves.
+    """
+    tid = (rec.get("failure") or {}).get("test")
+    failed = rec.get("failed") or 1
+    registered = 1 if tid and tid in {e.get("test") for e in _known_reds() if e.get("test")} else 0
+    line = (f"{label}: {failed} failed: {registered} registered"
+            + (f" ({tid})" if registered else "") + f", {failed - registered} new")
+    if not tid:
+        line += " (a red with no test id)"
+    elif failed > 1:
+        line += f"; only the first failing id is recorded, so {failed} failures cannot be split further"
+    return line
 
 
 def _flatten(state, group, head):
@@ -1056,23 +1096,45 @@ def _failing_tests(state, store, groups):
     return out
 
 
-def known_reds_verdict(failing, entries, baseline=None):
+def _registration_live(entry, today):
+    """Whether a registration still allows its red.
+
+    It has to carry the date it stops being allowed. An entry with no date, or an unreadable one, is not live:
+    a red allowed forever is a red that was quietly reclassified as acceptable.
+    """
+    raw = entry.get("expires")
+    if not raw:
+        return False
+    try:
+        return date.fromisoformat(str(raw)) >= today
+    except ValueError:
+        return False
+
+
+def known_reds_verdict(failing, entries, baseline=None, today=None):
     """Can this red pass the gate, or does it stop it?
 
     A red on the list does not block; a red off it does. So does a list that has grown since the baseline was
     recorded - a list that only ever gets longer is a gate that slowly stops gating. And so does a run that
     cannot name its failing tests: "somebody is failing, we cannot say who" is not a listed red, it is an
-    unattributable one.
+    unattributable one. So does a registered red whose registration has expired or never carried an expiry
+    date, because a red that is allowed forever is not registered, it is accepted.
 
     failing: the test ids this pass saw fail. entries: the list. baseline: the entry count first recorded.
+    today: the day the gate is running, so an expiry can be tested without waiting for it.
     """
+    today = today or date.today()
     listed = {e.get("test"): e for e in entries if e.get("test")}
     failing = [t for t in failing if t]
     off = [t for t in failing if t not in listed]
     if failing and not off and baseline is not None and len(entries) > baseline:
         return "grew", []
-    if failing and not off and len(entries) and len(failing) and all(listed[t].get("cause") for t in failing):
-        return "listed", [t for t in failing]
+    if failing and not off and len(entries) and len(failing):
+        stale = [t for t in failing if not _registration_live(listed[t], today)]
+        if stale:
+            return "expired", stale
+        if all(listed[t].get("cause") for t in failing):
+            return "listed", [t for t in failing]
     return "off-list", off or failing or ["a red with no test id"]
 
 
@@ -1329,6 +1391,11 @@ def main(argv):
                 _save(state)
                 print(f"{label}: {result['passed']} passed, {result['failed']} failed, {result['seconds']}s  "
                       f"part of {group[0].split('::')[0]}")
+                if result["returncode"] != 0:
+                    if result.get("failure"):
+                        print(f"{label}: what failed - {result['failure']['test']}: "
+                              f"{result['failure']['message']}")
+                    print(_reds_line(label, result))
                 return result["returncode"] == 0
             for f in group:
                 # the file's own measured seconds when pytest reported them, and only if it did not, its
@@ -1346,8 +1413,11 @@ def main(argv):
             _save(state)
             print(f"{label}: {result['passed']} passed, {result['failed']} failed, {result['seconds']}s  "
                   f"{' '.join(os.path.basename(f) for f in group)}")
-            if result["returncode"] != 0 and result.get("failure"):
-                print(f"{label}: what failed - {result['failure']['test']}: {result['failure']['message']}")
+            if result["returncode"] != 0:
+                if result.get("failure"):
+                    print(f"{label}: what failed - {result['failure']['test']}: "
+                          f"{result['failure']['message']}")
+                print(_reds_line(label, result))
             return result["returncode"] == 0
 
         for i, group in enumerate(groups, 1):
@@ -1355,6 +1425,7 @@ def main(argv):
                 print(f"units: budget spent, shard {i} of {len(groups)} still to run")
                 break
 
+    print(_plan_line(state, groups))
     total, ran = _combined(state, store, groups)
 
     # Accounting, not arithmetic: every file in the suite has to be inside a shard that recorded a result.
@@ -1421,6 +1492,16 @@ def main(argv):
             print(_heavy_line(state))
             print(_split_lines(state))
             return 0
+        if verdict == "expired":
+            print(f"units: {total['failed']} FAILED of {total['passed'] + total['failed']} across {ran} "
+                  f"shards on {key} ({head}) - a registered red is past its expiry date or carries none, "
+                  f"so the gate will not carry it:")
+            for t in named:
+                e = next((x for x in entries if x.get("test") == t), {})
+                print(f"units:   expired registration {t} (registered {e.get('registered')}, "
+                      f"expires {e.get('expires') or 'no date given'}) - re-register it with a date and a "
+                      f"reason, or fix it")
+            return 1
         if verdict == "grew":
             print(f"units: the known-reds list has grown to {len(entries)} entries from "
                   f"{state.get('known_reds_baseline')} - a list that only gets longer stops being a gate")

@@ -2174,3 +2174,31 @@ The check is a condition, not a count. Counting from outside an hour later tells
 done. The teardown asserts that every child the harness started is reaped, and it fails loudly at the first
 one left behind - so the run that leaks is the run that says so, while the frame and the log that explain it
 are still in front of the person reading.
+
+## The runner lines: what landed, what is still owed
+
+The batch was named rather than numbered, because a bare number cannot be checked against anything. As of
+2026-12-11, on the commit that carries this section:
+
+- **The plan prints its own sum.** Landed. Every window prints `plan: N shard(s) from M entr(ies) - loads sum
+  Xs, K whole file(s) measured at Ys, target Zs a shard`. Red proof: the line removed, the test that asks for
+  it fails, the line restored.
+- **A green preflight says so.** Landed. `runner_preflight()` returns `preflight: the runner's own tests ran
+  and passed (N file(s)) - the runner was checked, not assumed` instead of an empty string, and the run prints
+  it. The skip line for a tree with no runner tests stays distinct. Red proof: the test that asks for the
+  green line failed against the empty string it used to return.
+- **A red prints the failing id and its assertion.** Landed earlier (`_failure_detail`), and now also on the
+  split-part branch, which printed neither.
+- **The counts line separates registered from new.** Landed. A failing shard prints
+  `shard N/M: 1 failed: 1 registered (<id>), 0 new`, and says so out loud when there is no id at all, and
+  when more than one test failed and only the first id is recorded. Red proof: `_reds_line` did not exist,
+  and the test that asks for both halves failed.
+- **The red record is append-only, keyed by (tree, test id).** Still owed. A later green must ADD a
+  resolution and never replace the evidence; nothing in `tools/units.py` writes such a record yet.
+- **The harness reaping condition in teardown.** Still owed. The orphan app server found on 2026-12-11 (pid
+  1558, port 42627, left by a browser cell) is the same family as the 293 zombies.
+- **A registration has an expiry, and the verdict reads it.** Landed. `known_reds_verdict` takes `today` and
+  returns `expired` for a registration past its date OR carrying none, and `main()` stops the gate with the
+  entry named. The snackbar entry now carries `expires: 2026-12-24` and the reason that date exists. Red
+  proof: three tests, run before the change - a listed red with no expiry was accepted, a red past its expiry
+  was accepted, and `today` did not exist as an argument.
