@@ -10,7 +10,9 @@ file and the limit it gave it, and a file that does not return inside that limit
 return in Ns" with N - a measurement, not a skip.
 """
 import importlib.util
+import json
 import os
+import re
 import subprocess
 import time
 
@@ -53,7 +55,7 @@ def test_the_window_names_the_file_and_the_limit_it_gave_it(tmp_path, monkeypatc
     monkeypatch.setattr(u, "ROOT", root)
     monkeypatch.setattr(u, "STATE_DIR", ".units-state")
     started = time.time()
-    rc = u.main(["units.py", "run", "--window", "40", "--budget", "60"])
+    rc = u.main(["units.py", "run", "--window", "40", "--budget", "60", "--allow-dirty"])
     took = time.time() - started
     out = capsys.readouterr().out
     assert "measure: test_slow.py starting (limit" in out, out[-2000:]
@@ -73,3 +75,44 @@ def test_the_window_names_the_file_and_the_limit_it_gave_it(tmp_path, monkeypatc
     rec = state["durations"]["tests/test_slow.py"]
     assert rec["unmeasurable"] is True, rec
     assert rec["measured_limit"] == limit, (f"the record has to carry the limit it was really given: {rec}")
+
+
+SLOW25 = '''
+import time
+
+def test_a_file_that_needs_more_than_the_leftovers():
+    time.sleep(25)
+'''
+
+
+@pytest.mark.slow
+def test_a_named_file_is_measured_again_in_a_window_of_its_own(tmp_path, monkeypatch, capsys):
+    """A file measured in the leftovers of a window was never given a fair try.
+
+    The record it gets says "did not return in 20s" as if that were a fact about the file. Naming it clears
+    that record and measures it again, alone and first, with a whole window in front of it - and only what
+    happens there decides. This is the alternative to a blanket "killed N times" rule.
+    """
+    u = runner()
+    root = _fixture(tmp_path)
+    (root and open(os.path.join(root, "tests", "test_slow.py"), "w", encoding="utf-8").write(SLOW25))
+    env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+    for args in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "fixture"]):
+        subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, env=dict(os.environ, **env))
+    monkeypatch.setattr(u, "ROOT", root)
+
+    # window 1: 20s of a 40s window is not enough for a 25s file, and the record says so with the number
+    u.main(["units.py", "run", "--window", "40", "--budget", "60", "--allow-dirty"])
+    state_dir = os.path.join(root, ".units-state")
+    key_file = os.path.join(state_dir, os.listdir(state_dir)[0])
+    rec = json.load(open(key_file, encoding="utf-8"))["durations"]["tests/test_slow.py"]
+    assert rec["unmeasurable"] is True and rec["measured_limit"] <= 20, rec
+
+    # window 2: the same file, named, with a whole window to itself
+    capsys.readouterr()
+    u.main(["units.py", "run", "--window", "60", "--budget", "100", "--remeasure", "tests/test_slow.py", "--allow-dirty"])
+    out = capsys.readouterr().out
+    assert "cleared - it is measured again in a window of its own" in out, out[-800:]
+    assert "measure: test_slow.py 2" in out and "did not return" not in out, out[-1200:]
+    assert re.search(r"measure: test_slow\.py 2[0-9]\.[0-9]s, 1 passed", out), out[-1200:]

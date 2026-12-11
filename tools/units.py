@@ -1261,6 +1261,15 @@ def main(argv):
         # low, the first plan packs six files into a shard, the shard times out, and the whole attempt is
         # thrown away - the expensive way to learn what one file costs.
         UNKNOWN = 40
+    # --remeasure names files, so its arguments must not be mistaken for the command
+    remeasure = []
+    if "--remeasure" in argv:
+        i = argv.index("--remeasure")
+        for a in argv[i + 1:]:
+            if a.startswith("--"):
+                break
+            remeasure.append(a)
+        argv = [a for j, a in enumerate(argv) if j != i and a not in remeasure]
     cmd = [a for a in argv[1:] if not a.startswith("--") and not a.replace(".", "").isdigit()]
     cmd = cmd[0] if cmd else "status"
     budget = 100.0
@@ -1281,6 +1290,18 @@ def main(argv):
     key = _tree_key()
     STATE = _state_path(key, browser)
     state = _load()
+    if remeasure:
+        # A file measured in the leftovers of a window was never given a fair try, and the record says
+        # "unmeasurable" as if it had been. Naming it clears that record so it is measured again - alone, at
+        # the head of the queue, with the whole window in front of it. This is the alternative to a blanket
+        # "killed N times" rule: one named file, one window of its own, and the verdict only after that.
+        durations = state.setdefault("durations", {})
+        for rel in remeasure:
+            if durations.pop(rel, None) is not None:
+                print(f"measure: {os.path.basename(rel)} cleared - it is measured again in a window of its own")
+            else:
+                print(f"measure: {os.path.basename(rel)} has no record to clear - measuring it anyway")
+        _save(state)
     head = _head()
     # a window that started and never reported is a state of the gate, not something the next reader has to
     # remember: say it before anything else, on every invocation, so `status` carries it beside the shards
@@ -1381,6 +1402,7 @@ def main(argv):
         # pays for the same file twice and learns nothing. One file at a time cannot be too big to measure
         # (a single file that will not fit is named and skipped), and what it measures is what the plan uses.
         todo = [f for f in _files() if _needs_measure(state, f)]
+        todo.sort(key=lambda f: (f not in remeasure, f))     # the named files first, so they get the window
         if todo:
             shared = {}
             for f in todo:
