@@ -1242,6 +1242,13 @@ def main(argv):
     if state.get("groups_head") != key or not state.get("groups"):
         groups, load = _shards(state, target_seconds)
         state["groups"], state["groups_head"] = groups, key
+        # Was this partition cut from measurements, or from guesses? Measured costs only exist after a
+        # measurement window, so a partition built while any file is still unmeasured is a guess and may be
+        # rebuilt once - and only once - when the real numbers are in. The flag is what says which, so the
+        # rebuild below cannot fire on every later window just because nothing is left to measure.
+        unmeasured = [f for f in _files()
+                      if not (state.get("durations", {}).get(f) or {}).get("hash") == _hash(f)]
+        state["partition_from_guesses"] = bool(unmeasured)
         _save(state)
     else:
         groups = state["groups"]
@@ -1354,11 +1361,19 @@ def main(argv):
             if left:
                 print(f"units: {len(left)} file(s) still to measure before any shard can be sized")
                 return 2
-            # the partition was frozen from guesses; with real numbers it has to be rebuilt
-            state["groups"], state["groups_head"] = None, None
-            groups, load = _shards(state, target_seconds)
-            state["groups"], state["groups_head"] = groups, key
-            _save(state)
+            # The partition was cut from guesses; with real numbers it is rebuilt ONCE. The flag, not "no
+            # file is left to measure", is what decides: that condition is true on every later window too, so
+            # reading it rebuilt the partition every window, moved files between groups, and changed their
+            # keys - which silently threw away the green shards recorded under the old keys. Measured
+            # 2026-12-11 on tree-3cd5e19a3928: the plan line moved 241.9 -> 230.7 -> 232.3s and the progress
+            # went 3 of 4 shards green back to 1 of 4, window after window.
+            if state.get("partition_from_guesses"):
+                state["groups"], state["groups_head"] = None, None
+                groups, load = _shards(state, target_seconds)
+                state["groups"], state["groups_head"] = groups, key
+                state["partition_from_guesses"] = False
+                _save(state)
+                print(f"plan: partition rebuilt once from real measurements - {len(groups)} shard(s)")
 
         def ensure(group, label):
             """Run a group; if it does not fit the per-shard timeout, split it in half and run the halves.

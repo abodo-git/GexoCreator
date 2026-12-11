@@ -2213,3 +2213,27 @@ The batch was named rather than numbered, because a bare number cannot be checke
   entry named. The snackbar entry now carries `expires: 2026-12-24` and the reason that date exists. Red
   proof: three tests, run before the change - a listed red with no expiry was accepted, a red past its expiry
   was accepted, and `today` did not exist as an argument.
+
+## A partition cut from measurements is frozen; only a guessed one is rebuilt
+
+Measured 2026-12-11 on tree-3cd5e19a3928: the units gate could not get past 2 of 4 shards green, and the
+reason was a rebuild that fired on every window. The condition was "no file is left to measure", which is
+false while the tree is being measured and true forever afterwards - so after the measurement closed, every
+window re-packed the files from costs that were still being refined, the groups' keys changed with the
+packing, and the green shard records under the old keys stopped counting. The plan line showed it plainly:
+241.9 -> 230.7 -> 232.3s, and the progress went from 3 of 4 shards green back to 1 of 4.
+
+It is not the drop-split path: `_whole_measurement` returns None for any group that is not a single file, so
+that path cannot fire for a group of three. The rebuild was upstream of it, in `main()`.
+
+The fix is one flag: a partition built while any file is still unmeasured is marked `partition_from_guesses`
+and may be rebuilt exactly once when the real numbers arrive; the flag, not "nothing is left to measure",
+decides. The rebuild prints `plan: partition rebuilt once from real measurements - N shard(s)`, so a reader
+sees it happen once rather than inferring it from a moving plan line. Red proof: with the old unconditional
+rebuild restored, `test_the_partition_is_not_rebuilt_on_a_second_window` fails on the second window; with the
+flag it passes.
+
+Two related facts, recorded because they were checked and are already true rather than because they changed:
+the whole-run observation is keyed to the tree by construction - it lives in that tree's `durations` record,
+with the file's hash, so it dies with the tree - and the fit line already prints the overhead as measured
+arithmetic: `fit: <file> does not fit: 67.0s measured + 15.2s measured boot against a 88s timeout`.

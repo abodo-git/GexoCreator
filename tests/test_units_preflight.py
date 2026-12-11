@@ -98,3 +98,25 @@ def test_the_plan_prints_its_own_sum(tmp_path):
     assert done.returncode == 0, out
     assert "plan: 1 shard(s) from 1 entr(ies)" in out, out
     assert "loads sum" in out and "measured at" in out, out
+
+
+def test_the_partition_is_not_rebuilt_on_a_second_window(tmp_path):
+    """A partition cut from measurements is frozen for the tree, not rebuilt every window.
+
+    Measured 2026-12-11 on tree-3cd5e19a3928: the rebuild fired on every window after measurement closed,
+    because its condition was "no file is left to measure" - true forever once it is true once. Each rebuild
+    re-packed the files from refined costs, which changed the groups' keys and silently dropped the green
+    shards recorded under the old ones: the plan line moved 241.9 -> 230.7 -> 232.3s and the progress went
+    from 3 of 4 shards green back to 1 of 4.
+    """
+    root = _fixture(tmp_path, {"test_a.py": GREEN, "test_b.py": GREEN, "test_c.py": GREEN})
+    first = _run(root, "run", "--allow-dirty")
+    out = first.stdout + first.stderr
+    assert first.returncode == 0, out
+    assert "partition rebuilt once from real measurements" in out, out
+    second = _run(root, "run", "--allow-dirty")
+    out2 = second.stdout + second.stderr
+    assert second.returncode == 0, out2
+    assert "partition rebuilt" not in out2, (
+        "the partition was rebuilt again on a window with nothing left to measure, which re-keys the groups "
+        "and drops the shards already green:\n" + out2)
