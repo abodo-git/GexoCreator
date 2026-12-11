@@ -30,6 +30,12 @@ def add(project_json: str, platform_id: str, when: datetime.datetime, title: str
     # with no account the app can only export the pack and remind him to post it by hand.
     # the title is kept with the item: the queue row shows what he scheduled even if the project file is
     # moved or deleted before the time comes, where the row would otherwise fall back to a file name
+    # The zone is part of the promise. A bare wall clock cannot answer "was that 15:00 here or 15:00 where
+    # he will be", and comparing it to a bare clock only holds while the machine's zone stays put - Egypt
+    # moved back onto DST in 2023, so a post scheduled across a shift fires an hour off. A naive time is
+    # read as this machine's local time, which is what the user was looking at when he typed it.
+    if when.tzinfo is None:
+        when = when.astimezone()
     it = {"id": uuid.uuid4().hex[:8], "project": project_json, "platform": platform_id, "title": title,
           "when": when.isoformat(timespec="seconds"), "status": "pending", "result": "",
           "promised": "post" if manager.is_linked(platform_id) else "remind", "happened": ""}
@@ -41,11 +47,17 @@ def remove(item_id: str):
     _save([i for i in load() if i["id"] != item_id])
 
 
+def _aware(when: datetime.datetime) -> datetime.datetime:
+    """The instant this wall clock meant: an item with no offset (one written before the zone was recorded)
+    is read as this machine's local time, which is the clock it was typed against."""
+    return when if when.tzinfo is not None else when.astimezone()
+
+
 def run_due(out_dir: str, now: datetime.datetime | None = None):
-    now = now or datetime.datetime.now()
+    now = _aware(now or datetime.datetime.now())
     items, done = load(), []
     for it in items:
-        if it["status"] != "pending" or datetime.datetime.fromisoformat(it["when"]) > now:
+        if it["status"] != "pending" or _aware(datetime.datetime.fromisoformat(it["when"])) > now:
             continue
         try:
             p = Project.load(it["project"])

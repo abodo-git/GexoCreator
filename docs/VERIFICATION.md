@@ -2278,3 +2278,23 @@ Red proof: `test_a_measurement_near_the_window_is_treated_as_over_it` failed bef
 95s was called a fit) and passes after; the two boundary assertions in `tests/test_units_split.py` moved with
 the boundary, and their subjects - a measurement with no room for the boot is not a fit; a fit that was
 measured succeeding stays a fit - are unchanged.
+
+## A scheduled post records the zone it was promised in
+
+The queue stored `when.isoformat()` from a naive datetime parsed out of the text the user typed, and `run_due`
+compared it to `datetime.now()` - both bare wall clocks. So an item never said which zone it meant, and the
+comparison only held while the machine's zone stayed put. Egypt moved back onto DST in 2023, so a post
+scheduled across a shift fires an hour off, and afterwards the record cannot even be read to say which
+promise was made.
+
+Measured 2026-12-11 on the real path the Schedule button takes (`strptime("%Y-%m-%d %H:%M")`, then
+`scheduler.add`): the stored `when` was `2026-12-11T15:00:00`, no offset at all.
+
+Now `add` records the zone - a naive time is read as this machine's local time, which is the clock the user
+was looking at when he typed it - and `run_due` compares instants, reading an older item with no offset as
+local. Three assertions in `tests/test_ui.py` that pinned the bare string moved to `_scheduled_when`, which
+checks both halves: the clock the user typed is still there, and an offset is recorded with it.
+
+Red proof: `tests/test_schedule_zone.py`, written first - the stored-time test failed on the bare clock
+(`'2026-12-11T15:00:00'`, tzinfo None) and passes now; the due-by-instant test passes before and after,
+which is the point of keeping it as the guard.

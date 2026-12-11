@@ -240,6 +240,19 @@ def make_project(page, monkeypatch, **over):
 
 
 # ---------- tests
+
+def _scheduled_when(items, wall="2030-01-02T09:30:00"):
+    """The queue's stored time: the wall clock the user typed, with the zone it was meant in recorded.
+
+    Until 2026-12-11 the queue stored the bare clock. That could not answer which zone was promised, and it
+    only fired correctly while the machine's zone stayed put, so the record now carries its offset and these
+    assertions check both halves: the clock the user typed is still there, and the zone is recorded with it.
+    """
+    got = items[0]["when"]
+    assert got.startswith(wall), got
+    assert datetime.datetime.fromisoformat(got).tzinfo is not None, got
+    return got
+
 def test_boots_with_four_views(page):
     assert has_text(page, "GexoCreator")
     labels = [d.label for d in nav(page).destinations]
@@ -352,7 +365,8 @@ def test_schedule_rejects_bad_time_and_accepts_good_one(page, monkeypatch):
     when.value = "2030-01-02 09:30"
     click(page, button(page, "Schedule"))
     items = scheduler.load()
-    assert len(items) == 1 and items[0]["platform"] == "telegram" and items[0]["when"] == "2030-01-02T09:30:00"
+    assert len(items) == 1 and items[0]["platform"] == "telegram"
+    _scheduled_when(items)
 
 
 def test_export_platform_writes_pack_and_reports_status(page, monkeypatch, tmp_path):
@@ -518,7 +532,7 @@ def test_schedule_ignores_bidi_marks_in_a_pasted_time(page, monkeypatch):
     when = field(page, "Publish at")
     when.value = "\u200e 2030-01-02   09:30 \u200f"
     click(page, button(page, "Schedule"))
-    assert scheduler.load()[0]["when"] == "2030-01-02T09:30:00"
+    _scheduled_when(scheduler.load())
     assert "\u200e" not in snack_text(page) and "2030-01-02 09:30" in snack_text(page)
 
 
@@ -910,7 +924,8 @@ def test_an_empty_time_with_a_filled_date_schedules_nothing(monkeypatch, tmp_pat
     date_f.value, time_f.value = "2030-01-02", "09:30"
     click(pg, button(pg, "جدولة"))
     items = scheduler.load()
-    assert len(items) == 1 and items[0]["when"] == "2030-01-02T09:30:00", items
+    assert len(items) == 1, items
+    _scheduled_when(items)
 
 
 def test_no_separator_dot_can_be_left_alone_at_the_end_of_a_line(page, monkeypatch):
