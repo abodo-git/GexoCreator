@@ -18,14 +18,18 @@ LEFT, COL = 340, 760
 RIGHT = LEFT + COL
 BTN_GAP = 12           # gexocreator/ui/app.py: BTN_GAP
 
+# The row is found by its name in the language under test. It was found by the English "Telegram" in both,
+# and on 2026-12-11 that went red the moment the Arabic screen started naming the platforms in Arabic: the
+# Arabic row is "قناة تيليجرام" and the search saw no Telegram row at all. The name is not what this file
+# checks - the three buttons' geometry is - so each language gets its own, and a missing row still fails.
 L = {
-    "ar": {"open": "Words project", "trail": ["ربط الحساب", "جدولة", "حزمة التصدير"]},
-    "en": {"open": "Words project", "trail": ["Link account", "Schedule", "Export pack"]},
+    "ar": {"open": "Words project", "row": "تيليجرام", "trail": ["ربط الحساب", "جدولة", "حزمة التصدير"]},
+    "en": {"open": "Words project", "row": "Telegram", "trail": ["Link account", "Schedule", "Export pack"]},
 }
 
 
 def _cluster(app_factory, lang):
-    """The Telegram row's buttons, left to right, with the row's own box."""
+    """The Telegram row's buttons in the language under test, left to right, with the row's own box."""
     a = app_factory(seed=lambda home: seed_project(home, title=TITLE_WITH_TRAILING_COMMA, with_video=True),
                     lang=lang, size={"width": W, "height": H})
     a.page.wait_for_timeout(1500)
@@ -34,8 +38,9 @@ def _cluster(app_factory, lang):
     a.scroll_frac(0.0)
     im, nodes, moved = _settled_frame_and_nodes(a)
     assert not moved, "the canvas was still moving when the platform row was read"
-    tile = next((n for n in nodes if n["label"] and "Telegram" in n["label"]), None)
-    assert tile, (f"no Telegram row; labels were {[n['label'] for n in nodes if n['label']][:20]}")
+    tile = next((n for n in nodes if n["label"] and L[lang]["row"] in n["label"]), None)
+    assert tile, (f"no {L[lang]['row']!r} row on the {lang} screen; labels were "
+                  f"{[n['label'] for n in nodes if n['label']][:20]}")
     btns = [n for n in nodes if n["label"] in L[lang]["trail"]
             and tile["y"] - 2 <= n["y"] <= tile["y"] + tile["h"] + 2]
     return a, tile, sorted(btns, key=lambda n: n["x"])
