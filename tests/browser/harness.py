@@ -37,6 +37,33 @@ VIEWPORT = {"width": 430, "height": 900}          # a phone: the narrowest scree
 LAST_PAGE = []                                   # the newest page, so a failing test can save its screen
 
 
+CLICK_WAITS: list = []       # (label, seconds waited, bound, missed)
+NEAR_BOUND = 0.8             # a wait that lands inside the last fifth of the bound is a finding
+
+
+def _record_click_wait(label: str, waited: float, bound: float, missed: bool = False) -> None:
+    CLICK_WAITS.append((label, round(waited, 3), bound, missed))
+
+
+def click_wait_report() -> dict:
+    """What the clicks actually waited for, so the gate can say it instead of hiding it.
+
+    A bounded wait without a record turns "the click failed" into "the click worked after some delay nobody
+    looked at". The report names the longest wait, the median, and every wait that landed inside the last
+    fifth of its bound - the ones that would fail again on a slower machine.
+    """
+    if not CLICK_WAITS:
+        return {"count": 0}
+    waits = sorted(w[1] for w in CLICK_WAITS)
+    n = len(waits)
+    median = waits[n // 2] if n % 2 else round((waits[n // 2 - 1] + waits[n // 2]) / 2, 3)
+    near = [w for w in CLICK_WAITS if w[1] >= NEAR_BOUND * w[2]]
+    missed = [w for w in CLICK_WAITS if w[3]]
+    return {"count": n, "max": waits[-1], "median": median, "near_bound": len(near),
+            "missed": len(missed), "longest": max(CLICK_WAITS, key=lambda w: w[1])[0],
+            "finding": bool(near or missed)}
+
+
 def _free_port() -> int:
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
@@ -141,17 +168,41 @@ class AppPage:
         return False
 
     # ---- acting
-    def click_label(self, label: str, exact: bool = False):
-        loc = self.page.locator('flt-semantics[role="button"], flt-semantics[role="tab"]')
-        for j in range(loc.count()):
-            el = loc.nth(j)
-            t = (el.get_attribute("aria-label") or el.text_content() or "").strip()
-            if (t == label) if exact else (label in t):
-                before = self.snapshot()
-                loc.nth(j).click(force=True)
-                self.settled(changed_from=before)
-                return True
-        raise AssertionError(f"no button labelled {label!r}; the screen says: {self.texts()[:400]}")
+    def click_label(self, label: str, exact: bool = False, timeout: float = 15.0):
+        """Click the button carrying this label, waiting for it to appear.
+
+        Measured 2026-12-11/12: test_ar_card.py passed every one of its tests when each ran alone and failed
+        one or two of them when the file ran whole, at the SECOND click of a test - open the project, then
+        immediately click the resume button that only exists once the project screen has drawn. The old
+        clicker sampled the buttons once and raised, so under a session where the previous test's app server
+        was still winding down the click found nothing and the test reported a red. That red was the race,
+        not the app: the same commit that closed green on dbefe19 fails the same way today, and every test in
+        it passes on its own.
+
+        Waiting for a button to EXIST is not the claim the layout tests make about WHERE it sits: those
+        assertions are untouched. A button that never appears still raises, with the screen it saw.
+        """
+        began = time.time()
+        end = began + timeout
+        while True:
+            loc = self.page.locator('flt-semantics[role="button"], flt-semantics[role="tab"]')
+            for j in range(loc.count()):
+                el = loc.nth(j)
+                t = (el.get_attribute("aria-label") or el.text_content() or "").strip()
+                if (t == label) if exact else (label in t):
+                    # a wait is recorded, not absorbed: a screen that takes seconds to show its first
+                    # button is a product problem, and a click that only just made it inside the bound is
+                    # a finding rather than a pass.
+                    _record_click_wait(label, time.time() - began, timeout)
+                    before = self.snapshot()
+                    loc.nth(j).click(force=True)
+                    self.settled(changed_from=before)
+                    return True
+            if time.time() >= end:
+                _record_click_wait(label, time.time() - began, timeout, missed=True)
+                raise AssertionError(f"no button labelled {label!r} after {timeout:g}s; the screen says: "
+                                     f"{self.texts()[:400]}")
+            self.page.wait_for_timeout(250)
 
     def _switch(self, label: str):
         sw = self.page.locator('flt-semantics[role="switch"]')

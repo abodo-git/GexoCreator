@@ -23,6 +23,23 @@ def pytest_runtest_makereport(item, call):
         pass
 
 
+def pytest_terminal_summary(terminalreporter, exitstatus, config):
+    """Say what the clicks waited for. A bounded wait that is never looked at is a delay nobody measured."""
+    try:
+        import harness
+        r = harness.click_wait_report()
+    except Exception:
+        return
+    if not r.get("count"):
+        return
+    terminalreporter.write_line(f"clicks: {r['count']} tap(s), longest wait {r['max']}s "
+                                f"({r['longest']}), median {r['median']}s")
+    if r["finding"]:
+        terminalreporter.write_line(f"clicks: FINDING - {r['near_bound']} wait(s) inside the last fifth of the "
+                                    f"bound, {r['missed']} that never arrived - those would fail again on a "
+                                    f"slower machine")
+
+
 def pytest_sessionfinish(session, exitstatus):
     """Leave the boot count where the runner asked for it, so a boot's share of a file's cost is measurable."""
     out = os.environ.get("GEXO_BOOT_COUNT")
