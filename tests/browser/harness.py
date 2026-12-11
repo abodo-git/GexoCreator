@@ -27,6 +27,8 @@ the region it is about to scroll, every time.
 """
 from __future__ import annotations
 import json, os, socket, subprocess, sys, tempfile, time
+
+from tools import reap
 import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -433,11 +435,18 @@ def app_factory(tmp_path, _chrome):
                     c.close()
                 except Exception:
                     pass
+            # What this cell's server owned while it was alive, read BEFORE it dies: once the parent is gone
+            # its children are reparented and no longer answer to pgrep -P. Measured 2026-12-11, an app server
+            # from a browser cell was still listening on port 42627 long after the cell ended and only a
+            # manual sweep found it - a count of reaped children can pass while one survives, so the teardown
+            # asks a condition and fails loudly on the first child left behind.
+            before = reap.children(proc.pid)
             proc.terminate()
             try:
                 proc.wait(timeout=10)
             except Exception:
                 proc.kill()
+            reap.assert_reaped(before, what=f"the app server on pid {proc.pid}")
 
 
 @pytest.fixture

@@ -2193,10 +2193,21 @@ The batch was named rather than numbered, because a bare number cannot be checke
   `shard N/M: 1 failed: 1 registered (<id>), 0 new`, and says so out loud when there is no id at all, and
   when more than one test failed and only the first id is recorded. Red proof: `_reds_line` did not exist,
   and the test that asks for both halves failed.
-- **The red record is append-only, keyed by (tree, test id).** Still owed. A later green must ADD a
-  resolution and never replace the evidence; nothing in `tools/units.py` writes such a record yet.
-- **The harness reaping condition in teardown.** Still owed. The orphan app server found on 2026-12-11 (pid
-  1558, port 42627, left by a browser cell) is the same family as the 293 zombies.
+- **The red record is append-only, keyed by (tree, test id).** Landed 2026-12-11. Every recorded shard result
+  appends one line to `reds.jsonl` beside the state file: a red carries the test id, its assertion message and
+  the shard's last line; a green carries the counts. Nothing rewrites a line, so a later green is a new line
+  and never a replacement - which is what the shard record does, and how the ar_card red's assertion text was
+  lost on 2026-12-10. Red proof: the three tests in `tests/test_units_red_record.py` failed against a runner
+  with no record at all, and the fourth test in that file states the defect as the mechanism - the shard
+  record keyed by the group, the later green writing the same key, the message gone.
+- **The harness reaping condition in teardown.** Landed 2026-12-11. `tools/reap.py` reads what the app server
+  owned before it dies (once the parent is gone its children are reparented and no longer answer to
+  `pgrep -P`), and `assert_reaped` polls for two seconds and then fails loudly on the first child still
+  running. A zombie is not counted: it holds no port and no memory, and the defect is a process still doing
+  something. The wiring is proven on a real app server in both shapes: started so that it owns a child, the
+  teardown fails naming `pid 1645 (sleep 300)`; started clean, it passes with zero children. The unit proofs
+  are in `tests/test_reap.py`, and two real browser cells (`test_boot_only.py`, `test_last_row_clears_the_nav.py`)
+  pass with the new teardown, so it does not fire on a clean cell.
 - **A registration has an expiry, and the verdict reads it.** Landed. `known_reds_verdict` takes `today` and
   returns `expired` for a registration past its date OR carrying none, and `main()` stops the gate with the
   entry named. The snackbar entry now carries `expires: 2026-12-24` and the reason that date exists. Red

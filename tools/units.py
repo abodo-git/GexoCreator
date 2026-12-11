@@ -677,6 +677,60 @@ def _failure_detail(out):
     return {"test": name, "message": message}
 
 
+def _reds_path(state_file=None):
+    """Where the red record lives: beside the state file, so one tree's record is not another's."""
+    return os.path.join(os.path.dirname(state_file or STATE), "reds.jsonl")
+
+
+def _reds_append(rec):
+    path = _reds_path()
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(rec, sort_keys=True) + "\n")
+
+
+def _reds_for(tree, test=None):
+    """Every red and every resolution ever recorded for a tree, oldest first.
+
+    Append-only by construction: this reads, it never rewrites, and nothing else opens the file for writing
+    except the append above. A later green is a new line, not a replacement of an older one.
+    """
+    out = []
+    try:
+        with open(_reds_path(), encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                if rec.get("tree") != tree:
+                    continue
+                if test and rec.get("test") != test:
+                    continue
+                out.append(rec)
+    except OSError:
+        return []
+    return out
+
+
+def _record_reds(tree, label, rec):
+    """What a recorded shard result means for the red record: a red ADDS its evidence, a green ADDS a
+    resolution. Neither ever rewrites a line, which is the whole point - the shard record itself is keyed by
+    the group and a later run replaces it, and on 2026-12-10 that is how a red's assertion text was lost.
+    """
+    detail = rec.get("failure") or {}
+    row = {"ts": _now(), "tree": tree, "label": label, "passed": rec.get("passed"),
+           "failed": rec.get("failed"), "last": rec.get("last") or ""}
+    if rec.get("returncode") != 0:
+        row.update({"kind": "red", "test": detail.get("test") or "", "message": detail.get("message") or ""})
+    else:
+        row["kind"] = "green"
+    _reds_append(row)
+
+
 def _reds_line(label, rec):
     """Which half of a shard's failures are registered and which are new.
 
@@ -1385,6 +1439,7 @@ def main(argv):
                       f"{result['failed']} failed) - a count gap is not a pass")
                 _save(state)
                 return False
+            _record_reds(key, label, result)
             per = result.get("per_file") or {}
             if any("::" in f for f in group):
                 state.setdefault("part_seconds", {})[_key(group)] = result["seconds"]
