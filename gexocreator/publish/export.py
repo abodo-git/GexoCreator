@@ -57,7 +57,13 @@ def spec_checks(project, platform_id, seconds):
     """The spec mismatches, as data, so the app can say them in the user's language."""
     plat = PLATFORMS[platform_id]
     out = []
-    _, packed = pack_video(project, platform_id)
+    vid, packed = pack_video(project, platform_id)
+    # The pack is built even when the video is gone - the caption and the spec are still worth having - but
+    # then it is a pack with nothing to post, and until 2026-12-11 nothing said so: the folder existed, the
+    # caption and spec were in it, publish() said "exported", and the reminder told the user to post a file
+    # that was not there.
+    if not vid or not os.path.exists(vid):
+        out.append({"kind": "video", "missing": True, "path": vid or ""})
     if packed not in plat.aspects:
         out.append({"kind": "aspect", "aspect": packed, "ok": ", ".join(plat.aspects)})
     if seconds and seconds > plat.max_seconds:
@@ -76,7 +82,9 @@ def spec_warnings(project, platform_id, seconds):
     if project.backend == "stand-in":
         w.append("rendered with the stand-in backend (no Gemini key): the script and the voice are placeholders")
     for c in spec_checks(project, platform_id, seconds):
-        if c["kind"] == "aspect":
+        if c["kind"] == "video":
+            w.append(f"the video file is missing, so this pack has nothing to post: {c['path'] or 'no path'}")
+        elif c["kind"] == "aspect":
             w.append(f"aspect {c['aspect']} not ideal for {plat.name}; use {c['ok']}")
         elif c["kind"] == "length":
             w.append(f"video is {c['seconds']}s, {plat.name} max is {c['max']}s")

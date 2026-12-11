@@ -2298,3 +2298,23 @@ checks both halves: the clock the user typed is still there, and an offset is re
 Red proof: `tests/test_schedule_zone.py`, written first - the stored-time test failed on the bare clock
 (`'2026-12-11T15:00:00'`, tzinfo None) and passes now; the due-by-instant test passes before and after,
 which is the point of keeping it as the guard.
+
+## A pack whose video is gone used to look like a pack
+
+`export_pack` copies the video only when the file exists, and writes `caption.txt` and `spec.json` either way.
+So a project whose video was deleted, moved, or never rendered produced a folder that looks like a pack - the
+folder exists, the caption and the spec are in it - with nothing to post, and `publish()` reported
+"exported". The reminder then told the user to post it by hand, and the folder he opened had no video in it.
+
+Measured 2026-12-11 on the real path, `manager.publish` for an unlinked platform: status "exported", the pack
+folder returned, `checks=[]` - nothing anywhere said the file was missing.
+
+`spec_checks` now returns `{"kind": "video", "missing": True, "path": ...}` when the packed video is not on
+disk, `spec_warnings` turns it into a sentence, and `spec.json` carries it with the other warnings. The screen
+learned the kind too: `warn_video` exists in both languages and the export line's mapping sends `video` to it,
+because a check the screen cannot render is a check the user never sees - the mapping used to fall through to
+the length wording for any unknown kind.
+
+Red proof: `tests/test_pack_missing_video.py`, written first - the missing-video test failed with `checks=[]`
+and passes now; the two guards beside it (a pack that has its video says nothing, and both languages can say
+the sentence) passed then and still pass.

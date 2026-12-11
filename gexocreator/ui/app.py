@@ -1223,7 +1223,7 @@ def main(page: ft.Page):
                     snack(f"{platform_name(st['lang'], pid)}: {friendly(ex, st['lang'])}"); return
                 line = f"{isolate(platform_name(st['lang'], pid), is_rtl(st['lang']))}: {L(r['status'])}"
                 warn_key = {"aspect": "warn_aspect", "length": "warn_length",
-                            "caption": "warn_caption", "tags": "warn_tags"}
+                            "caption": "warn_caption", "tags": "warn_tags", "video": "warn_video"}
                 for c in (r.get("checks") or []):
                     k = warn_key.get(c["kind"], "warn_length")
                     if c["kind"] == "tags" and c["dropped"] == 1:
