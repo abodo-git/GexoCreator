@@ -153,17 +153,32 @@ class SceneRenderer:
     def _wl(self, f, w):
         return font(f.size, "bold" if "Bold" in str(f.path) else "regular", w).getlength(shape(w))
 
-    def _wrap(self, words, f, max_w):
-        lines, cur = [], []
-        for w in words:
-            trial = cur + [w]
-            width = sum(self._wl(f, x) for x in trial) + f.getlength(" ") * (len(trial) - 1)
-            if width > max_w and cur:
-                lines.append(cur); cur = [w]
-            else:
-                cur = trial
-        if cur:
-            lines.append(cur)
+    def _wrap(self, words, f, max_w, phrase_safe=True):
+        """Greedy fill, with the one rule greedy filling cannot express.
+
+        A line may not end where `bound_break` says the next word belongs to this one: a preposition, a
+        conjunction or a single-letter particle carries nothing on its own, and a bare noun followed by a
+        definite one is one construct. Measured 2026-12-11 on an eighteen-word Arabic chunk at 720x1280, the
+        greedy wrap ended lines on "يوم" before "الجمعة", "مع" before "الاصدقاء", "في" before "القاهرة" and
+        "على" before "الشاطئ" at every width tried - and that is what a caption used, because the balanced
+        pass gives up on any chunk over fourteen words. The cover path had the rule; the captions did not.
+
+        `phrase_safe=False` is the plain greedy fill, for a caller that would rather break a phrase than
+        grow the pill past its cap."""
+        lines, start = [], 0
+        while start < len(words):
+            end = start + 1
+            while end < len(words):
+                trial = words[start:end + 1]
+                width = sum(self._wl(f, x) for x in trial) + f.getlength(" ") * (len(trial) - 1)
+                if width > max_w:
+                    break
+                end += 1
+            if phrase_safe:
+                while end > start + 1 and bound_break(words, end, self.rtl):
+                    end -= 1
+            lines.append(words[start:end])
+            start = end
         return lines
 
     def _balanced_caption(self, words, f, max_w, k):

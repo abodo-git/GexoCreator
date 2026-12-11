@@ -2237,3 +2237,25 @@ Two related facts, recorded because they were checked and are already true rathe
 the whole-run observation is keyed to the tree by construction - it lives in that tree's `durations` record,
 with the file's hash, so it dies with the tree - and the fit line already prints the overhead as measured
 arithmetic: `fit: <file> does not fit: 67.0s measured + 15.2s measured boot against a 88s timeout`.
+
+## The phrase rule was missing from the caption wrap; the path does not reach it today
+
+The phrase rule - a preposition, conjunction or single-letter particle carries nothing on its own, and a bare
+noun followed by a definite one is one construct - lived in the cover path and in the balanced caption pass,
+but not in the greedy wrap, which is what a caption falls back to whenever the balanced pass finds no
+widow-free split. That gap is real and now closed: `_wrap` ends the line a word earlier when `bound_break`
+rejects the cut, and `tests/test_caption_phrase_break.py` pins it (two tests failed before the change, the
+fit guard and the English-unchanged test passed then and still pass).
+
+**What is NOT established, and was claimed too quickly on 2026-12-11:** that a viewer has seen this. Driving
+`_caption_lines` directly with an eighteen-word chunk broke phrases at every width tried - "في" before
+"القاهرة", "على" before "الشاطئ", "يوم" before "الجمعة" - but the real path never produces that chunk:
+`_caption_chunks` caps a caption at 5 words in landscape and 7 in portrait, and folds a one-word stub into
+its neighbour. Driven through the real chunker on four realistic Arabic sentences, both aspects, the real
+box (604.8px and 3 lines in portrait, 1075.2px and 2 in landscape) and the real fonts, the count of captions
+that end a line inside a phrase is zero, before the fix as well as after.
+
+So this is a guard, not a repair: the rule now holds on the path a caption takes if the word cap is raised,
+the box narrows, or a longer clause reaches the wrap by another route. It is written down this way because
+the first version of this section said the phrases were "burned into the video", and that claim came from
+calling a helper with input the app cannot hand it.
