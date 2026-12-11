@@ -14,6 +14,8 @@ import os
 import subprocess
 import time
 
+import pytest
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -39,6 +41,7 @@ def _fixture(tmp_path, name="test_slow.py"):
     return str(root)
 
 
+@pytest.mark.slow
 def test_the_window_names_the_file_and_the_limit_it_gave_it(tmp_path, monkeypatch, capsys):
     u = runner()
     root = _fixture(tmp_path)
@@ -50,7 +53,7 @@ def test_the_window_names_the_file_and_the_limit_it_gave_it(tmp_path, monkeypatc
     monkeypatch.setattr(u, "ROOT", root)
     monkeypatch.setattr(u, "STATE_DIR", ".units-state")
     started = time.time()
-    rc = u.main(["units.py", "run", "--window", "40", "--budget", "20"])
+    rc = u.main(["units.py", "run", "--window", "40", "--budget", "60"])
     took = time.time() - started
     out = capsys.readouterr().out
     assert "measure: test_slow.py starting (limit" in out, out[-2000:]

@@ -172,7 +172,11 @@ def runner_preflight():
         # checked-and-green and not-checked must not read the same in a log
         return True, "preflight: no runner tests on this tree, skipped - nothing was checked"
     try:
-        r = subprocess.run([sys.executable, "-m", "pytest", *files, "-q", "-p", "no:randomly"],
+        # `slow` is excluded here and run by the gate itself: a preflight that spends 46s of a 100s window
+        # measuring its own patience leaves nothing to measure the app with. The gate runs every file, so the
+        # slow guard is still checked - just not before every single window.
+        r = subprocess.run([sys.executable, "-m", "pytest", *files, "-q", "-p", "no:randomly", "-m",
+                            "not slow"],
                            cwd=ROOT, capture_output=True, text=True, timeout=300)
     except subprocess.TimeoutExpired:
         return False, f"the runner's own tests did not finish in 300s: {[os.path.basename(f) for f in files]}"
@@ -631,11 +635,13 @@ def _run(group, timeout):
         out, _ = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
         _kill_session(proc)
+        # do not wait on the output pipe: a test that started the app server may have detached it from the
+        # session, so the pipe stays open and `communicate` would block until the window is gone. The result
+        # of a run that was killed is None either way - what it printed does not become a measurement.
         try:
-            out, _ = proc.communicate(timeout=20)
+            proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
-            out = ""
-        r = type("Killed", (), {"stdout": out or "", "returncode": -9})()
+            pass
         return None
     boots = None
     try:
@@ -1278,6 +1284,7 @@ def main(argv):
     head = _head()
     # a window that started and never reported is a state of the gate, not something the next reader has to
     # remember: say it before anything else, on every invocation, so `status` carries it beside the shards
+    window_started = time.time()
     stale = _window_line(state, key)
     if stale:
         print(stale)
@@ -1361,7 +1368,12 @@ def main(argv):
     done = state["shards"].setdefault(store, {})
 
     if cmd == "run":
-        started = time.time()
+        # the clock starts when the WINDOW started, not when the measuring started. Preflight runs before this
+        # and spends about 20s of the window; a limit computed from a clock that began after it lands the
+        # run's own kill at the window's edge, and the window goes first - which is the 2026-12-11 wedge
+        # again, one layer down. Measured live at 23:43: window 100, preflight ~20s, first limit printed
+        # "80s of the 80s left", and the window was killed at 110s with the last file still running.
+        started = window_started
 
         # Measure before planning, one file at a time.
         #
