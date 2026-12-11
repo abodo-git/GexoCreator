@@ -190,7 +190,11 @@ def test_a_measurement_equal_to_the_effective_timeout_is_not_a_fit():
     timed out - a window spent learning what the comparison could have said. A fit needs room for the boot
     the file will pay, so a measurement equal to the timeout is not a fit."""
     assert units._fits_window(85.0, 85.0, 3.4) is False
-    assert units._fits_window(80.1, 85.0, 3.4) is True
+    # the boundary moved on 2026-12-11 by decision, not by drift: a run has to land inside nine tenths of
+    # the window (FIT_MARGIN), because 94.3s and 95.0s against a 95s window split the same file on one run
+    # and ran it whole on the next. The subject of this test is unchanged - a measurement with no room for
+    # the boot is not a fit - so the inside case is now a number that really is inside.
+    assert units._fits_window(75.0, 85.0, 3.4) is True     # 92% of the window: inside the 97% margin
     assert units._fits_window(82.0, 85.0, 3.4) is False
 
 

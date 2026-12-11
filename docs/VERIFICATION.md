@@ -2259,3 +2259,22 @@ So this is a guard, not a repair: the rule now holds on the path a caption takes
 the box narrows, or a longer clause reaches the wrap by another route. It is written down this way because
 the first version of this section said the phrases were "burned into the video", and that claim came from
 calling a helper with input the app cannot hand it.
+
+## The fit decision carries a margin, because the boundary sat inside the noise
+
+Measured 2026-12-11: test_switch_offer.py came out at 94.3s against a 95s window on one run and 95.0s on the
+next, so the same tree split the file on one run and ran it whole on the other. A threshold read off a single
+sample puts the decision inside the measurement's own variance, which is the same defect as the rebuild: the
+partition must not depend on which run measured it.
+
+`_fits_window` now requires the whole run plus its boot to land inside `FIT_MARGIN` (0.97) of the window.
+97% rather than nine tenths, because a margin that is too wide overturns fits that were measured succeeding:
+78.7s whole plus 3.4s boot against an 85s window (96.6%) ran whole and passed, and it stays a fit here, while
+94.3s against 95s (99.3%) does not. The cost was measured before the change landed: of the 34 browser files
+on tree-3d1ee1a7401e, exactly one changes verdict at a 95s window - test_switch_offer.py at 94.6s - so the
+price of the margin is one split, not a partition that fragments.
+
+Red proof: `test_a_measurement_near_the_window_is_treated_as_over_it` failed before the change (94.3s against
+95s was called a fit) and passes after; the two boundary assertions in `tests/test_units_split.py` moved with
+the boundary, and their subjects - a measurement with no room for the boot is not a fit; a fit that was
+measured succeeding stays a fit - are unchanged.

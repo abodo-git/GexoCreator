@@ -120,3 +120,18 @@ def test_the_partition_is_not_rebuilt_on_a_second_window(tmp_path):
     assert "partition rebuilt" not in out2, (
         "the partition was rebuilt again on a window with nothing left to measure, which re-keys the groups "
         "and drops the shards already green:\n" + out2)
+
+
+def test_a_measurement_near_the_window_is_treated_as_over_it():
+    """The decision must not sit inside the measurement's own variance.
+
+    Measured 2026-12-11: test_switch_offer.py came out at 94.3s against a 95s window on one run and 95.0s
+    on the next, so the same tree split the file on one run and ran it whole on the other. A threshold read
+    off a single sample puts the decision inside the noise; a margin moves it out, and the price - a file
+    that might have fitted is split anyway - is a few seconds of boot, far cheaper than a partition that
+    changes under a green.
+    """
+    from tools.units import _fits_window
+    assert _fits_window(94.3, 95.0, 0.0) is False, "94.3s against a 95s window was called a fit"
+    assert _fits_window(92.2, 95.0, 0.0) is False, "97% of the window was called a fit"
+    assert _fits_window(80.0, 95.0, 0.0) is True, "80s against a 95s window is comfortably inside it"

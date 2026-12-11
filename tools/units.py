@@ -938,15 +938,27 @@ def _boot_seconds(state):
     return float(seconds) if seconds else None
 
 
+FIT_MARGIN = 0.97        # a run has to land inside 97% of the window to count as fitting
+
+
 def _fits_window(whole, window, boot):
-    """Whether a file's whole run fits the timeout the shard will actually enforce.
+    """Whether a file's whole run fits the timeout the shard will actually enforce, with a margin.
 
     The measurement is what the file costs; the boot is what it costs again when it runs whole in a shard.
     A measurement equal to the timeout is not a fit: 85.0s against an 85s timeout was judged fitting, ran,
-    and timed out, which cost a window to learn what this comparison already knew."""
+    and timed out, which cost a window to learn what this comparison already knew.
+
+    The margin is the same lesson one step out. Measured 2026-12-11: test_switch_offer.py came out at 94.3s
+    against a 95s window on one run and 95.0s on the next, so the same tree split the file on one run and
+    ran it whole on the other - the decision sat inside the measurement's own variance. 97% of the window
+    moves the decision out of that noise while still accepting a fit that was measured succeeding: 78.7s
+    whole + 3.4s boot against an 85s window (96.6%) ran whole and passed, and it stays a fit here; 94.3s
+    against 95s (99.3%) does not. The price is that a file right at the edge is split anyway, a few seconds
+    of boot, which is cheaper than a partition that changes under a green. The partition must not depend on
+    which run measured it."""
     if whole is None or boot is None:
         return False
-    return float(whole) + float(boot) <= float(window)
+    return float(whole) + float(boot) <= float(window) * FIT_MARGIN
 
 
 def _fit_line(name, whole, window, boot):
