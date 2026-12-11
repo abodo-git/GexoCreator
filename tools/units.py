@@ -617,11 +617,25 @@ def _run(group, timeout):
     fd, boots_file = tempfile.mkstemp(prefix="gexo-boots-")
     os.close(fd)
     env = dict(os.environ, GEXO_BOOT_COUNT=boots_file)
+    # A run is killed as a SESSION, not as a process. Measured 2026-12-11: a measurement window died three
+    # times in a row at its own timeout with no result and no line, because `subprocess.run(timeout=...)`
+    # kills the pytest process and then waits for the output pipe to close - and an app server the tests
+    # started inherits that pipe, so the kill never returns. The window was gone before the runner could
+    # record anything, which is also why orphaned app servers turned up after gates: nothing had reaped the
+    # session the killed run left behind.
+    proc = subprocess.Popen([sys.executable, "-m", "pytest", *group, "-q", "-p", "no:randomly", "--tb=line",
+                             "--durations=0"],
+                            cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env,
+                            start_new_session=True)
     try:
-        r = subprocess.run([sys.executable, "-m", "pytest", *group, "-q", "-p", "no:randomly", "--tb=line",
-                            "--durations=0"],
-                           cwd=ROOT, capture_output=True, text=True, timeout=timeout, env=env)
+        out, _ = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
+        _kill_session(proc)
+        try:
+            out, _ = proc.communicate(timeout=20)
+        except subprocess.TimeoutExpired:
+            out = ""
+        r = type("Killed", (), {"stdout": out or "", "returncode": -9})()
         return None
     boots = None
     try:
@@ -635,7 +649,7 @@ def _run(group, timeout):
         except OSError:
             pass
     took = time.time() - started
-    tail = [ln for ln in (r.stdout or "").strip().splitlines() if ln.strip()][-1:] or [""]
+    tail = [ln for ln in (out or "").strip().splitlines() if ln.strip()][-1:] or [""]
 
     def count(word, line):
         m = re.search(r"(\d+) " + word, line)
@@ -647,12 +661,27 @@ def _run(group, timeout):
     passed = count("passed", tail[0])
     failed = count("failed", tail[0]) + count("error", tail[0]) + count("errors", tail[0])
     skipped = count("skipped", tail[0])
-    if not passed and not failed and r.returncode:
+    if not passed and not failed and proc.returncode:
         failed = 1
     return {"passed": passed, "failed": failed, "skipped": skipped, "seconds": round(took, 1),
-            "returncode": r.returncode, "last": tail[0][:200], "per_file": _per_file(r.stdout),
+            "returncode": proc.returncode, "last": tail[0][:200], "per_file": _per_file(out or ""),
             "files": list(group), "boots": boots,
-            "failure": _failure_detail(r.stdout or "")}
+            "failure": _failure_detail(out or "")}
+
+
+def _kill_session(proc):
+    """Kill the run and everything it started.
+
+    The tests start app servers; a killed pytest leaves them holding the output pipe, so a plain kill makes
+    the wait for output never return. The whole session goes, and the box is left as clean as the run found it.
+    """
+    try:
+        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+    except (ProcessLookupError, PermissionError, OSError):
+        try:
+            proc.kill()
+        except OSError:
+            pass
 
 
 def _failure_detail(out):
@@ -1234,6 +1263,12 @@ def main(argv):
     window = WINDOW
     if "--window" in argv:
         window = float(argv[argv.index("--window") + 1])
+    # How long one file may take to measure. A file that does not return inside it is recorded unmeasurable
+    # WITH the limit it was given, and a caller can raise the limit for one dedicated window instead of
+    # guessing: the record then reads "did not return in 300s", which is a measurement, not a skip.
+    measure_limit = MEASURE_TIMEOUT
+    if "--measure-limit" in argv:
+        measure_limit = float(argv[argv.index("--measure-limit") + 1])
     shard_timeout = _shard_timeout(window)
     target_seconds = max(20, shard_timeout - 10)     # size shards for the window that is really on offer
     global STATE
@@ -1346,16 +1381,35 @@ def main(argv):
             for f in todo:
                 if time.time() - started > budget:
                     break
-                result = _run([f], MEASURE_TIMEOUT)
+                # The limit is what is actually LEFT in this window, not a constant.
+                #
+                # Measured 2026-12-11: three windows in a row (b654-b656) passed preflight, started a
+                # measurement and died at their own timeout with no "measure:" line and no record. The limit
+                # was a fixed 95s while preflight had already spent ~19s of a 112s window, so the run's own
+                # kill landed after the window's and the window went first - and a window that dies cannot
+                # record anything, so the next window retried the same file. It is the rule shards already
+                # follow (see _shard_timeout): a step allowed to outlive its window takes the window with it.
+                left = window - 20 - (time.time() - started)
+                if left < 15:
+                    print(f"measure: {os.path.basename(f)} not started - {left:.0f}s left in this window, "
+                          f"too little to measure anything honestly", flush=True)
+                    break
+                limit = min(measure_limit, left)
+                # named before the run, so a window that dies has said what it was on
+                print(f"measure: {os.path.basename(f)} starting (limit {limit:.0f}s of the {left:.0f}s left)",
+                      flush=True)
+                result = _run([f], limit)
                 if result is None:
                     # heavier than one window: record it as at least that heavy, so the planner gives it a
                     # shard of its own and the shard splits by test id when it runs
                     state.setdefault("durations", {})[f] = {"seconds": float(SHARD_TIMEOUT),
                                                             "hash": _hash(f), "heavy": True,
                                                             "placeholder": True, "unmeasurable": True,
+                                                            "measured_limit": round(limit, 1),
                                                             "key_parts": [list(kp) for kp in _key_parts(f)]}
                     _save(state)
-                    print(f"measure: {os.path.basename(f)} is heavier than one window ({MEASURE_TIMEOUT}s+)")
+                    print(f"measure: {os.path.basename(f)} did not return in {limit:.0f}s - recorded "
+                          f"unmeasurable with that limit, and the planner gives it a shard of its own")
                     continue
                 state.setdefault("durations", {})[f] = {"seconds": round(max(1.0, result["seconds"]), 1),
                                                         "hash": _hash(f),
