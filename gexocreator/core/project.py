@@ -47,6 +47,21 @@ class Project:
     backend: str = ""              # which backend made it: gemini (real) | stand-in (offline mock)
     created: float = field(default_factory=time.time)
 
+    def stage_claim(self) -> str:
+        """The stage the app may SHOW, which is the stored one only while the disk still supports it.
+
+        Measured 2026-12-12 on the projects screen: a project whose video file had been deleted still read
+        "Video ready", and the resume card stayed hidden because the stage said the work was done, so the user
+        opened it and there was nothing to watch. A stage is a claim about files, so it is checked against
+        them - the stored stage stays as it is, so a re-render or a restore of the file brings the claim back
+        without anything having to be repaired by hand.
+        """
+        if self.stage == "video":
+            v = self.video_path
+            if not v or not os.path.exists(v):
+                return "voice"
+        return self.stage
+
     def video_for(self, aspect: str) -> str:
         """The file to publish at this aspect: a variant when one was rendered, else the main video."""
         v = (self.variants or {}).get(aspect)

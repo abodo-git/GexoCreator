@@ -638,7 +638,7 @@ def main(page: ft.Page):
                                     # so it wrapped and the separator was left alone at the end of the line.
                                     # The value says what it is ("Video ready"), and without the label the
                                     # whole line fits on one line at 360.
-                                    subtitle=ft.Text(dots(L("stage_" + p.stage),
+                                    subtitle=ft.Text(dots(L("stage_" + p.stage_claim()),
                                                           isolate(dots(p.lang, p.aspect), ui_rtl))
                                                      + (DOT + L("stand_in_badge") if p.backend == "stand-in" else "")),
                                     leading=(ft.Image(src=shot, width=76, height=44, fit=ft.BoxFit.COVER,
@@ -1065,7 +1065,7 @@ def main(page: ft.Page):
                                            spacing=8),
                                     padding=CARD_PAD, border_radius=10,
                                     bgcolor=ft.Colors.with_opacity(0.14, ft.Colors.RED_400)))
-        if p.stage != "video":
+        if p.stage_claim() != "video":
             # a run that was closed or that failed mid-way lands here, with one tap to finish it
             top.append(ft.Container(ft.Column([ft.Text(L("resume_hint"), size=12),
                                                ft.Row([ft.FilledButton(L("continue"), icon=ft.Icons.PLAY_ARROW,
