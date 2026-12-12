@@ -1467,10 +1467,22 @@ def main(argv):
                 if result is None:
                     # heavier than one window: record it as at least that heavy, so the planner gives it a
                     # shard of its own and the shard splits by test id when it runs
+                    # the record has to answer "what happened here" a month later, not just "unmeasurable":
+                    # a real attempt ran, at this limit, on this tree, at this time. And if the file is run
+                    # in split parts, the number the planner uses is the SUM of those parts - a bound, not a
+                    # measurement - and the record says which of the two it is standing on.
+                    split_parts = sum(len(p) for rec in (state.get("split") or {}).values()
+                                      for p in getattr(rec, "parts", [])) if state.get("split") else 0
                     state.setdefault("durations", {})[f] = {"seconds": float(SHARD_TIMEOUT),
                                                             "hash": _hash(f), "heavy": True,
                                                             "placeholder": True, "unmeasurable": True,
                                                             "measured_limit": round(limit, 1),
+                                                            "attempted_at": _now(), "attempted_tree": key,
+                                                            "sizing_basis": "no measurement returned; sized at "
+                                                                            "the cap (when the file is run in "
+                                                                            "split parts, their sum is a bound, "
+                                                                            "not a measurement)",
+                                                            "split_parts_seen": split_parts or None,
                                                             "key_parts": [list(kp) for kp in _key_parts(f)]}
                     _save(state)
                     print(f"measure: {os.path.basename(f)} did not return in {limit:.0f}s - recorded "
