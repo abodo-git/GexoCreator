@@ -1706,8 +1706,13 @@ def main(page: ft.Page):
             try:
                 done = scheduler.run_due(OUT)
                 if done:
-                    # say what happened, not just that something did: an export still needs him to post it
-                    snack(L("reminded") if done[-1].get("happened") == "reminded" else L("done"))
+                    # say what happened, not just that something did: an export still needs him to post it,
+                    # and a pack with no video in it needs him to know that before he goes looking for it
+                    happened = done[-1].get("happened")
+                    if happened == "reminded_incomplete":
+                        snack(L("warn_video"))
+                    else:
+                        snack(L("reminded") if happened == "reminded" else L("done"))
             except Exception:
                 pass
     if not os.environ.get("GEXO_NO_TICKER"):   # tests drive the app without the background poller
