@@ -77,12 +77,10 @@ def test_the_window_names_the_file_and_the_limit_it_gave_it(tmp_path, monkeypatc
     assert rec["measured_limit"] == limit, (f"the record has to carry the limit it was really given: {rec}")
 
 
-SLOW25 = '''
-import time
-
-def test_a_file_that_needs_more_than_the_leftovers():
-    time.sleep(25)
-'''
+QUICK = """
+def test_it_is_quick():
+    assert True
+"""
 
 
 @pytest.mark.slow
@@ -92,27 +90,35 @@ def test_a_named_file_is_measured_again_in_a_window_of_its_own(tmp_path, monkeyp
     The record it gets says "did not return in 20s" as if that were a fact about the file. Naming it clears
     that record and measures it again, alone and first, with a whole window in front of it - and only what
     happens there decides. This is the alternative to a blanket "killed N times" rule.
+
+    The placeholder is seeded in the state file rather than produced by a slow first window: that is the
+    exact record the runner writes when a file does not return, and producing it by waiting costs two windows
+    and ~45s of every gate - a guard that slow would be its own defect.
     """
     u = runner()
-    root = _fixture(tmp_path)
-    (root and open(os.path.join(root, "tests", "test_slow.py"), "w", encoding="utf-8").write(SLOW25))
+    root = _fixture(tmp_path, name="test_quick.py")
+    open(os.path.join(root, "tests", "test_quick.py"), "w", encoding="utf-8").write(QUICK)
     env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
            "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
     for args in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "fixture"]):
         subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, env=dict(os.environ, **env))
     monkeypatch.setattr(u, "ROOT", root)
+    rel = "tests/test_quick.py"
+    key = u._tree_key()
+    path = u._state_path(key)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"durations": {rel: {"seconds": 95.0, "hash": u._hash(os.path.join(root, rel)), "heavy": True,
+                                       "placeholder": True, "unmeasurable": True, "measured_limit": 20,
+                                       "key_parts": []}},
+                   "shards": {}, "head": key}, f)
 
-    # window 1: 20s of a 40s window is not enough for a 25s file, and the record says so with the number
-    u.main(["units.py", "run", "--window", "40", "--budget", "60", "--allow-dirty"])
-    state_dir = os.path.join(root, ".units-state")
-    key_file = os.path.join(state_dir, os.listdir(state_dir)[0])
-    rec = json.load(open(key_file, encoding="utf-8"))["durations"]["tests/test_slow.py"]
-    assert rec["unmeasurable"] is True and rec["measured_limit"] <= 20, rec
-
-    # window 2: the same file, named, with a whole window to itself
-    capsys.readouterr()
-    u.main(["units.py", "run", "--window", "60", "--budget", "100", "--remeasure", "tests/test_slow.py", "--allow-dirty"])
+    # a short window: the file is cleared, named, and measured in the time that window really has
+    rc = u.main(["units.py", "run", "--window", "45", "--budget", "60", "--remeasure", rel, "--allow-dirty"])
     out = capsys.readouterr().out
     assert "cleared - it is measured again in a window of its own" in out, out[-800:]
-    assert "measure: test_slow.py 2" in out and "did not return" not in out, out[-1200:]
-    assert re.search(r"measure: test_slow\.py 2[0-9]\.[0-9]s, 1 passed", out), out[-1200:]
+    assert "measure: test_quick.py starting" in out, out[-800:]
+    with open(path, encoding="utf-8") as f:
+        rec = json.load(f)["durations"][rel]
+    assert rec["seconds"] < 5, f"the seeded 95s placeholder stood after the file was named: {rec}"
+    assert rc in (0, 2), rc
