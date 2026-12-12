@@ -588,7 +588,10 @@ def main(page: ft.Page):
             rows.append(ft.ListTile(title=head, subtitle=sub, dense=True,
                                     leading=ft.Icon(ft.Icons.ERROR_OUTLINE if is_failed else ft.Icons.SCHEDULE),
                                     trailing=ft.IconButton(ft.Icons.CLOSE, tooltip=L("cancel"), on_click=cancel)))
-        return ft.Column([ft.Text(dots(L("scheduled_queue"), str(len(items))), weight=ft.FontWeight.BOLD)] + rows,
+        # the number counts the rows the section shows, not one kind of row in it: a header reading
+        # "Scheduled · 0" above a section holding one failed row is a number bound to a different quantity
+        # than the one its label names
+        return ft.Column([ft.Text(dots(L("scheduled_queue"), str(len(rows))), weight=ft.FontWeight.BOLD)] + rows,
                          spacing=0, tight=True)
 
     def projects_view():

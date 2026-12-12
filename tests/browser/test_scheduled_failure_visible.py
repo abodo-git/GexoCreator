@@ -57,6 +57,15 @@ def test_a_failed_scheduled_post_is_still_on_the_screen_after_a_reload(app_facto
         f"the failure row is {row['h']}px - past the three-line density, so it is growing the section: "
         f"{row['label'][:120]}")
     assert row["w"] <= 360, (row["w"], row["label"][:80])
+    # the header's number has to count what the section shows, not one kind of row in it: "Scheduled · 0" above
+    # a section holding one row is a number bound to a different quantity than the one its label names
+    header = [n for n in a.nodes() if n["label"] and n["label"].strip().startswith("مجدول")]
+    assert header, [n["label"] for n in a.nodes() if n["label"]][:12]
+    numbers = [int(x) for x in _flat(header[0]["label"]).replace("·", " ").split() if x.isdigit()]
+    assert numbers and numbers[0] == 1, (
+        f"the section header reads {header[0]['label']!r} while the section shows one row - the count is not "
+        f"the rows the user can see")
+
     # nothing else was pushed off the screen by the new row
     off = [n for n in a.nodes() if n["label"] and n["y"] + n["h"] > 800 and n["h"] < 800]
     assert not off, f"rows pushed past the bottom of a 360x800 screen: {[(n['label'][:40], n['y'], n['h']) for n in off[:4]]}"
