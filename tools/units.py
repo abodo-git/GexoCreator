@@ -1685,11 +1685,22 @@ def main(argv):
             # the clock is not the only question: a shard started with less window left than it needs is a
             # shard whose work is thrown away, and a window that dies records nothing at all
             left = window - measure_reserve - (time.time() - started)
-            start, allowance, why = window_gives_shard(left, shard_need(state, group), shard_timeout)
-            if not start:
-                print(f"units: shard {i}/{len(groups)} deferred to a fresh window - {why} - NOT RUN, "
-                      f"not a pass")
-                break
+            # A shard that is already done is skipped, never deferred: its measured cost can sit above what
+            # is left in a window and deferring it would hold the whole gate behind work that is finished.
+            # Measured 2026-12-12 22:07: shard 4 was green and needed 89.8s, and the loop deferred it on
+            # every window from the top, 4 of 8 green, doing nothing - the gate could never close.
+            if not _group_green(state, store, group):
+                start, allowance, why = window_gives_shard(left, shard_need(state, group), shard_timeout)
+                if not start:
+                    # A shard that cannot fit even a window with nothing spent in it is not a candidate for a
+                    # fresh window: it is too big to run whole, and the run's own timeout is what splits it.
+                    fresh = window_gives_shard(window - measure_reserve, shard_need(state, group), shard_timeout)
+                    if fresh[0]:
+                        print(f"units: shard {i}/{len(groups)} deferred to a fresh window - {why} - "
+                              f"NOT RUN, not a pass")
+                        break
+                    print(f"units: shard {i}/{len(groups)} is bigger than any window - {why} - running it "
+                          f"anyway, so its own timeout is what splits it")
             if not ensure(group, f"shard {i}/{len(groups)}"):
                 print(f"units: budget spent, shard {i} of {len(groups)} still to run")
                 break

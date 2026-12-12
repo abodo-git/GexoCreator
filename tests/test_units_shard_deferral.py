@@ -118,3 +118,43 @@ def test_a_deferred_shard_is_not_recorded_as_a_pass_and_runs_in_a_fresh_window(t
     state = _state(root, key)
     assert u._key([big]) in state["shards"].get(key, {}), "the shard never recorded its result in the fresh window"
     assert "2 passed, 0 failed" in out or "the whole suite" in out, out[-2000:]
+
+
+def test_a_green_shard_is_skipped_and_never_deferred(tmp_path, monkeypatch, capsys):
+    """A finished shard whose cost sits above what a window has left must not hold the gate behind itself.
+
+    Measured 2026-12-12 22:07 (log /tmp/u1007.log): shard 4 was green and needed 89.8s, and the deferral
+    rule deferred it from the top of every window - "4 of 8 green", nothing run, 95ms, forever. The gate
+    could never close. A shard that is already done is skipped before the window is asked anything.
+
+    The window here is spent by the shard in front, so what is left cannot hold the finished one: without the
+    skip the run ends rc=2 on a deferral of work that is already recorded.
+    """
+    u = runner()
+    root = _repo(tmp_path)
+    monkeypatch.setattr(u, "ROOT", str(root))
+    monkeypatch.setattr(u, "STATE_DIR", ".units-state")
+    key, fast, big = _seed(u, root)
+    monkeypatch.setattr(u, "_run", lambda group, timeout: _passing(3.0 if group == [fast] else 30.0))
+    assert u.main(["units.py", "run", "--window", "108", "--budget", "60", "--allow-dirty"]) == 0
+    capsys.readouterr()
+
+    # the big shard stays green; the fast one is un-recorded again, and in this window it spends the clock
+    state = _state(root, key)
+    state["shards"][key].pop(u._key([fast]))
+    # a real measurement, not the share the first run wrote: nothing is re-measured in this window, so the
+    # fake's clock is spent by the shard and not by a measurement of it
+    state["durations"][fast] = {"seconds": 3.0, "hash": u._hash(fast)}
+    with open(str(root / ".units-state" / f"{key}.json"), "w", encoding="utf-8") as f:
+        json.dump(state, f)
+
+    def spends_the_window(group, timeout):
+        if group == [fast]:
+            time.sleep(30)
+        return _passing(3.0 if group == [fast] else 30.0)
+
+    monkeypatch.setattr(u, "_run", spends_the_window)
+    rc = u.main(["units.py", "run", "--window", "70", "--budget", "60", "--allow-dirty"])
+    out = capsys.readouterr().out
+    assert "deferred" not in out, f"a green shard was deferred instead of skipped: {out[-2000:]}"
+    assert rc == 0, f"a finished gate ended rc={rc}: {out[-2000:]}"
