@@ -1721,6 +1721,9 @@ def ticker_says(happened):
     """
     if happened == "reminded_incomplete":
         return "warn_video"
+    if happened == "failed":
+        # the queue recorded why; the word for a post that happened is not the word for one that did not
+        return "schedule_failed"
     return "reminded" if happened == "reminded" else "done"
 
 
