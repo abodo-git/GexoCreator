@@ -538,11 +538,16 @@ def main(page: ft.Page):
     # ---------- views
     def scheduled_section():
         """Pending posts the background poller will publish, with a way to cancel one."""
-        items = [i for i in scheduler.load() if i.get("status") == "pending"]
-        if not items:
+        queued = scheduler.load()
+        items = [i for i in queued if i.get("status") == "pending"]
+        # a failure stays here until the user dismisses it: announced once by the ticker and then gone is half
+        # a fix, because he reads it while doing something else and comes back to a section that looks clean
+        failed = [i for i in queued if i.get("status") == "failed"]
+        if not items and not failed:
             return ft.Container()
         rows = []
-        for it in items:
+        for it in items + failed:
+            is_failed = it.get("status") == "failed"
             pid = it.get("platform", "")
             name = platform_name(st["lang"], pid)
             title = it.get("title") or ""
@@ -563,9 +568,12 @@ def main(page: ft.Page):
             # promise made when he pressed Schedule: the row is read at a moment, and if he links the account
             # before the time comes the post goes out, so a row still saying "reminder" would be promising an
             # export that will not happen.
-            kind_row = ft.Row([dir_text(when, ui_rtl), ft.Text("·"),
-                               dir_text(L("kind_post" if manager.is_linked(pid) else "kind_remind_row"), ui_rtl)],
-                              spacing=6, tight=True)
+            # a failed row carries the failure and nothing else on that line: the date it was due has passed,
+            # and beside the sentence it squeezed to a single character at 360px
+            kind_row = (ft.Row([dir_text(L("schedule_failed"), ui_rtl)], spacing=6, tight=True) if is_failed
+                        else ft.Row([dir_text(when, ui_rtl), ft.Text("·"),
+                                     dir_text(L("kind_post" if manager.is_linked(pid) else "kind_remind_row"),
+                                              ui_rtl)], spacing=6, tight=True))
             if wide_screen():
                 head = ft.Row([dir_text(title, ui_rtl), ft.Text("·"), dir_text(name, ui_rtl)], spacing=6, tight=True)
                 sub = kind_row
@@ -578,7 +586,7 @@ def main(page: ft.Page):
                 sub = ft.Column([dir_text(name, ui_rtl, no_wrap=True, max_lines=1,
                                           overflow=ft.TextOverflow.ELLIPSIS), kind_row], spacing=0, tight=True)
             rows.append(ft.ListTile(title=head, subtitle=sub, dense=True,
-                                    leading=ft.Icon(ft.Icons.SCHEDULE),
+                                    leading=ft.Icon(ft.Icons.ERROR_OUTLINE if is_failed else ft.Icons.SCHEDULE),
                                     trailing=ft.IconButton(ft.Icons.CLOSE, tooltip=L("cancel"), on_click=cancel)))
         return ft.Column([ft.Text(dots(L("scheduled_queue"), str(len(items))), weight=ft.FontWeight.BOLD)] + rows,
                          spacing=0, tight=True)
