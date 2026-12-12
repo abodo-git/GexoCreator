@@ -34,8 +34,9 @@ def test_a_scheduled_post_that_failed_is_not_announced_as_done(tmp_path):
 
 
 def test_the_failure_sentence_exists_in_both_languages():
+    """The sentence the ticker picks has to be a sentence, in both languages, and not the key itself."""
     from gexocreator.core.i18n import t
     en, ar = t("en", "schedule_failed"), t("ar", "schedule_failed")
-    assert en and en != "schedule_failed", en
+    assert en == "The scheduled post failed - open the project to see why", en
     assert ar and ar != "schedule_failed", ar
     assert en != ar, "the Arabic sentence is missing and fell back to the English one"
