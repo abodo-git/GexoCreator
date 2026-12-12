@@ -1290,6 +1290,13 @@ def main(argv):
     measure_limit = MEASURE_TIMEOUT
     if "--measure-limit" in argv:
         measure_limit = float(argv[argv.index("--measure-limit") + 1])
+    # A measurement-only window: it measures and stops, and it never plans or runs a shard. Named for what it
+    # is for so every log line says which kind of window it was, and so a shard run cannot borrow it: the
+    # shard timeout is computed from the window and never from this, and this path returns before any shard
+    # is planned. It exists because a 95s browser file cannot be measured in a window that also holds a 20s
+    # preflight and a 20s reserve for the shards that follow - five files had stopped being measurable at all.
+    measure_only = "--measure-only" in argv
+    measure_reserve = 8 if measure_only else 20      # no shard phase follows, so less is held back
     shard_timeout = _shard_timeout(window)
     target_seconds = max(20, shard_timeout - 10)     # size shards for the window that is really on offer
     global STATE
@@ -1362,10 +1369,23 @@ def main(argv):
     if cmd == "run":
         # before anything is measured: a red runner is a lost hour, not a red shard
         preflight_began = time.time()
-        ok, detail = runner_preflight()
-        preflight_spent = time.time() - preflight_began
+        cached = (state.get("preflight") or {})
+        if cached.get("key") == key:
+            # the runner's own tests are part of the tree, so a green for this tree key is a green for these
+            # files: re-running them costs 20s of every window, which is most of a browser file
+            ok = True
+            detail = (f"preflight: already checked on tree {key} at {cached.get('at')} - not re-run "
+                      f"(the tree key covers the runner tests it ran)")
+            spent = preflight_began - window_started      # this window spent nothing on it
+        else:
+            ok, detail = runner_preflight()
+            spent = time.time() - window_started
+            if ok:
+                state["preflight"] = {"key": key, "at": _now(),
+                                      "seconds": round(time.time() - preflight_began, 1)}
+                _save(state)
         # the shards are sized for the window that is really left, not the one the call asked for
-        shard_timeout = _shard_timeout(window, preflight_spent + (preflight_began - window_started))
+        shard_timeout = _shard_timeout(window, spent)
         target_seconds = max(20, shard_timeout - 10)
         if ok and detail:
             print("units: " + detail)
@@ -1434,7 +1454,7 @@ def main(argv):
                 # kill landed after the window's and the window went first - and a window that dies cannot
                 # record anything, so the next window retried the same file. It is the rule shards already
                 # follow (see _shard_timeout): a step allowed to outlive its window takes the window with it.
-                left = window - 20 - (time.time() - started)
+                left = window - measure_reserve - (time.time() - started)
                 if left < 15:
                     print(f"measure: {os.path.basename(f)} not started - {left:.0f}s left in this window, "
                           f"too little to measure anything honestly", flush=True)
@@ -1472,6 +1492,10 @@ def main(argv):
             if left:
                 print(f"units: {len(left)} file(s) still to measure before any shard can be sized")
                 return 2
+            if measure_only:
+                # measured, and nothing else: a measurement window reports measurements and no shard verdict
+                print("units: measurement-only window - measured, no shard was planned or run here")
+                return 0
             # The partition was cut from guesses; with real numbers it is rebuilt ONCE. The flag, not "no
             # file is left to measure", is what decides: that condition is true on every later window too, so
             # reading it rebuilt the partition every window, moved files between groups, and changed their

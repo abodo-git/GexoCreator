@@ -182,3 +182,67 @@ def test_a_shard_is_sized_for_the_window_that_is_left_after_preflight(tmp_path):
     assert "shard 1/" in out or "did not fit" in out, (
         "the window died without ever naming a shard: the shard timeout was sized for the whole window, not "
         f"for what preflight left of it. Output was: {out[-900:]}")
+
+
+SLOW_25 = '''
+import time
+
+def test_a_file_no_ordinary_window_can_hold():
+    time.sleep(25)
+'''
+
+
+@pytest.mark.slow
+def test_a_measurement_only_window_can_measure_what_a_shard_window_cannot(tmp_path, monkeypatch, capsys):
+    """Five browser files stopped being measurable at all: 95s each, against a window that holds a 20s
+    preflight and a 20s reserve for the shards that follow. A measurement-only window measures, holds back
+    less because no shard follows, and runs no shard - so a shard run cannot borrow it either.
+    """
+    u = runner()
+    root = _fixture(tmp_path, name="test_slow.py")
+    open(os.path.join(root, "tests", "test_slow.py"), "w", encoding="utf-8").write(SLOW_25)
+    env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+    for args in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "fixture"]):
+        subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, env=dict(os.environ, **env))
+    monkeypatch.setattr(u, "ROOT", root)
+
+    # 40s window: an ordinary window gives this 25s file 20s and calls it unmeasurable
+    rc = u.main(["units.py", "run", "--window", "40", "--budget", "60", "--allow-dirty"])
+    out = capsys.readouterr().out
+    assert "did not return in 20s" in out, out[-600:]
+
+    # the same file in a measurement-only window of the same size: 32s of it, and it fits
+    u.main(["units.py", "run", "--window", "40", "--budget", "60", "--allow-dirty",
+            "--remeasure", "tests/test_slow.py", "--measure-only"])
+    out = capsys.readouterr().out
+    assert "measurement-only window" in out, out[-800:]
+    assert "measure: test_slow.py 2" in out and "did not return" not in out, out[-800:]
+    assert "shard 1/" not in out and "shard(s) from" not in out, (
+        f"a measurement window planned or ran a shard: {out[-800:]}")
+    state_dir = os.path.join(root, ".units-state")
+    state = json.load(open(os.path.join(state_dir, os.listdir(state_dir)[0]), encoding="utf-8"))
+    rec = state["durations"]["tests/test_slow.py"]
+    assert rec.get("unmeasurable") is not True and rec["seconds"] >= 24, rec
+
+
+@pytest.mark.slow
+def test_a_green_preflight_is_not_re_run_on_the_same_tree(tmp_path, monkeypatch, capsys):
+    """The runner's own tests cost ~20s of every window and are part of the tree, so a green for this tree
+    key is a green for these files. It is cached against the key, and a different tree runs it again."""
+    u = runner()
+    root = _fixture(tmp_path, name="test_units_self.py")
+    open(os.path.join(root, "tests", "test_units_self.py"), "w", encoding="utf-8").write(
+        "\ndef test_the_runners_own_test():\n    assert True\n")
+    env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+    for args in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "fixture"]):
+        subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, env=dict(os.environ, **env))
+    monkeypatch.setattr(u, "ROOT", root)
+    u.main(["units.py", "run", "--window", "40", "--budget", "1", "--allow-dirty"])
+    out = capsys.readouterr().out
+    assert "preflight: the runner's own tests ran and passed" in out, out[-600:]
+    u.main(["units.py", "run", "--window", "40", "--budget", "1", "--allow-dirty"])
+    out = capsys.readouterr().out
+    assert "already checked on tree" in out, out[-600:]
+    assert "the runner's own tests ran and passed" not in out, out[-600:]
