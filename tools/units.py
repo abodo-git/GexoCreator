@@ -1578,6 +1578,20 @@ def main(argv):
                 return True
             if plan == "out-of-time":
                 return False
+            # What the window can still give THIS shard, not the cap. The cap is what a window with nothing
+            # spent in it can hold; by the time the third shard runs, the window has less, and a shard given
+            # the cap runs past the window's own kill - taking the summary and the verdict with it.
+            # Measured 2026-12-12 22:01 (/tmp/u1004.log): the last shard overran its measurement by 19s, the
+            # next was correctly deferred, and the accounting then ran past the 112s kill: the run lost its
+            # verdict line and the window was recorded as killed. A step may not outlive its window, and the
+            # shard's timeout is the step.
+            grant = min(float(shard_timeout),
+                        window - measure_reserve - (time.time() - started) - WINDOW_CLEANUP)
+            if grant < MIN_SHARD:
+                print(f"units: {label} deferred to a fresh window - {grant:.0f}s left in this window is not "
+                      f"a shard (under {MIN_SHARD}s) - NOT RUN, not a pass")
+                return False
+            grant = int(grant)
             if plan == "drop-split":
                 whole = _whole_measurement(state, group)
                 boot = _boot_seconds(state)
@@ -1599,7 +1613,7 @@ def main(argv):
                 state["split"].pop(_key(group), None)
                 _save(state)
                 print(_stale_split_line(label, group[0]))
-            result = _run(group, shard_timeout)
+            result = _run(group, grant)
             if result is None:
                 kids = None
                 if len(group) > 1:
@@ -1624,9 +1638,9 @@ def main(argv):
                     state.setdefault("split", {})[_key(group)] = SplitRecord(
                         kids, _group_population(state, group))
                     _save(state)
-                    print(_timeout_split_line(label, shard_timeout, len(kids)))
+                    print(_timeout_split_line(label, grant, len(kids)))
                     return all(ensure(kid, label + "." + str(i)) for i, kid in enumerate(kids, 1))
-                print(f"{label}: {group[0]} did not fit {shard_timeout}s and has nothing to split - run it by hand")
+                print(f"{label}: {group[0]} did not fit {grant}s and has nothing to split - run it by hand")
                 return False
             want = _expected(state, group)
             result["expected"] = want
