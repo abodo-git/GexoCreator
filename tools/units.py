@@ -50,6 +50,8 @@ def _state_path(key, browser=False):
 GLOB = "test_*.py"          # which suite: the unit files by default, the browser files with --browser
 SHARD_SECONDS = 100         # what one shard is aimed at, comfortably inside a 120 s call
 SHARD_TIMEOUT = 95          # the most a shard is ever allowed, whatever window it was given
+WINDOW_CLEANUP = 2          # seconds held back after a shard for saving its result and printing the plan
+MIN_SHARD = 20              # below this a shard cannot honestly run one file, so it is not started
                             # the call cap here is 120 s: a shard that timed out at 112 left no room for
                             # the summary, so the whole call looked empty.
 WINDOW = 110                # seconds this call has, minus what the summary needs. --window lowers it.
@@ -577,6 +579,48 @@ def _shard_timeout(window, spent=0.0):
     shard line at all, because a 93s shard could not finish inside the 88s the window had left. The same rule
     as the measurement limit, one layer down."""
     return int(max(20, min(SHARD_TIMEOUT, window - 15 - spent)))
+
+
+def shard_need(state, group):
+    """What this shard is expected to take, in seconds, or None when nothing measured it.
+
+    A file that never returned inside the cap has no expected cost: the only way to learn is to attempt it,
+    and that attempt is what splits it. A part of a file has no measurement of its own - its file's number
+    says nothing about which tests the part holds - so a part is unmeasured too, not free."""
+    total = 0.0
+    for item in group:
+        if "::" in item:
+            return None
+        rec = (state.get("durations") or {}).get(item) or {}
+        if rec.get("placeholder") or not rec.get("seconds"):
+            return None
+        total += float(rec["seconds"])
+    return total
+
+
+def window_gives_shard(left, need, shard_timeout, cleanup=WINDOW_CLEANUP):
+    """Whether the window can hold this shard, and the allowance it would get. Returns (start, allowance, why).
+
+    The clock alone is not the question. Measured 2026-12-12 20:15 (log /tmp/mb16.log): window 108, budget
+    100 - shard 2 went green at 70.4s, then shard 3 STARTED at elapsed 90s with 18s of window left against an
+    88s allowance. The window died at its own timeout, shard 3's work was thrown away, and the next window
+    could only say "killed by signal 15, which is the window's timeout - NOT RUN". A step may not outlive its
+    window: the measurement limit, the killed run's pipe and the shard timeout all follow that rule already.
+
+    So the allowance is what is really on offer - what is left, less the cleanup after it - never the cap.
+    A shard whose measured cost does not fit that allowance is deferred to a fresh window instead of being
+    started and killed. It is not recorded: no result is written for it, so the run ends "NOT a full pass"
+    with a non-zero code, and the next window runs it from the top of its own clock."""
+    allowance = min(float(shard_timeout), float(left) - float(cleanup))
+    if allowance < MIN_SHARD:
+        return False, allowance, (f"{left:.0f}s of window left, less the {cleanup}s cleanup, is not a shard "
+                                  f"(under {MIN_SHARD}s)")
+    if need is None:
+        return True, allowance, f"nothing measured it; the window gives it {allowance:.0f}s"
+    if float(need) > allowance:
+        return False, allowance, (f"it needs {float(need):.1f}s and the {left:.0f}s left of this window can "
+                                  f"give it {allowance:.1f}s")
+    return True, allowance, f"it needs {float(need):.1f}s and the window gives it {allowance:.1f}s"
 
 
 def _key(group):
@@ -1638,6 +1682,14 @@ def main(argv):
             return result["returncode"] == 0
 
         for i, group in enumerate(groups, 1):
+            # the clock is not the only question: a shard started with less window left than it needs is a
+            # shard whose work is thrown away, and a window that dies records nothing at all
+            left = window - measure_reserve - (time.time() - started)
+            start, allowance, why = window_gives_shard(left, shard_need(state, group), shard_timeout)
+            if not start:
+                print(f"units: shard {i}/{len(groups)} deferred to a fresh window - {why} - NOT RUN, "
+                      f"not a pass")
+                break
             if not ensure(group, f"shard {i}/{len(groups)}"):
                 print(f"units: budget spent, shard {i} of {len(groups)} still to run")
                 break
