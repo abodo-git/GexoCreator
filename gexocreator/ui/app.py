@@ -1706,17 +1706,22 @@ def main(page: ft.Page):
             try:
                 done = scheduler.run_due(OUT)
                 if done:
-                    # say what happened, not just that something did: an export still needs him to post it,
-                    # and a pack with no video in it needs him to know that before he goes looking for it
-                    happened = done[-1].get("happened")
-                    if happened == "reminded_incomplete":
-                        snack(L("warn_video"))
-                    else:
-                        snack(L("reminded") if happened == "reminded" else L("done"))
+                    snack(L(ticker_says(done[-1].get("happened"))))
             except Exception:
                 pass
     if not os.environ.get("GEXO_NO_TICKER"):   # tests drive the app without the background poller
         threading.Thread(target=ticker, daemon=True).start()
+
+
+def ticker_says(happened):
+    """Which sentence the poller says when an item fires, as an i18n key.
+
+    A function so a test can hold it: the wording is user-visible, and an export that has nothing to post is
+    a different sentence from an export that is ready to post.
+    """
+    if happened == "reminded_incomplete":
+        return "warn_video"
+    return "reminded" if happened == "reminded" else "done"
 
 
 def run(**kw):

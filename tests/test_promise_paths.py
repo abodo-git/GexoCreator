@@ -113,6 +113,8 @@ CLASSIFIED = {
     ("gexocreator/publish/export.py", "export_pack"): "writes it into spec.json, the pack's own record",
     ("gexocreator/publish/export.py", "save_reminder"): "writes the reminder file (tested through reminder_ics)",
     ("gexocreator/ui/app.py", "main"): "the ticker is nested in it, and its references land here too",
+    ("gexocreator/ui/app.py", "ticker_says"): "picks the sentence the timer says (asserted in "
+                                              "test_scheduled_export_missing_video.py)",
 }
 
 

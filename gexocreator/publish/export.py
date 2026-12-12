@@ -159,10 +159,12 @@ def reminder_ics(project, platform_id, when: datetime.datetime) -> str:
     # this seam to promise a post that cannot happen (see tests/test_promise_paths.py).
     vid, _packed = pack_video(project, platform_id)
     if not vid or not os.path.exists(vid):
-        description = "DESCRIPTION:Export pack has no video file in it - there is nothing to post. Re-render " \
-                      "the project, then export again."
+        # folded like every other property: a long DESCRIPTION that ignores the 75-octet rule breaks the
+        # calendar file, which is how this line was caught (tests/test_publish.py)
+        description = _ics_line("DESCRIPTION", "Export pack has no video file in it - there is nothing to post. "
+                                               "Re-render the project, then export again.")
     else:
-        description = "DESCRIPTION:Export pack is ready. Upload the video and paste the caption."
+        description = _ics_line("DESCRIPTION", "Export pack is ready. Upload the video and paste the caption.")
     return "\r\n".join(["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//GexoCreator//EN", "BEGIN:VEVENT",
         f"UID:{project.id}-{platform_id}@gexocreator", f"DTSTAMP:{z(datetime.datetime.utcnow())}Z",
         f"DTSTART:{z(when)}", f"DTEND:{z(end)}", summary, description,

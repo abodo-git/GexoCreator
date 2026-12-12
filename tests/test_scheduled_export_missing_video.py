@@ -51,6 +51,15 @@ def test_a_scheduled_export_with_no_video_records_that_it_has_nothing_to_post(tm
         f"the record claims a plain reminder, which the app reads as 'exported, post it by hand': {it}")
 
 
+def test_the_sentence_the_timer_says_names_the_missing_video(tmp_path):
+    """The queue record is not enough: the snackbar is what he actually sees when it fires."""
+    from gexocreator.ui.app import ticker_says
+    it = _fire(tmp_path, video_exists=False)
+    assert ticker_says(it["happened"]) == "warn_video", it
+    assert ticker_says("reminded") == "reminded"
+    assert ticker_says("posted") == "done"
+
+
 def test_a_scheduled_export_with_its_video_still_reads_as_a_plain_reminder(tmp_path):
     """The guard beside it: a pack that has its video must not start claiming a problem it does not have."""
     it = _fire(tmp_path, video_exists=True)
