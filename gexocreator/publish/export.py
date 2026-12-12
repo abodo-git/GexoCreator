@@ -154,10 +154,18 @@ def reminder_ics(project, platform_id, when: datetime.datetime) -> str:
     z = lambda x: x.strftime("%Y%m%dT%H%M%S")
     end = when + datetime.timedelta(minutes=15)
     summary = _ics_line("SUMMARY", "Post '" + str(project.title) + "' on " + plat.name)
+    # The reminder rings at the hour he promised to post, so it is the last thing that tells him what to do.
+    # It said "Export pack is ready. Upload the video" for a pack with no video in it - the fourth path on
+    # this seam to promise a post that cannot happen (see tests/test_promise_paths.py).
+    vid, _packed = pack_video(project, platform_id)
+    if not vid or not os.path.exists(vid):
+        description = "DESCRIPTION:Export pack has no video file in it - there is nothing to post. Re-render " \
+                      "the project, then export again."
+    else:
+        description = "DESCRIPTION:Export pack is ready. Upload the video and paste the caption."
     return "\r\n".join(["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//GexoCreator//EN", "BEGIN:VEVENT",
         f"UID:{project.id}-{platform_id}@gexocreator", f"DTSTAMP:{z(datetime.datetime.utcnow())}Z",
-        f"DTSTART:{z(when)}", f"DTEND:{z(end)}", summary,
-        "DESCRIPTION:Export pack is ready. Upload the video and paste the caption.",
+        f"DTSTART:{z(when)}", f"DTEND:{z(end)}", summary, description,
         "BEGIN:VALARM", "TRIGGER:-PT0M", "ACTION:DISPLAY", "DESCRIPTION:GexoCreator reminder", "END:VALARM",
         "END:VEVENT", "END:VCALENDAR", ""])
 
