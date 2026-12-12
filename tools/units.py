@@ -567,10 +567,16 @@ def _count_ok(state, group, rec):
     return want is not None and _ran(rec) == want
 
 
-def _shard_timeout(window):
+def _shard_timeout(window, spent=0.0):
     """A shard may not outlive the window it runs in: a shard timeout longer than the window means the window
-    kills the run mid-shard and that shard's work is thrown away."""
-    return int(max(20, min(SHARD_TIMEOUT, window - 15)))
+    kills the run mid-shard and that shard's work is thrown away.
+
+    `spent` is what the window has already used before the shard starts - preflight, mostly. Without it the
+    reserve covers preflight only up to 15s, and the runner's own tests now take about 20s: measured
+    2026-12-12 at 08:02-08:06, three browser windows in a row built a 21-shard plan and died NOT RUN with no
+    shard line at all, because a 93s shard could not finish inside the 88s the window had left. The same rule
+    as the measurement limit, one layer down."""
+    return int(max(20, min(SHARD_TIMEOUT, window - 15 - spent)))
 
 
 def _key(group):
@@ -1355,7 +1361,12 @@ def main(argv):
 
     if cmd == "run":
         # before anything is measured: a red runner is a lost hour, not a red shard
+        preflight_began = time.time()
         ok, detail = runner_preflight()
+        preflight_spent = time.time() - preflight_began
+        # the shards are sized for the window that is really left, not the one the call asked for
+        shard_timeout = _shard_timeout(window, preflight_spent + (preflight_began - window_started))
+        target_seconds = max(20, shard_timeout - 10)
         if ok and detail:
             print("units: " + detail)
         if not ok:

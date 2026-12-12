@@ -13,7 +13,9 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
+import sys
 import time
 
 import pytest
@@ -122,3 +124,61 @@ def test_a_named_file_is_measured_again_in_a_window_of_its_own(tmp_path, monkeyp
         rec = json.load(f)["durations"][rel]
     assert rec["seconds"] < 5, f"the seeded 95s placeholder stood after the file was named: {rec}"
     assert rc in (0, 2), rc
+
+
+SLOW_PREFLIGHT = '''
+import time
+
+def test_the_runners_own_tests_take_a_while():
+    time.sleep(20)
+'''
+
+SHARD_WORK = '''
+import time
+
+def test_a_shard_that_needs_the_whole_window():
+    time.sleep(30)
+'''
+
+
+@pytest.mark.slow
+def test_a_shard_is_sized_for_the_window_that_is_left_after_preflight(tmp_path):
+    """Measured 2026-12-12 at 08:02-08:06: three browser windows in a row built a 21-shard plan and died NOT
+    RUN with no shard line at all, because a 93s shard cannot finish inside the 88s a 108s window has left
+    after a 20s preflight. The window goes first, the shard's work is thrown away, and the next window tries
+    the same shard again - the measurement wedge, one layer down.
+
+    Driven the way it happens: the runner is a real process with a real window, killed by its own timeout.
+    """
+    u = runner()
+    root = _fixture(tmp_path, name="test_work.py")
+    open(os.path.join(root, "tests", "test_work.py"), "w", encoding="utf-8").write(SHARD_WORK)
+    open(os.path.join(root, "tests", "test_units_slow.py"), "w", encoding="utf-8").write(SLOW_PREFLIGHT)
+    env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+    for args in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "fixture"]):
+        subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, env=dict(os.environ, **env))
+    # the runner finds its tree from its own path, so the copy lives in the fixture: same file, its own root
+    os.makedirs(os.path.join(root, "tools"), exist_ok=True)
+    shutil.copyfile(os.path.join(ROOT, "tools", "units.py"), os.path.join(root, "tools", "units.py"))
+    # already measured, so this window goes straight to the plan - the wedge was in the SHARD sizing
+    u.ROOT = root
+    key = u._tree_key()
+    path = u._state_path(key)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"durations": {"tests/test_work.py": {"seconds": 30.0,
+                                                        "hash": u._hash(os.path.join(root, "tests", "test_work.py"))},
+                                 "tests/test_units_slow.py": {"seconds": 20.0,
+                                                              "hash": u._hash(os.path.join(root, "tests", "test_units_slow.py"))}},
+                   "shards": {}, "head": key}, f)
+    # a 50s window: preflight takes 20 of it, so a shard may have 15s at most if the window is to survive
+    try:
+        out = subprocess.run([sys.executable, os.path.join(root, "tools", "units.py"), "run", "--window", "50",
+                              "--budget", "100", "--allow-dirty"],
+                             cwd=root, capture_output=True, text=True, timeout=50).stdout
+    except subprocess.TimeoutExpired as e:
+        out = (e.stdout or b"").decode() if isinstance(e.stdout, bytes) else (e.stdout or "")
+    assert "shard 1/" in out or "did not fit" in out, (
+        "the window died without ever naming a shard: the shard timeout was sized for the whole window, not "
+        f"for what preflight left of it. Output was: {out[-900:]}")
