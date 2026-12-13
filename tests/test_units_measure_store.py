@@ -72,3 +72,38 @@ def test_the_store_is_not_part_of_the_tree_key(tmp_path):
     """Writing a measurement must not move the key of the tree it was measured on."""
     u = runner()
     assert u._ignored(".measure-store.json")
+
+
+def test_a_measurement_from_another_environment_is_not_reused(tmp_path, monkeypatch):
+    """The same bytes on another browser, python or machine are a different number, not this one."""
+    u = runner()
+    root = _tree(tmp_path)
+    monkeypatch.setattr(u, "ROOT", str(root))
+    monkeypatch.setattr(u, "_store_path", lambda: str(tmp_path / "store.json"))
+    monkeypatch.setattr(u, "STATE", str(root / ".units-state" / "tree-new.json"))
+    path = "tests/test_one.py"
+    u._store_write(path, 12.5, u._hash(path), env="py3.9.1+x86_64+chrome100.0.0.1")
+
+    state = u._load()
+    assert path not in (state.get("durations") or {}), state.get("durations")
+
+
+def test_the_store_records_where_the_measurement_was_taken(tmp_path, monkeypatch):
+    u = runner()
+    root = _tree(tmp_path)
+    monkeypatch.setattr(u, "ROOT", str(root))
+    monkeypatch.setattr(u, "_store_path", lambda: str(tmp_path / "store.json"))
+    path = "tests/test_one.py"
+    u._store_write(path, 12.5, u._hash(path))
+    data = json.load(open(tmp_path / "store.json", encoding="utf-8"))
+    assert data[path]["env"] == u._env_signature(), data[path]
+    assert data[path]["env"].startswith("py"), data[path]
+
+
+def test_the_environment_names_the_browser_when_there_is_one():
+    """A browser measurement is a measurement of that browser; the signature has to say which."""
+    u = runner()
+    sig = u._env_signature()
+    assert "x86_64" in sig or "aarch64" in sig or "unknown" in sig, sig
+    if u._chrome_version():
+        assert "chrome" in sig, sig

@@ -21,6 +21,7 @@ import glob
 import hashlib
 import json
 import os
+import platform
 import re
 import signal
 import subprocess
@@ -227,6 +228,39 @@ def _store_path():
     return os.path.join(ROOT, ".measure-store.json")
 
 
+def _chrome_version():
+    """The browser's own version, read off the binary playwright installed.
+
+    A measurement of a browser test is a measurement of THIS Chrome on THIS machine: the same bytes on a
+    different browser build, window size or launch flag produce a different number, and a store that ignores
+    that seeds a real measurement taken somewhere else and reports it as if it were taken here.
+    """
+    patterns = ("/opt/google/chrome/chrome",
+                "~/.cache/ms-playwright/chromium-*/chrome-linux/chrome",
+                "~/.cache/ms-playwright/chromium_headless_shell-*/chrome-linux/headless_shell")
+    for pattern in patterns:
+        for exe in sorted(glob.glob(os.path.expanduser(pattern))):
+            try:
+                out = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=15)
+            except (OSError, subprocess.SubprocessError):
+                continue
+            # the version lands on stderr as often as stdout, and a launch warning lands beside it
+            text = f"{out.stdout} {out.stderr}"
+            found = re.search(r"\b(\d+\.\d+\.\d+\.\d+)\b", text)
+            if found:
+                return found.group(1)
+    return ""
+
+
+def _env_signature():
+    """What the environment contributes to a measurement, so a number can say where it was taken."""
+    chrome = _chrome_version()
+    parts = [f"py{platform.python_version()}", platform.machine() or "unknown"]
+    if chrome:
+        parts.append(f"chrome{chrome}")
+    return "+".join(parts)
+
+
 def _store_read():
     """What a file cost when it was last measured AT THESE EXACT BYTES, whatever tree that was.
 
@@ -245,10 +279,10 @@ def _store_read():
         return {}
 
 
-def _store_write(path, seconds, digest):
-    """Remember what these bytes cost. One entry per file, so the store cannot grow without bound."""
+def _store_write(path, seconds, digest, env=None):
+    """Remember what these bytes cost, and where. One entry per file, so the store cannot grow without bound."""
     store = _store_read()
-    store[path] = {"seconds": round(float(seconds), 1), "hash": digest}
+    store[path] = {"seconds": round(float(seconds), 1), "hash": digest, "env": env or _env_signature()}
     try:
         with open(_store_path(), "w", encoding="utf-8") as f:
             json.dump(store, f, indent=1, sort_keys=True)
@@ -263,10 +297,14 @@ def _seed_from_store(state):
     came from instead of presenting a measurement of these bytes as a measurement of this run.
     """
     store = _store_read()
+    here = _env_signature()
     seeded = 0
     for path, rec in store.items():
         digest = _hash(path)
         if not rec or rec.get("hash") != digest:
+            continue
+        if rec.get("env") != here:
+            # a number measured on another browser, python or machine is not a number measured here
             continue
         have = (state.get("durations") or {}).get(path) or {}
         if have.get("hash") == digest and not have.get("placeholder"):
