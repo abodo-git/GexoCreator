@@ -81,6 +81,10 @@ def test_a_deferred_shard_is_not_recorded_as_a_pass_and_runs_in_a_fresh_window(t
     root = _repo(tmp_path)
     monkeypatch.setattr(u, "ROOT", str(root))
     monkeypatch.setattr(u, "STATE_DIR", ".units-state")
+    # the registrations file is the repo's own, and these tests fabricate a complete pass: left alone, a
+    # unit-test id registered in tests/known_reds.json makes them go red for a stale registration that has
+    # nothing to do with what they measure. Measured 2026-12-13: one temporary entry took all three down.
+    monkeypatch.setattr(u, "KNOWN_REDS", str(tmp_path / "no_registrations.json"))
     key, fast, big = _seed(u, root)
 
     def slow_first_window(group, timeout):
@@ -134,6 +138,10 @@ def test_a_green_shard_is_skipped_and_never_deferred(tmp_path, monkeypatch, caps
     root = _repo(tmp_path)
     monkeypatch.setattr(u, "ROOT", str(root))
     monkeypatch.setattr(u, "STATE_DIR", ".units-state")
+    # the registrations file is the repo's own, and these tests fabricate a complete pass: left alone, a
+    # unit-test id registered in tests/known_reds.json makes them go red for a stale registration that has
+    # nothing to do with what they measure. Measured 2026-12-13: one temporary entry took all three down.
+    monkeypatch.setattr(u, "KNOWN_REDS", str(tmp_path / "no_registrations.json"))
     key, fast, big = _seed(u, root)
     monkeypatch.setattr(u, "_run", lambda group, timeout: _passing(3.0 if group == [fast] else 30.0))
     assert u.main(["units.py", "run", "--window", "108", "--budget", "60", "--allow-dirty"]) == 0

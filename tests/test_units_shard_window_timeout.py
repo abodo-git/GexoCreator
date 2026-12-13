@@ -76,6 +76,10 @@ def test_a_shard_is_given_the_time_the_window_has_and_not_the_cap(tmp_path, monk
     root = _repo(tmp_path)
     monkeypatch.setattr(u, "ROOT", str(root))
     monkeypatch.setattr(u, "STATE_DIR", ".units-state")
+    # the registrations file is the repo's own, and these tests fabricate a complete pass: left alone, a
+    # unit-test id registered in tests/known_reds.json makes them go red for a stale registration that has
+    # nothing to do with what they measure. Measured 2026-12-13: one temporary entry took all three down.
+    monkeypatch.setattr(u, "KNOWN_REDS", str(tmp_path / "no_registrations.json"))
     key, fast, big = _seed(u, root)
 
     given = []
