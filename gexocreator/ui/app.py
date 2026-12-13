@@ -34,6 +34,25 @@ def warning_sentence(check, lang, platform):
         key = "warn_tag"
     fields = {k: v for k, v in check.items() if k != "kind"}
     return t(lang, key).format(platform=platform, **fields)
+
+
+def export_line(status, checks, lang, platform):
+    """What the export line says, in the order a person reads it.
+
+    A pack with no video used to lead with the status word and append the warning: "Telegram: Exported - the
+    video file is missing, so this pack has nothing to post". Both halves are true, but the first word is the
+    claim, and a line that opens with a success is skimmed as one - the same shape as 4eff2f4, where a failed
+    scheduled item was announced as "Done" before its failure was mentioned. When the checks say there is
+    nothing to post, that fact leads and the status word follows it. A healthy pack is untouched: it still
+    leads with the status, with its warnings after it."""
+    checks = list(checks or [])
+    said = [warning_sentence(c, lang, platform) for c in checks]
+    nothing = [s for c, s in zip(checks, said) if c.get("kind") == "video"]
+    status_word = t(lang, status)
+    if not nothing:
+        return DOT.join([status_word] + said)
+    rest = [s for c, s in zip(checks, said) if c.get("kind") != "video"]
+    return DOT.join(nothing + rest + [status_word])
 import datetime, time
 
 OUT = os.path.join(config.HOME, "projects")
@@ -1255,9 +1274,8 @@ def main(page: ft.Page):
                     r = manager.publish(p, pid, naming.export_dir(p, OUT))
                 except Exception as ex:
                     snack(f"{platform_name(st['lang'], pid)}: {friendly(ex, st['lang'])}"); return
-                line = f"{isolate(platform_name(st['lang'], pid), is_rtl(st['lang']))}: {L(r['status'])}"
-                for c in (r.get("checks") or []):
-                    line += DOT + warning_sentence(c, st["lang"], platform_name(st["lang"], pid))
+                line = (f"{isolate(platform_name(st['lang'], pid), is_rtl(st['lang']))}: "
+                        f"{export_line(r['status'], r.get('checks') or [], st['lang'], platform_name(st['lang'], pid))}")
                 if r.get("error"):
                     # a direct post that fell back to an export: say why, in the app's own words
                     err = str(r["error"]).lower()
