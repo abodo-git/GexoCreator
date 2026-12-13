@@ -2396,3 +2396,25 @@ what Continue does. A pack with a real video keeps the row unchanged.
 
 Red proof: `tests/browser/test_video_row_truth.py` - the deleted-video case failed on the old screen
 ("the screen offers a video the disk does not have") and the real-video guard passed then and still passes.
+
+## 2026-12-13 - the edit screen's button row was wider than the page, and clipped in Arabic
+
+Measured at 360 on the real app. The row holds Re-render, Save and Add scene.
+
+What the screen said (frames /downloads/look4_en_edit_360.png and /downloads/look4_ar_edit_360.png): in
+English the row ran to x=354 - past the 336 the page's 24px padding leaves, but still inside the window. In
+Arabic the same three controls are laid out from the right, and the leading Re-render pill's painted fill ran
+from x=248 to the last column of a 360-wide window: its rounded cap and icon were cut off by the edge.
+
+What was true: the row did not fit the content box in either language. The semantics box reported 245..336,
+inside the content box, so a check that trusted the layout tree passed while the screen showed a clipped
+button.
+
+Fixed: `ft.Row([btn, save_btn, add_btn], spacing=8, wrap=True)`. Both languages now wrap instead of drawing
+outside the page - English shows Re-render and Save on the first line with Add scene under them, Arabic shows
+the pill and Save, then Add scene. That is a visible change to the English screen too, and it is the honest
+one: the row was 18px too wide there as well.
+
+Red proof: `tests/browser/test_edit_row_fits.py`, parametrised over both languages, reads the frame rather
+than the layout tree - nothing may be painted in the last three columns of the row's own band. It failed on
+Arabic before the change and passes on both after.

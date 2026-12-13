@@ -1708,7 +1708,12 @@ def main(page: ft.Page):
             st["edit_scroll"] = float(getattr(e, "pixels", 0) or 0)
 
         col = ft.Column([ft.Container(height=18)] + undo_bar + cols +
-                        [ft.Row([btn, save_btn, add_btn], spacing=8), bar, status],
+                        # wrap=True: in Arabic the same three controls are laid out from the right, and the
+                        # leading pill was painted past the window edge (measured 2026-12-13 at 360: the
+                        # Re-render fill ran from x=248 to the last column, its cap and icon cut off, while
+                        # English showed it at x=24 with the page's padding). A row that cannot hold its
+                        # controls has to say so by wrapping, not by drawing off the screen.
+                        [ft.Row([btn, save_btn, add_btn], spacing=8, wrap=True), bar, status],
                         spacing=10, scroll=ft.ScrollMode.AUTO, expand=True, on_scroll=remember)
         st["edit_col"] = col
         return ft.Container(reading_column(col), padding=ft.Padding(0, 8, 0, 0), expand=True)
