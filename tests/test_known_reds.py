@@ -179,3 +179,38 @@ def test_the_reds_line_separates_a_registered_red_from_a_new_one(monkeypatch):
     assert "0 registered" in fresh and "1 new" in fresh, fresh
     anonymous = u._reds_line("shard 4/19", _shard(1))
     assert "0 registered" in anonymous and "1 new" in anonymous, anonymous
+
+
+# ---- an entry that stops failing is a licence to break it again
+
+def test_a_registration_that_no_longer_fails_is_reported():
+    """The half of the list nobody was checking: a red that gets fixed and stays on it."""
+    from tools.units import stale_registrations
+    assert stale_registrations(ENTRIES, []) == [RED]
+
+
+def test_a_registration_that_still_fails_is_not_reported():
+    from tools.units import stale_registrations
+    assert stale_registrations(ENTRIES, [RED]) == []
+
+
+def test_a_registration_is_only_stale_for_the_suite_it_belongs_to():
+    """The one file covers both suites, so the browser gate must not call a unit registration stale."""
+    from tools.units import _suite_entries
+    assert _suite_entries(ENTRIES, browser=True) == ENTRIES
+    assert _suite_entries(ENTRIES, browser=False) == []
+    unit = [{"test": OTHER, "cause": "a cause", "registered": "2026-12-10", "expires": "2026-12-24"}]
+    assert _suite_entries(unit, browser=False) == unit
+    assert _suite_entries(unit, browser=True) == []
+
+
+def test_the_gate_asks_the_question_in_both_of_its_verdicts():
+    """A green pass and a pass carrying a registered red both have to notice a stale entry: a check that only
+    lives in one branch is a check that silently stops running the day the other branch is the one taken."""
+    import os
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                            "tools", "units.py"), encoding="utf-8").read()
+    assert src.count("stale_registrations(") >= 3, (
+        "the definition and both verdict branches must call it; found "
+        f"{src.count('stale_registrations(')} mention(s)")
+    assert "no longer fails" in src

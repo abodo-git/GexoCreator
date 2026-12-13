@@ -1211,6 +1211,30 @@ def shard_plan(state, head, group, shard_timeout, out_of_time=False):
 KNOWN_REDS = os.path.join(ROOT, "tests", "known_reds.json")
 
 
+def _suite_entries(entries, browser):
+    """The registrations that belong to the suite being run.
+
+    The one list covers both suites, so a check that an entry no longer fails has to look only at the entries
+    this pass could have failed: the units gate would otherwise call every browser registration stale, and the
+    browser gate would call every unit one stale, and both would fail for a list that is correct.
+    """
+    prefix = os.path.join("tests", "browser") + os.sep
+    if browser:
+        return [e for e in entries if str(e.get("test") or "").startswith(prefix)]
+    return [e for e in entries if not str(e.get("test") or "").startswith(prefix)]
+
+
+def stale_registrations(entries, failing):
+    """Registrations this pass did NOT see fail.
+
+    A red that is fixed and stays on the list is a licence to break it again without anyone noticing, which is
+    the opposite of what the list is for: the gate has to fail until the entry is removed, so the diff shows
+    the list shrinking when a defect is cured.
+    """
+    failing = set(t for t in failing if t)
+    return [e.get("test") for e in entries if e.get("test") and e["test"] not in failing]
+
+
 def _known_reds():
     """The reds the gate is allowed to carry, each with its cause, its date and what it stands for."""
     try:
@@ -1761,6 +1785,15 @@ def main(argv):
               + " - NOT a full pass")
         return 3
     if ran == len(groups) and total["failed"] == 0:
+        stale = stale_registrations(_suite_entries(_known_reds(), browser), [])
+        if stale:
+            print(f"units: {total['passed']} passed, 0 failed across {ran} shards on {key} ({head}) - but "
+                  f"{len(stale)} registered red(s) no longer fail, so the list is out of date and the gate "
+                  f"will not call this green:")
+            for t in stale:
+                print(f"units:   no longer fails: {t} - remove it from tests/known_reds.json in the same "
+                      f"commit that fixes it")
+            return 1
         print(f"units: {total['passed']} passed, 0 failed, {total['skipped']} skipped across {ran} shards "
               f"on {key} ({head}) in {total['seconds']}s - the whole suite, every shard, same tree, "
               f"{got_all} of {want_all} tests counted; {_ignoring()}")
@@ -1776,6 +1809,15 @@ def main(argv):
             _save(state)
         failing = _failing_tests(state, store, groups)
         verdict, named = known_reds_verdict(failing, entries, state.get("known_reds_baseline"))
+        stale = stale_registrations(entries, failing) if verdict == "listed" else []
+        if stale:
+            print(f"units: {total['failed']} failed of {total['passed'] + total['failed']} across {ran} "
+                  f"shards on {key} ({head}) - the red is registered, but {len(stale)} other registration(s) "
+                  f"no longer fail, so the list is out of date:")
+            for t in stale:
+                print(f"units:   no longer fails: {t} - remove it from tests/known_reds.json in the same "
+                      f"commit that fixes it")
+            return 1
         if verdict == "listed":
             print(f"units: {total['failed']} failed of {total['passed'] + total['failed']} across {ran} shards "
                   f"on {key} ({head}) - every one of them a registered known red, not a pass:")

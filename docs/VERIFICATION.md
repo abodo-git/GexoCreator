@@ -2466,3 +2466,22 @@ One leftover from the same mechanism, not fixed: the page's root title node read
 than "GexoCreator", because the PopupMenuButton's tooltip also surfaces in the enclosing route's node.
 Dropping the tooltip does not remove it: the button then falls back to Flutter's own "Show menu" string, in
 English, in an Arabic UI. Removing it means replacing PopupMenuButton with a menu this app opens itself.
+
+## 2026-12-13 - the known-reds list is a control, not a record: a stale entry now fails the gate
+
+`tests/known_reds.json` is the named list behind the browser gate's "every one of them a registered known
+red, not a pass". It already refused a red that was not on it, a list that had grown, and an entry past its
+expiry. What it did not do was notice an entry that had STOPPED failing: a red gets fixed, stays on the list,
+and the next time that test breaks the gate waves it through - a licence to break it again.
+
+Now both verdicts ask the question. A green pass with a registration that did not fail is refused, and so is
+a pass carrying a registered red when another registration did not fail. The check is scoped to the suite
+being run, because the one file covers both: without that, the units gate would call every browser entry
+stale and the browser gate would call every unit entry stale, and both would fail on a correct list.
+
+The message names the entry and says what to do: remove it from `tests/known_reds.json` in the same commit
+that fixes it, so the diff shows the list shrinking when a defect is cured.
+
+Held by `tests/test_known_reds.py`: a registration that no longer fails is reported, one that still fails is
+not, the check ignores the other suite's entries, and the gate asks the question in both of its verdicts
+rather than only in the branch that happens to be taken.
