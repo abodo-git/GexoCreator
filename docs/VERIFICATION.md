@@ -2378,3 +2378,21 @@ rather than what is left in the window - a runner change of its own, red first, 
 Two holes the live gate found in the first rule and fixed in 74b2179: a shard that was already green was
 being deferred from the top of every window ("4 of 8 green", 95ms, nothing run, forever), and a shard too big
 for any window was deferred forever instead of running so its own timeout could split it.
+
+## 2026-12-13 - the project screen offered a video the disk no longer had
+
+What the screen said (frame `/downloads/look_en_project_360.png`, taken at 360 on the real app): a project
+whose video file had been deleted showed, under the heading "Video", the line "Saved in this project" with
+"Play" and "Open folder" beneath it.
+
+What was true: the video file had been deleted. Play had nothing to play and the pack had nothing to watch.
+The same screen also carried a resume card saying "This project stopped before its video", and the projects
+list already showed the row as "Voice" - so the screen held the truth and a claim contradicting it at once,
+because the video block read the stored path as if a stored path were a file.
+
+Fixed: the video block is shown only when the path exists on disk. A pack whose video is gone gets no
+"Saved in this project", no Play and no Open folder; the resume card above already says what happened and
+what Continue does. A pack with a real video keeps the row unchanged.
+
+Red proof: `tests/browser/test_video_row_truth.py` - the deleted-video case failed on the old screen
+("the screen offers a video the disk does not have") and the real-video guard passed then and still passes.

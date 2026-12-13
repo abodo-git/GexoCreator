@@ -1147,11 +1147,18 @@ def main(page: ft.Page):
                         on_tap=lambda e: open_target(p.video_path))] if cover else [])
         # a file path is a debugging detail and the file name is a content hash, so neither reaches
         # the screen: the project owns the video and the heading above already names it
-        info_col = [ft.Text(L("video"))] + cover_row + [
+        # The row is a claim about a file, so it is checked against the file. Measured 2026-12-13 at 360
+        # (/downloads/look_en_project_360.png): a project whose video had been deleted still showed
+        # "Video - Saved in this project" with Play and Open folder under it, beside a resume card saying the
+        # run had stopped before its video. The stored path was being read as if it were a file - the same
+        # family as the "Video ready" stage (5ef65c0). A video that is not there gets no row, no Play and no
+        # Open folder; the resume card above already says what happened and what Continue does.
+        info_col = ([ft.Text(L("video"))] + cover_row + [
                     ft.Text(L("video_kept"), size=13),
                     ft.Row([ft.TextButton(L("play"), icon=ft.Icons.PLAY_ARROW, on_click=lambda e: open_target(p.video_path)),
                             ft.TextButton(L("open_folder"), icon=ft.Icons.FOLDER_OPEN,
                                           on_click=lambda e: open_target(p.video_path, folder=True))], spacing=8, wrap=True)]
+                    if p.video_path and os.path.exists(p.video_path) else [])
         # The field follows the interface's direction, not the caption's own script. In the Arabic screen the
         # floating label sits at the column's right edge; letting the text follow the caption left a Latin
         # caption hugging the far left of the box, an inch away from its own label.
