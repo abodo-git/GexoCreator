@@ -2462,10 +2462,13 @@ reaches the row's edge, held by `test_the_unreadable_row_delete_button_is_a_48px
 file, parametrised over both languages. On that row a near miss opens nothing, because the row has no
 on_click, so the harm there was the unnamed control and the small target on a destructive action.
 
-One leftover from the same mechanism, not fixed: the page's root title node reads "GexoCreatorMore" rather
-than "GexoCreator", because the PopupMenuButton's tooltip also surfaces in the enclosing route's node.
-Dropping the tooltip does not remove it: the button then falls back to Flutter's own "Show menu" string, in
-English, in an Arabic UI. Removing it means replacing PopupMenuButton with a menu this app opens itself.
+CORRECTION, 2026-12-14: the note that used to sit here called the page's root node a polluted TITLE and left
+it as a known leftover. It is not a title. The nodes that read "GexoCreatorMore" are the page's aggregate
+semantics containers: their label is every text on the screen concatenated in order - measured on the
+projects list, the same node reads "GexoCreatorSecond packThis project stopped before its video...", the whole
+screen. A screen reader reads the focused node, not that container, so nothing announces "GexoCreatorMore",
+and there was never a claim to fix. Reading a label off the root node and calling it a title is the mistake;
+the fix is the reading, not the widget.
 
 ## 2026-12-13 - the known-reds list is a control, not a record: a stale entry now fails the gate
 
