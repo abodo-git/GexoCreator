@@ -31,6 +31,10 @@ def _real(home):
 def test_a_deleted_video_is_not_offered(app_factory):
     page = app_factory(seed=_deleted, lang="en", size={"width": 360, "height": 800})
     page.click_label("Deleted video pack")
+    # the pack's own screen has to be up first: the list screen has no video row either, so an absence there
+    # would pass for a click that opened nothing.
+    assert page.wait_for_text("Edit scenes", timeout=8), (
+        "the pack's screen never opened, so the missing video row proves nothing: " + page.texts()[:300])
     page.shot("/downloads/video_row_deleted_360.png",
               proves="a project whose video file was deleted says nothing about a saved video")
     assert not page.has_text(KEPT), f"the screen offers a video the disk does not have: {page.texts()[:600]}"

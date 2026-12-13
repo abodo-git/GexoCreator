@@ -107,6 +107,10 @@ def test_the_publish_screen_says_the_export_happened(app_factory):
                     size={"width": 1440, "height": 900})
     a.click_label(title)
     a.page.wait_for_timeout(2500)
+    # the project screen has to be up before "Exported" being absent means anything: on the list screen that
+    # word is absent too, so the assertion below would pass for a click that went nowhere.
+    assert a.wait_for_text("Export pack", timeout=8), (
+        "the project screen never opened, so 'Exported' being absent proves nothing: " + a.texts()[:300])
     assert "Exported" not in a.texts(), "the screen says Exported before anything was exported: " + a.texts()[:300]
     a.click_label("Export pack", exact=True)
     assert a.wait_for_text("Exported", timeout=25), (

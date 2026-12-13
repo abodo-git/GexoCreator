@@ -26,7 +26,7 @@ synthesises input establishes the state it needs instead of inheriting it: wheel
 the region it is about to scroll, every time.
 """
 from __future__ import annotations
-import json, os, socket, subprocess, sys, tempfile, time
+import glob, json, os, socket, subprocess, sys, tempfile, time
 
 from tools import reap
 import pytest
@@ -91,6 +91,7 @@ class AppPage:
     def __init__(self, page, home: str):
         self.page = page
         self.home = home
+        self._shot_gen: dict[str, int] = {}
 
     # ---- reading the screen
     def nodes(self, role: str | None = None):
@@ -342,9 +343,26 @@ class AppPage:
             os.makedirs(root, exist_ok=True)
         except OSError:
             root = tempfile.mkdtemp(prefix="gexo-shots-")
-        out = os.path.join(root, os.path.basename(path))
+        # The process goes in the name, and the newest two generations of each frame survive. A fixed name
+        # meant the next run of the same test overwrote the frame of the run that failed: measured
+        # 2026-12-13, the frame that would have explained an intermittent was gone one run later, because
+        # re-running the test to check it overwrote it. Each shard is its own pytest process, so the pid
+        # separates shards as well as runs, and a red leaves two frames - where it ended, and where it was
+        # a moment before - rather than one.
+        stem, ext = os.path.splitext(os.path.basename(path))
+        key = os.path.join(root, stem)
+        generation = self._shot_gen.get(key, 0) + 1
+        self._shot_gen[key] = generation
+        out = os.path.join(root, f"{stem}__pid{os.getpid()}_g{generation}{ext}")
         self.park_pointer()
         self.page.screenshot(path=out)
+        older = sorted((q for q in glob.glob(glob.escape(key) + "__pid*" + ext)), key=os.path.getmtime)
+        for stale in older[:-2]:
+            for name in (stale, stale + ".txt"):
+                try:
+                    os.remove(name)
+                except OSError:
+                    pass
         test = os.environ.get("PYTEST_CURRENT_TEST", "").replace(" (call)", "") or "not under pytest"
         with open(out + ".txt", "w", encoding="utf-8") as cap:
             cap.write(f"frame: {os.path.basename(out)}\n")

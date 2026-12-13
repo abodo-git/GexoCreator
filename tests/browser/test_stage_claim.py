@@ -46,6 +46,10 @@ def test_a_project_whose_video_is_gone_does_not_read_video_ready(app_factory):
     a.page.wait_for_timeout(1600)
     a.shot("/downloads/stage_claim_missing_video_430x900.png",
            proves="the row for a project whose video file was deleted")
+    # the list has to be up before the absence means anything: on the settings screen the word is absent too,
+    # so a failed tab press would leave this test green with the claim never checked.
+    assert a.has_text("مشروع بلا فيديو"), (
+        f"the Projects list never came up, so 'video ready' being absent proves nothing: {a.texts()[:400]}")
     says = _screen_says(a)
     assert "".join(READY["ar"].split()) not in says, (
         f"the row still says {READY['ar']!r} with no video on disk at {gone} - the user opens it and there is "
