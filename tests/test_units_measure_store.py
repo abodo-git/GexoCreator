@@ -32,7 +32,7 @@ def test_a_measurement_is_reused_when_the_bytes_are_the_same(tmp_path, monkeypat
     u = runner()
     root = _tree(tmp_path)
     monkeypatch.setattr(u, "ROOT", str(root))
-    monkeypatch.setattr(u, "MEASURE_STORE", str(tmp_path / "store.json"))
+    monkeypatch.setattr(u, "_store_path", lambda: str(tmp_path / "store.json"))
     monkeypatch.setattr(u, "STATE", str(root / ".units-state" / "tree-new.json"))
     path = "tests/test_one.py"
     u._store_write(path, 12.5, u._hash(path))
@@ -47,7 +47,7 @@ def test_a_measurement_is_not_reused_for_bytes_that_changed(tmp_path, monkeypatc
     u = runner()
     root = _tree(tmp_path)
     monkeypatch.setattr(u, "ROOT", str(root))
-    monkeypatch.setattr(u, "MEASURE_STORE", str(tmp_path / "store.json"))
+    monkeypatch.setattr(u, "_store_path", lambda: str(tmp_path / "store.json"))
     monkeypatch.setattr(u, "STATE", str(root / ".units-state" / "tree-new.json"))
     path = "tests/test_one.py"
     u._store_write(path, 12.5, "a-different-hash")
@@ -60,7 +60,7 @@ def test_the_store_holds_one_entry_per_file(tmp_path, monkeypatch):
     u = runner()
     root = _tree(tmp_path)
     monkeypatch.setattr(u, "ROOT", str(root))
-    monkeypatch.setattr(u, "MEASURE_STORE", str(tmp_path / "store.json"))
+    monkeypatch.setattr(u, "_store_path", lambda: str(tmp_path / "store.json"))
     path = "tests/test_one.py"
     u._store_write(path, 12.5, u._hash(path))
     u._store_write(path, 3.0, u._hash(path))

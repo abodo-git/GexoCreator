@@ -216,7 +216,15 @@ def _load():
     return state
 
 
-MEASURE_STORE = os.path.join(ROOT, ".measure-store.json")
+def _store_path():
+    """Where the measurements live, read off ROOT at call time.
+
+    A module-level constant was computed once, from the real repo, so a test that pointed ROOT at a temp tree
+    still wrote its measurements into the real store - the same mistake as reading the repo's registrations
+    from a test that fabricates its own tree. Measured 2026-12-13: two entries for files that exist only in a
+    throwaway tree turned up in the repo's store.
+    """
+    return os.path.join(ROOT, ".measure-store.json")
 
 
 def _store_read():
@@ -230,7 +238,7 @@ def _store_read():
     actually matter.
     """
     try:
-        with open(MEASURE_STORE, encoding="utf-8") as f:
+        with open(_store_path(), encoding="utf-8") as f:
             data = json.load(f)
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
@@ -242,7 +250,7 @@ def _store_write(path, seconds, digest):
     store = _store_read()
     store[path] = {"seconds": round(float(seconds), 1), "hash": digest}
     try:
-        with open(MEASURE_STORE, "w", encoding="utf-8") as f:
+        with open(_store_path(), "w", encoding="utf-8") as f:
             json.dump(store, f, indent=1, sort_keys=True)
     except OSError:
         pass
@@ -1621,6 +1629,9 @@ def main(argv):
                 state.setdefault("durations", {})[f] = {"seconds": round(max(1.0, result["seconds"]), 1),
                                                         "hash": _hash(f),
                                                         "key_parts": [list(kp) for kp in _key_parts(f)]}
+                # and into the store, which is what makes the next tree skip this file: the measurement
+                # path is the one that measures, so it is the one that has to remember
+                _store_write(f, result["seconds"], _hash(f))
                 if result.get("boots"):
                     # what the boots in this measurement cost, so a later boot change can be estimated in
                     # shadow: the arithmetic is only meaningful with both numbers stored beside the result
