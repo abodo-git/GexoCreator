@@ -2346,6 +2346,14 @@ The handover line should read: test_screens.py has repeatedly failed to MEASURE 
 and has twice run whole and passed inside a shard (77.1s, 74.4s, 15 tests). It is not "unmeasured by design";
 it is a file whose measurement is unreliable and whose shard run is reliable.
 
+Re-measured on 2026-12-13 04:03 in a window of its own (`--measure-only --remeasure tests/browser/
+test_screens.py`, window 108, limit 95s): 77.8s, 15 passed, 0 failed. So the file does return inside the cap
+when the window has room for it - the earlier failures were attempts given 45s, 80s and 88s, which is the
+same rule this runner learned twice today: a step may not outlive its window, and an attempt given less than
+the file needs is not evidence about the file. It still sits close enough to the cap that an 88s attempt
+sometimes loses, so a shard of its own is the honest arrangement; what is wrong is only the word
+"unmeasurable".
+
 ### The extra splitting is a cost, not lost coverage
 
 The grant rule (a shard is given what the window has left, not the cap) makes a part of a split file inherit
