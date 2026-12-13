@@ -222,14 +222,16 @@ class AppPage:
     def open_row_menu(self, row_label: str, item: str):
         """Open a list row's trailing menu and pick one item.
 
-        The menu button has no accessible name of its own: the row is a ListTile, which merges its
-        children into one node, so the button arrives as an unnamed box inside the row's box. It is
-        found by that box and clicked at its centre, then the item is picked by the name it shows.
+        The menu button carries a name of its own ("More" / "المزيد") and is the only named control inside
+        the row's box, so it is found there and clicked at its centre, then the item is picked by the name
+        it shows. Until the button was given a name, the row's own label began with the word and a
+        label-based click landed on the row, which opened the project instead of the menu.
         """
         row = next((n for n in self.nodes() if row_label in n["label"]), None)
         assert row, f"no row for {row_label!r}; the screen says: {self.texts()[:300]}"
         inside = [n for n in self.nodes("button")
-                  if not n["label"] and row["x"] <= n["x"] and n["x"] + n["w"] <= row["x"] + row["w"]
+                  if n["label"] and n["w"] < row["w"] and row["x"] <= n["x"]
+                  and n["x"] + n["w"] <= row["x"] + row["w"]
                   and row["y"] <= n["y"] + n["h"] / 2 <= row["y"] + row["h"]]
         assert inside, f"the row for {row_label!r} has no menu button; nodes: {self.nodes('button')[:6]}"
         b = inside[0]

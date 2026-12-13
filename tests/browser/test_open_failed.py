@@ -16,9 +16,10 @@ def test_a_file_that_cannot_be_opened_is_handed_over_as_a_path(app_factory, w, h
     a.page.wait_for_timeout(1500)
     words = {"ar": ("المزيد", "فتح المجلد", "تعذر فتحه", "إغلاق"),
              "en": ("More", "Open folder", "Could not open it", "Close")}[lang]
-    a.click_label(words[0])
-    a.page.wait_for_timeout(800)
-    a.click_label(words[1])
+    # the menu is opened by its own button, then the item is picked from the popup. This test used to click
+    # the row by its leading word, which only reached the menu's action because the row's label began with
+    # the menu button's name and the click opened the project, whose screen carries the same words.
+    a.open_row_menu("A project that loads", words[1])
     a.page.wait_for_timeout(1500)
     shot = a.shot(f"/downloads/open_failed_{lang}{w}.png",
                   proves=f"the could-not-open dialog with the file's path, at {w} in {lang}")

@@ -43,7 +43,9 @@ def measure(a):
     b = bands(im)
     assert b, "no text ink found in the row"
     group = next(n for n in a.nodes() if n["role"] == "group")
-    menu = next(n for n in a.nodes() if n["role"] == "button" and n["w"] == 40 and n["h"] == 40)
+    # the row's menu button is the one named control inside the row; found by name rather than by a size
+    # constant, so widening it to a 48px thumb target does not break the measurement it feeds
+    menu = next(n for n in a.nodes() if n["role"] == "button" and n["label"].strip() == "المزيد")
     height = 2 * (menu["y"] + menu["h"] // 2 - group["y"])
     pitch = b[1][0] - b[0][0] if len(b) > 1 else None
     return b, pitch, height

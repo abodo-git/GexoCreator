@@ -675,11 +675,17 @@ def main(page: ft.Page):
                 render(); snack(L("duplicated"))
             def rm(e, p=p):
                 ask_delete(p)
-            menu = ft.PopupMenuButton(icon=ft.Icons.MORE_VERT, tooltip=L("more"), items=[
-                ft.PopupMenuItem(content=ft.Text(L("open_folder")), icon=ft.Icons.FOLDER_OPEN, on_click=open_dir),
-                ft.PopupMenuItem(content=ft.Text(L("duplicate")), icon=ft.Icons.CONTENT_COPY, on_click=dup),
-                ft.PopupMenuItem(content=ft.Text(L("delete")), icon=ft.Icons.DELETE_OUTLINE, on_click=rm)])
             ui_rtl = is_rtl(st["lang"])
+            # the menu button is a thumb target on the row a thumb lands on most, so it is 48x48 and its box
+            # runs to the row's own edge. Left at Flutter's 40px icon button, its box stopped 24px short of
+            # the edge and a press in that strip opened the project: a near miss landing on a different
+            # action. The trailing content padding is given up on that side (and on the leading side in
+            # Arabic) so there is no strip left that belongs to the row instead of the button.
+            menu = ft.PopupMenuButton(
+                content=ft.Icon(ft.Icons.MORE_VERT), tooltip=L("more"), width=48, height=48, items=[
+                    ft.PopupMenuItem(content=ft.Text(L("open_folder")), icon=ft.Icons.FOLDER_OPEN, on_click=open_dir),
+                    ft.PopupMenuItem(content=ft.Text(L("duplicate")), icon=ft.Icons.CONTENT_COPY, on_click=dup),
+                    ft.PopupMenuItem(content=ft.Text(L("delete")), icon=ft.Icons.DELETE_OUTLINE, on_click=rm)])
             shot = poster_src(p)
             # one line, always. ListTile switches to its three-line layout when a title wraps, and that
             # layout is taller and spaces the subtitle further from the title, so a list of projects read
@@ -697,6 +703,8 @@ def main(page: ft.Page):
                                     leading=(ft.Image(src=shot, width=76, height=44, fit=ft.BoxFit.COVER,
                                                       border_radius=6, error_content=ft.Icon(ft.Icons.MOVIE))
                                              if shot else ft.Icon(ft.Icons.MOVIE)),
+                                    content_padding=ft.Padding(left=0 if ui_rtl else 16, top=0,
+                                                               right=16 if ui_rtl else 0, bottom=0),
                                     trailing=menu, on_click=open_p))
         for f in bad:
             def drop(e, f=f):
@@ -714,10 +722,23 @@ def main(page: ft.Page):
             # broke after its ellipsis and the hint landed between the two halves, so the row read
             # "a-save-that-stoppe..." then the hint then "scenes.json" at the far edge. A bidi isolate around
             # the name changed the render by nothing, so the fix is to stop the name sharing a line.
+            # the same two faults the projects row had: the button's tooltip merged up into the row, which
+            # then read "Delete, Unreadable project, half-written.json", and the button itself was an
+            # unnamed 40x40 box. On the one row whose only action deletes a file, the control is named and
+            # is a 48px target that reaches the row's edge.
             rows.append(ft.ListTile(title=ft.Text(L("broken_project")),
                                     subtitle=ft.Text(short + "\n" + L("broken_hint")),
                                     leading=ft.Icon(ft.Icons.WARNING_AMBER),
-                                    trailing=ft.IconButton(ft.Icons.DELETE_OUTLINE, tooltip=L("delete"), on_click=drop)))
+                                    content_padding=ft.Padding(left=0 if ui_rtl else 16, top=0,
+                                                               right=16 if ui_rtl else 0, bottom=0),
+                                    # exclude_semantics keeps the name single: with the tooltip also in the
+                                    # tree the node read "Delete\nDelete". The tooltip stays for the mouse
+                                    # and for the unit test that finds this control by it.
+                                    trailing=ft.Semantics(container=True, button=True, label=L("delete"),
+                                                          exclude_semantics=True,
+                                                          content=ft.IconButton(ft.Icons.DELETE_OUTLINE,
+                                                                                tooltip=L("delete"), width=48,
+                                                                                height=48, on_click=drop))))
         return reading_column(ft.Column([queue, ft.ListView(rows, expand=True)], spacing=6, expand=True))
 
     def run_project(p, bar=None, status=None, n_scenes=None, fb=None):

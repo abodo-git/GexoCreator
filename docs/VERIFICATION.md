@@ -2418,3 +2418,51 @@ one: the row was 18px too wide there as well.
 Red proof: `tests/browser/test_edit_row_fits.py`, parametrised over both languages, reads the frame rather
 than the layout tree - nothing may be painted in the last three columns of the row's own band. It failed on
 Arabic before the change and passes on both after.
+
+## 2026-12-13 - the row's overflow button: a 40px target with no name, and a test that passed for free
+
+Measured at 360x800 on the real app, both languages. The projects row is a ListTile with a trailing
+PopupMenuButton.
+
+What the screen said: the button's box was 40x40, sitting 24px short of the row's own edge, so a press in
+that strip opened the project instead of the menu. Its semantics node had no label, and the row's node read
+"More, Healthy pack, Video ready" - the button's tooltip had merged upward into the row.
+
+What was true: a thumb near the trailing edge landed on a different action, and a screen reader could not
+name the menu button at all.
+
+Fixed: the button is 48x48 and the row's content padding gives up the trailing side (the leading side in
+Arabic) so the button's box reaches the row's edge; the row stays 64px tall. The button now carries its own
+name, "More" / "المزيد", and the row's label no longer starts with it.
+
+Red proof: `tests/browser/test_row_menu_target.py`, parametrised over both languages - the button measures at
+least 48x48, a press at the row's trailing edge opens the menu and does not open the project, and the button
+answers to the row's own word. All three failed before the change (40x40, unnamed, and the trailing press
+opened the project at x=334 in English and x=26 in Arabic).
+
+Two mechanisms worth knowing before adding a control to a row:
+
+- A tooltip becomes the accessible name only when the icon is passed as `content=ft.Icon(...)`. With
+  `icon=ft.Icons.X`, the tooltip merges up into the row's node instead, so the row reads with the button's
+  word in front of it and the button itself stays unnamed. That single difference is what both the missing
+  name and the false green below came from.
+- The same merge runs the other way when a Semantics label and a tooltip are both on one control: the
+  unreadable row's delete button read "Delete\nDelete" until the tooltip was dropped. A row action gets its
+  name from exactly one place - the tooltip when the icon is passed as content, a Semantics container when
+  the control has no menu under it - never both.
+- A test that clicks a control by a word can click the row instead. `test_open_failed.py` used to click
+  "More"/"المزيد", which matched the row's label, so it opened the project and then used that screen's own
+  "Open folder" button: it was green while never touching the row menu. It now opens the row menu through
+  the button and picks the item from the popup.
+
+The same shape existed in a second place, and both are closed in this change. The unreadable-project row's
+delete button had it too: its tooltip merged into the row, which read "Delete, Unreadable project,
+half-written.json", and the button itself was an unnamed 40x40 box. It is now a named 48x48 target that
+reaches the row's edge, held by `test_the_unreadable_row_delete_button_is_a_48px_named_target` in the same
+file, parametrised over both languages. On that row a near miss opens nothing, because the row has no
+on_click, so the harm there was the unnamed control and the small target on a destructive action.
+
+One leftover from the same mechanism, not fixed: the page's root title node reads "GexoCreatorMore" rather
+than "GexoCreator", because the PopupMenuButton's tooltip also surfaces in the enclosing route's node.
+Dropping the tooltip does not remove it: the button then falls back to Flutter's own "Show menu" string, in
+English, in an Arabic UI. Removing it means replacing PopupMenuButton with a menu this app opens itself.
