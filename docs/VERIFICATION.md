@@ -2318,3 +2318,55 @@ the length wording for any unknown kind.
 Red proof: `tests/test_pack_missing_video.py`, written first - the missing-video test failed with `checks=[]`
 and passes now; the two guards beside it (a pack that has its video says nothing, and both languages can say
 the sentence) passed then and still pass.
+
+## 2026-12-13 - both gates closed on 5279118, and what test_screens.py's timeout really says
+
+Browser gate on tree-56b2956d9831 (5279118): "1 failed of 132 across 18 shards on tree-56b2956d9831
+(5279118) - every one of them a registered known red, not a pass", rc=0, all 18 shards in the same pass,
+1405.1s of loads. Units on the same key: 728 passed, 0 failed, 0 skipped across 6 shards, 728 of 728 tests
+counted. The only red is the registered snackbar one (expires 2026-12-24), 0 new.
+
+### test_screens.py: a measurement timeout is not a property of the file
+
+This file has been described here as needing more than 95s and staying unmeasured by design. The
+measurement pass does keep failing to bring it back inside its limit - it did not return in 80s on
+tree-e5da2cf5fe53, nor in 88s on tree-a79906dbeea8. But on both of those keys the file then ran WHOLE inside
+a shard and passed:
+
+- tree-a79906dbeea8 (74b2179): 15 passed, 77.1s, whole file, one shard.
+- tree-56b2956d9831 (5279118): 15 passed, 74.4s, whole file, one shard.
+
+So the record has two different facts in it and they were being read as one. A measurement timeout says the
+measurement phase did not get the file back inside the limit it could give it; it does not say the file is
+too big to run. The file fits a 108s window with room to spare and passes whole. What is unmeasured is the
+number the planner would like, not the file's result - and the planner copes: a file with no measurement is
+attempted (its own shard, split by test id if it times out), which is how both of those runs happened.
+
+The handover line should read: test_screens.py has repeatedly failed to MEASURE inside the cap (80s, 88s),
+and has twice run whole and passed inside a shard (77.1s, 74.4s, 15 tests). It is not "unmeasured by design";
+it is a file whose measurement is unreliable and whose shard run is reliable.
+
+### The extra splitting is a cost, not lost coverage
+
+The grant rule (a shard is given what the window has left, not the cap) makes a part of a split file inherit
+a smaller grant when it runs later in a window, so it can split again. Observed on tree-56b2956d9831:
+test_switch_offer.py went whole -> 2 parts -> one part -> 2 parts across three windows before every part was
+green. Nothing was lost: every part recorded its own result, the coverage accounting still found every file
+inside a recorded shard, and the gate closed with 132 tests counted. The cost is windows, not coverage. If it
+starts costing more than it saves, the shape is that a part's grant should be its own measured part time
+rather than what is left in the window - a runner change of its own, red first, not a patch mid-gate.
+
+### The two runner rules this gate paid for
+
+- A shard is DEFERRED when the window cannot hold it: `window_gives_shard` (c22068e) computes the allowance
+  from what is left less the cleanup, and a deferred shard records nothing, so the run ends "NOT a full pass"
+  with rc=2 rather than counting a deferral as a pass (proved in tests/test_units_shard_deferral.py: the
+  deferred shard is not recorded, is not split, and runs in a fresh window).
+- A shard is GIVEN the window, not the cap: `ensure()` computes its grant when the shard starts (5279118), so
+  a shard that overruns times out inside the window, is recorded "did not fit ... split", and the summary
+  always prints (red proof: tests/test_units_shard_window_timeout.py - "was given 44s in a 60s window that can
+  hold 38s").
+
+Two holes the live gate found in the first rule and fixed in 74b2179: a shard that was already green was
+being deferred from the top of every window ("4 of 8 green", 95ms, nothing run, forever), and a shard too big
+for any window was deferred forever instead of running so its own timeout could split it.
