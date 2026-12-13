@@ -627,9 +627,19 @@ def main(page: ft.Page):
                                 overflow=ft.TextOverflow.ELLIPSIS)
                 sub = ft.Column([dir_text(name, ui_rtl, no_wrap=True, max_lines=1,
                                           overflow=ft.TextOverflow.ELLIPSIS), kind_row], spacing=0, tight=True)
-            rows.append(ft.ListTile(title=head, subtitle=sub, dense=True,
+            # the control that takes back a commitment names the commitment. Two queue rows both read
+            # "Cancel, <project>, <platform>, <time>" because the button's word merged into the row and the
+            # button itself had no name, so nothing on the screen or in a screen reader said which post a
+            # press would cancel - and the app answers "Canceled" whichever one it was.
+            rows.append(ft.ListTile(title=head, subtitle=sub,
                                     leading=ft.Icon(ft.Icons.ERROR_OUTLINE if is_failed else ft.Icons.SCHEDULE),
-                                    trailing=ft.IconButton(ft.Icons.CLOSE, tooltip=L("cancel"), on_click=cancel)))
+                                    content_padding=ft.Padding(left=0 if ui_rtl else 16, top=0,
+                                                               right=16 if ui_rtl else 0, bottom=0),
+                                    trailing=ft.Semantics(container=True, button=True, exclude_semantics=True,
+                                                          label=L("cancel_named").format(name=title),
+                                                          content=ft.IconButton(ft.Icons.CLOSE,
+                                                                                tooltip=L("cancel"), width=48,
+                                                                                height=48, on_click=cancel))))
         # the number counts the rows the section shows, not one kind of row in it: a header reading
         # "Scheduled · 0" above a section holding one failed row is a number bound to a different quantity
         # than the one its label names
