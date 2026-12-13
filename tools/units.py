@@ -97,6 +97,7 @@ IGNORED = (
     "docs/",              # prose about the code, never read by a test
     ".units-state/",  # the runner's own records, one file per tree
     ".browser-state/",
+    ".measure-store.json",   # measurements keyed by the bytes measured, shared across trees
 )
 
 
@@ -108,6 +109,10 @@ def _ignored(path):
     under tests/ or inside a package therefore counts, and only the repo root's own notes are excluded.
     """
     if path.startswith("docs/") or path.startswith((".units-state/", ".browser-state/")):
+        return True
+    if path == ".measure-store.json":
+        # the measurements themselves: a file the gate writes cannot be part of the key it is keyed by, or
+        # every measurement would move the tree it was taken on and invalidate itself
         return True
     return path.endswith(".md") and "/" not in path
 
@@ -204,8 +209,65 @@ def _load():
     except Exception:
         state = {"durations": {}, "shards": {}, "head": None}
     state["head"] = key
+    seeded = _seed_from_store(state)
+    if seeded:
+        state["seeded_from_store"] = seeded
     state["split"] = {k: SplitRecord.from_json(v) for k, v in (state.get("split") or {}).items()}
     return state
+
+
+MEASURE_STORE = os.path.join(ROOT, ".measure-store.json")
+
+
+def _store_read():
+    """What a file cost when it was last measured AT THESE EXACT BYTES, whatever tree that was.
+
+    The per-tree record threw a measurement away whenever the tree key moved, and the tree key covers every
+    tracked file - so editing the runner itself, or one unrelated test, sent the whole browser suite back
+    through twenty minutes of measurement before a single shard could run. Measured 2026-12-13: two windows
+    ended mid-measurement and the gate had not started. The bytes are what a measurement is a measurement of,
+    so they are the key here; the tree stays the key of the RESULTS, which is where a stale number would
+    actually matter.
+    """
+    try:
+        with open(MEASURE_STORE, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _store_write(path, seconds, digest):
+    """Remember what these bytes cost. One entry per file, so the store cannot grow without bound."""
+    store = _store_read()
+    store[path] = {"seconds": round(float(seconds), 1), "hash": digest}
+    try:
+        with open(MEASURE_STORE, "w", encoding="utf-8") as f:
+            json.dump(store, f, indent=1, sort_keys=True)
+    except OSError:
+        pass
+
+
+def _seed_from_store(state):
+    """Fill this tree's measurements from the store where the bytes are the ones that were measured.
+
+    Returns how many files were seeded. A seeded record is marked, so the report can say where the number
+    came from instead of presenting a measurement of these bytes as a measurement of this run.
+    """
+    store = _store_read()
+    seeded = 0
+    for path, rec in store.items():
+        digest = _hash(path)
+        if not rec or rec.get("hash") != digest:
+            continue
+        have = (state.get("durations") or {}).get(path) or {}
+        if have.get("hash") == digest and not have.get("placeholder"):
+            continue
+        state.setdefault("durations", {})[path] = {
+            "seconds": float(rec.get("seconds") or UNKNOWN), "hash": digest,
+            "key_parts": [list(kp) for kp in _key_parts(path)], "from_store": True}
+        seeded += 1
+    return seeded
 
 
 def _save(state):
@@ -1705,6 +1767,8 @@ def main(argv):
                     got = result["seconds"] / max(1, len(group))
                 state["durations"][f] = {"seconds": round(max(1.0, got), 1), "hash": _hash(f),
                                          "key_parts": [list(kp) for kp in _key_parts(f)]}
+                if not share:
+                    _store_write(f, max(1.0, got), _hash(f))
                 if share:
                     # a share of a group is not a measurement of this file: flagged, so it is measured on its
                     # own next time instead of standing in for the file's cost

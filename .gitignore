@@ -11,3 +11,4 @@ tests/browser/failures/
 .browser-reverse.txt
 .units-state/
 .browser-state/
+.measure-store.json
