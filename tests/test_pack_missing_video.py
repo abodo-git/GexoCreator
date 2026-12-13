@@ -52,13 +52,9 @@ def test_the_app_can_say_the_video_is_missing_in_both_languages():
 
 def test_the_export_line_says_the_video_is_missing(tmp_path):
     """The real screen path: manager.publish, then the same mapping the Schedule handler uses."""
-    from gexocreator.core.i18n import STRINGS
+    from gexocreator.ui.app import warning_sentence
     p = _project(tmp_path, with_video=False)
     r = manager.publish(p, "telegram", str(tmp_path / "out"))
-    warn_key = {"aspect": "warn_aspect", "length": "warn_length",
-                "caption": "warn_caption", "tags": "warn_tags", "video": "warn_video"}
-    said = []
-    for c in r.get("checks") or []:
-        k = warn_key.get(c["kind"], "warn_length")
-        said.append(STRINGS["en"][k].format(platform="Telegram", **{x: c[x] for x in c if x != "kind"}))
+    # the real mapping, not a copy of it: the copy that lived here drifted from the handler's own
+    said = [warning_sentence(c, "en", "Telegram") for c in r.get("checks") or []]
     assert any("missing" in s for s in said), said

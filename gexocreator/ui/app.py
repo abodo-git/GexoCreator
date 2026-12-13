@@ -11,6 +11,29 @@ from ..core.gemini import VOICES, QuotaError, SpentVoice, bench, bench_snapshot,
 from ..publish.platforms import PLATFORMS, platform_name
 from ..publish import manager, scheduler, export as publish_export
 from ..core import atomic, naming
+
+# Every kind a check can carry, and the sentence that says it. One map, one place: the export line and the
+# tests used to keep their own copies of this and the copies drifted.
+WARN_KEYS = {"aspect": "warn_aspect", "length": "warn_length", "caption": "warn_caption",
+             "tags": "warn_tags", "video": "warn_video"}
+
+
+def warning_sentence(check, lang, platform):
+    """One check, one sentence a person can read - and never an invented one.
+
+    A kind this map does not know used to fall through to the LENGTH wording and then be formatted with that
+    check's own fields: a check without seconds and max raised KeyError inside the click handler (its try
+    wraps publish, not the line building), and one that carried them told the user about a length problem
+    that did not exist. An unknown warning is still a warning, so it gets a neutral sentence in the user's own
+    language - it must never read as a pass, and the raw check kind is not something to show a user."""
+    kind = check.get("kind")
+    key = WARN_KEYS.get(kind)
+    if key is None:
+        return t(lang, "warn_unknown")
+    if kind == "tags" and check.get("dropped") == 1:
+        key = "warn_tag"
+    fields = {k: v for k, v in check.items() if k != "kind"}
+    return t(lang, key).format(platform=platform, **fields)
 import datetime, time
 
 OUT = os.path.join(config.HOME, "projects")
@@ -1233,13 +1256,8 @@ def main(page: ft.Page):
                 except Exception as ex:
                     snack(f"{platform_name(st['lang'], pid)}: {friendly(ex, st['lang'])}"); return
                 line = f"{isolate(platform_name(st['lang'], pid), is_rtl(st['lang']))}: {L(r['status'])}"
-                warn_key = {"aspect": "warn_aspect", "length": "warn_length",
-                            "caption": "warn_caption", "tags": "warn_tags", "video": "warn_video"}
                 for c in (r.get("checks") or []):
-                    k = warn_key.get(c["kind"], "warn_length")
-                    if c["kind"] == "tags" and c["dropped"] == 1:
-                        k = "warn_tag"
-                    line += DOT + L(k).format(platform=platform_name(st["lang"], pid), **{x: c[x] for x in c if x != "kind"})
+                    line += DOT + warning_sentence(c, st["lang"], platform_name(st["lang"], pid))
                 if r.get("error"):
                     # a direct post that fell back to an export: say why, in the app's own words
                     err = str(r["error"]).lower()
