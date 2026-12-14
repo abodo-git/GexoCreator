@@ -1833,6 +1833,11 @@ def main(page: ft.Page):
                 done = scheduler.run_due(OUT)
                 if done:
                     snack(L(ticker_says(done[-1].get("happened"))))
+                    # والسطر يجب أن يذهب معه: البطاقة تُبنى من الطابور وقت الرسم، فبلا رسم جديد يبقى
+                    # "Scheduled · 1" وزر الإلغاء فوق منشور حدث بالفعل - والضغط عليه يقول "تم الإلغاء"
+                    # لشيء وقع. قيس 2026-12-14 على 1440: الشاشة قالت "Exported - post it by hand" وفي
+                    # اللحظة نفسها عرضت إلغاء المنشور.
+                    render()
             except Exception:
                 pass
     if not os.environ.get("GEXO_NO_TICKER"):   # tests drive the app without the background poller
