@@ -17,17 +17,23 @@ alive across bash calls and across one run boundary, and was gone after a restar
 One gate per run. A browser gate needs about 22 windows at one ~65s shard each, so it takes three or four
 runs; the units gate takes one. Never both in one run, because the expensive one is the one that gets cut.
 
-```sh
-# units: 13 shards, ~450s of work, exits 0 only on a full pass
-for i in $(seq 1 40); do
-  python tools/units.py run --budget 130 >> /tmp/units.log 2>&1 && { echo "UNITS FULL PASS" >> /tmp/units.log; break; }
-done
+The window has to fit inside the command cap, and `--window` is what ties them together. `WINDOW` defaults
+to 110s, and a call that gives it 110s plus a summary inside a 117s command cap gets killed with its verdict
+unprinted - measured 2026-12-14, three windows died that way while reporting nothing. **The rule: `--window`
+is the command cap minus 15s.** Under a 117s cap that is `--window 95 --budget 70`, one window per call,
+45-85s each; a loop inside one call cannot work because a window may run to its own limit.
 
-# browser: 19 shards, ~1400s of work
-for i in $(seq 1 60); do
-  python tools/units.py run --browser --budget 130 >> /tmp/bgate.log 2>&1 && { echo "BROWSER FULL PASS" >> /tmp/bgate.log; break; }
-done
+```sh
+# units: 8 shards, ~455s of work on the 2026-12-14 tree, exits 0 only on a full pass
+python3 tools/units.py run --window 95 --budget 70 >> /tmp/units.log 2>&1
+
+# browser: 22 shards, ~1490s of work on the 2026-12-14 tree
+python3 tools/units.py run --browser --window 95 --budget 70 >> /tmp/bgate.log 2>&1
 ```
+
+Both are one window per command, repeated until the run exits 0. The numbers above carry the tree and the
+date they were measured on: a fresh tree pays for its measurement first, so the first windows of a tree run
+no shards at all, and a number quoted without that is a claim about the runner rather than about the suite.
 
 A browser file that needs more than the 95s measure cap comes back "unmeasurable" every window and the
 gate can never close. That is a real defect in the suite, not a slow machine: split the file or make the
@@ -35,7 +41,7 @@ slow part cheaper. `test_switch_offer.py` crossed that line on 2026-12-14 when a
 
 The verdict lines to quote are the runner's own, verbatim:
 
-- `units: 752 passed, 0 failed, 0 skipped across 13 shards on tree-<key> (<sha>) in <n>s - the whole suite, every shard, same tree, 752 of 752 tests counted`
+- `units: 767 passed, 0 failed, 0 skipped across 8 shards on tree-029dcd5fa730 (d5165c9) in 455.4s - the whole suite, every shard, same tree, 767 of 767 tests counted`
 - `browser: ... every one of them a registered known red, not a pass`
 
 A partial pass is reported as a partial pass. `--budget` spent with shards left is not a green.
