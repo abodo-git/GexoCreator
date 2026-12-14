@@ -1,0 +1,66 @@
+# Gates and push
+
+Two commands a fresh run needs, kept in the repo because /tmp does not survive.
+
+## The two gates
+
+Both run through the same runner. One invocation is one window of about 100s: it measures what it can,
+runs what fits, and exits 2 when the suite is not a full pass. A full pass exits 0. So a gate is a loop,
+not a single command, and the loop is safe to kill at any point - a killed window is recorded as NOT RUN
+and the next window picks up from the measurement store.
+
+```sh
+# units: 13 shards, ~450s of work, exits 0 only on a full pass
+for i in $(seq 1 40); do
+  python tools/units.py run --budget 130 >> /tmp/units.log 2>&1 && { echo "UNITS FULL PASS" >> /tmp/units.log; break; }
+done
+
+# browser: 19 shards, ~1400s of work
+for i in $(seq 1 60); do
+  python tools/units.py run --browser --budget 130 >> /tmp/bgate.log 2>&1 && { echo "BROWSER FULL PASS" >> /tmp/bgate.log; break; }
+done
+```
+
+A browser file that needs more than the 95s measure cap comes back "unmeasurable" every window and the
+gate can never close. That is a real defect in the suite, not a slow machine: split the file or make the
+slow part cheaper. `test_switch_offer.py` crossed that line on 2026-12-14 when a test grew an 8s stub sleep.
+
+The verdict lines to quote are the runner's own, verbatim:
+
+- `units: 752 passed, 0 failed, 0 skipped across 13 shards on tree-<key> (<sha>) in <n>s - the whole suite, every shard, same tree, 752 of 752 tests counted`
+- `browser: ... every one of them a registered known red, not a pass`
+
+A partial pass is reported as a partial pass. `--budget` spent with shards left is not a green.
+
+## Push
+
+The remote needs a token that must not sit on disk. The vault hands it out per command and the askpass
+script is deleted in the same command that pushes.
+
+Step 1, tools box:
+
+```sh
+tools vault write-file --name "GitHub token (abodo-git)" --key username --return-channel telegram --json
+tools vault write-file --name "GitHub token (abodo-git)" --key password --return-channel telegram --json
+```
+
+Step 2, workspace box, one command, so nothing outlives it:
+
+```sh
+cd /home/sandbox/gexo/GexoCreator && set -o pipefail && cat > /tmp/askpass.sh <<'SH'
+#!/bin/sh
+case "$1" in
+  *Username*) cat /home/sandbox/.vault/github-token-abodo-git-cf9c87/username ;;
+  *Password*) cat /home/sandbox/.vault/github-token-abodo-git-cf9c87/password ;;
+esac
+SH
+chmod 700 /tmp/askpass.sh
+GIT_ASKPASS=/tmp/askpass.sh GIT_TERMINAL_PROMPT=0 git push origin HEAD:main 2>&1 | tail -2; rc=${PIPESTATUS[0]}; echo "PUSH_RC=$rc"; rm -rf /home/sandbox/.vault /tmp/askpass.sh; git log --oneline origin/main -1
+```
+
+No force-push, ever. No probe tags.
+
+## Live state
+
+`/tmp/gexo-state.md` holds the current HEAD, the gate verdicts and the next target. It is the fast copy;
+this file is the one that survives.
