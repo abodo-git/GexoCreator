@@ -12,6 +12,8 @@
 # that cannot be left at the end of a line, the title kept with the item, and the two fields
 # that replace the one publish-at field = 423.
 # Only moves up, or down in the same commit that removes the tests.
-425
+435
 # + the two that say which settings keys belong to the API key, and that each one is dropped
 # when the key changes = 425
+# + the four that make a window refuse busy ground and the six that give an unmeasurable verdict
+# its window and its machine = 435

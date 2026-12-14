@@ -374,6 +374,19 @@ def _window_begin(state, kind, key):
     trace is a shard that never appears - indistinguishable from work nobody started. The handler writes the
     reason and prints the line, then leaves by os._exit so atexit cannot erase the record it just wrote.
     """
+    held = state.get("window") or {}
+    holder = held.get("pid")
+    if holder and int(holder) != os.getpid() and _pid_alive(holder):
+        # Measured 2026-12-14 on this gate: a command killed at its own cap left the runner alive as an
+        # orphan, the next window started on the same state file, and the two ran shard 1/8.1 at once -
+        # "the last units window started ...: still running as pid ... - NOT RUN" printed by both, four
+        # windows without a shard. Seeing a collision is not refusing one: this returns before writing
+        # anything, so the running window's record survives and the refusal costs no measurement.
+        print(f"units: refusing to start - the window that started {held.get('started_at')} is still "
+              f"running as pid {holder}. Two windows on one state file measure each other's leftovers and "
+              f"record NOT RUN for work that did happen; wait for it, or kill it, then run again.",
+              flush=True)
+        return False
     state["window"] = {"kind": kind, "tree": key, "started_at": _now(), "pid": os.getpid()}
 
     def killed(signum, frame):
@@ -388,6 +401,7 @@ def _window_begin(state, kind, key):
     except (ValueError, OSError):
         pass
     _save(state)
+    return True
 
 
 def _window_end(_state=None):
@@ -399,6 +413,11 @@ def _window_end(_state=None):
     way.
     """
     state = _load()
+    held = (state.get("window") or {}).get("pid")
+    if held and int(held) != os.getpid():
+        # not this process's record to clear: a window that refused to start exits through here too, and
+        # clearing the live window's record would erase the only trace that it was working
+        return
     if state.pop("window", None) is not None:
         _save(state)
 
@@ -597,7 +616,23 @@ def _changed_parts(state, path):
     return [(rel, rel != path) for rel, digest in old if rel in now and now[rel] != digest]
 
 
-def _needs_measure(state, path):
+def _unmeasurable_record(path, limit, split_parts=0, tree=None):
+    """What the runner writes when a single-file measurement is killed at the cap.
+
+    It has to answer, a window later, "was this file given a fair window, on this machine?" - so it carries
+    the limit it met and the environment it met it in, not only the bytes. `measured_limit` was written here
+    from the day the flag existed and read by nothing: a file killed at a 70s window stayed skipped after the
+    cap was raised to 130, because its bytes had not changed."""
+    return {"seconds": float(SHARD_TIMEOUT), "hash": _hash(path), "heavy": True, "placeholder": True,
+            "unmeasurable": True, "measured_limit": round(float(limit), 1), "env": _env_signature(),
+            "attempted_at": _now(), "attempted_tree": tree,
+            "sizing_basis": "no measurement returned; sized at the cap (when the file is run in split parts, "
+                            "their sum is a bound, not a measurement)",
+            "split_parts_seen": split_parts or None,
+            "key_parts": [list(kp) for kp in _key_parts(path)]}
+
+
+def _needs_measure(state, path, ceiling=None):
     """Whether this file's recorded cost can be trusted for planning.
 
     A file whose bytes changed has to be measured again: a duration from a different version says nothing.
@@ -616,10 +651,19 @@ def _needs_measure(state, path):
     if rec.get("hash") != _hash(path):
         return True
     if rec.get("unmeasurable"):
-        # measured once and it did not fit one window. Measuring it again costs the whole window and learns
-        # the same thing, which is what a file recorded as a placeholder above the cap did on every pass:
-        # test_screens sat in that loop at 95s a window, so the pass never reached a shard.
-        return False
+        # measured once and it did not fit one window. Measuring it again at the same window costs the whole
+        # window and learns the same thing, which is what a file recorded as a placeholder above the cap did
+        # on every pass: test_screens sat in that loop at 95s a window, so the pass never reached a shard.
+        # But the verdict is about a WINDOW and a MACHINE as much as about the bytes. A file killed at 70s
+        # because that is all the window had left, or on a box that has since changed, has not been given a
+        # fair try - and the record already carries both facts, unread.
+        met = rec.get("measured_limit")
+        if met is None:
+            return True                  # written before the limit was recorded: it cannot say what it met
+        if rec.get("env") != _env_signature():
+            return True                  # a verdict from another python, browser or machine
+        offer = float(MEASURE_TIMEOUT if ceiling is None else ceiling)
+        return float(met) + 5 < offer    # a bigger window might hold it; 5s is under the measurement's noise
     if rec.get("placeholder"):
         return True
     # Records written before the flag existed, at a number a measurement cannot produce: a single-file run is
@@ -1509,7 +1553,8 @@ def main(argv):
     if stale:
         print(stale)
     if cmd == "run":
-        _window_begin(state, "browser" if "--browser" in argv else "units", key)
+        if not _window_begin(state, "browser" if "--browser" in argv else "units", key):
+            return 2
         atexit.register(_window_end)
     # the partition is frozen for a commit: re-sharding after every measured shard would move files between
     # groups, and a green answer for a set of files that no longer exists is not a green answer for this tree
@@ -1619,7 +1664,8 @@ def main(argv):
         # A shard that overruns its window is killed and its work is thrown away, so a plan built from guesses
         # pays for the same file twice and learns nothing. One file at a time cannot be too big to measure
         # (a single file that will not fit is named and skipped), and what it measures is what the plan uses.
-        todo = [f for f in _files() if _needs_measure(state, f)]
+        ceiling = min(measure_limit, max(0.0, window - measure_reserve - (time.time() - started)))
+        todo = [f for f in _files() if _needs_measure(state, f, ceiling)]
         todo.sort(key=lambda f: (f not in remeasure, f))     # the named files first, so they get the window
         if todo:
             shared = {}
@@ -1647,6 +1693,12 @@ def main(argv):
                           f"too little to measure anything honestly", flush=True)
                     break
                 limit = min(measure_limit, left)
+                met = ((state.get("durations") or {}).get(f) or {}).get("measured_limit")
+                if met is not None and float(met) + 5 >= limit and \
+                        ((state.get("durations") or {}).get(f) or {}).get("unmeasurable"):
+                    print(f"measure: {os.path.basename(f)} skipped - already measured unmeasurable at "
+                          f"{float(met):.0f}s and this window can give {limit:.0f}s", flush=True)
+                    continue
                 # named before the run, so a window that dies has said what it was on
                 print(f"measure: {os.path.basename(f)} starting (limit {limit:.0f}s of the {left:.0f}s left)",
                       flush=True)
@@ -1660,17 +1712,8 @@ def main(argv):
                     # measurement - and the record says which of the two it is standing on.
                     split_parts = sum(len(p) for rec in (state.get("split") or {}).values()
                                       for p in getattr(rec, "parts", [])) if state.get("split") else 0
-                    state.setdefault("durations", {})[f] = {"seconds": float(SHARD_TIMEOUT),
-                                                            "hash": _hash(f), "heavy": True,
-                                                            "placeholder": True, "unmeasurable": True,
-                                                            "measured_limit": round(limit, 1),
-                                                            "attempted_at": _now(), "attempted_tree": key,
-                                                            "sizing_basis": "no measurement returned; sized at "
-                                                                            "the cap (when the file is run in "
-                                                                            "split parts, their sum is a bound, "
-                                                                            "not a measurement)",
-                                                            "split_parts_seen": split_parts or None,
-                                                            "key_parts": [list(kp) for kp in _key_parts(f)]}
+                    state.setdefault("durations", {})[f] = _unmeasurable_record(
+                        f, limit, split_parts=split_parts, tree=key)
                     _save(state)
                     print(f"measure: {os.path.basename(f)} did not return in {limit:.0f}s - recorded "
                           f"unmeasurable with that limit, and the planner gives it a shard of its own")
