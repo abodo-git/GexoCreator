@@ -38,7 +38,7 @@ def add(project_json: str, platform_id: str, when: datetime.datetime, title: str
         when = when.astimezone()
     it = {"id": uuid.uuid4().hex[:8], "project": project_json, "platform": platform_id, "title": title,
           "when": when.isoformat(timespec="seconds"), "status": "pending", "result": "",
-          "promised": "post" if manager.is_linked(platform_id) else "remind", "happened": ""}
+          "promised": "post" if manager.can_attempt(platform_id) else "remind", "happened": ""}
     items.append(it); _save(items)
     return it
 
@@ -63,7 +63,7 @@ def run_due(out_dir: str, now: datetime.datetime | None = None):
             p = Project.load(it["project"])
             # decided now, not when it was scheduled: an account linked or removed in between changes what
             # the app can do, and the record says what it did.
-            linked = manager.is_linked(it["platform"])
+            linked = manager.can_attempt(it["platform"])
             r = manager.publish(p, it["platform"], naming.export_dir(p, out_dir))
             it["status"], it["result"] = r["status"], str(r["detail"])
             # the checks are the pack's own account of itself, and the queue keeps them: a pack with no

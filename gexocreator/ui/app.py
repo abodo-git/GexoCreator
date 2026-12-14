@@ -614,13 +614,13 @@ def main(page: ft.Page):
             # and beside the sentence it squeezed to a single character at 360px
             kind_row = (ft.Row([dir_text(L("schedule_failed"), ui_rtl)], spacing=6, tight=True) if is_failed
                         else ft.Row([dir_text(when, ui_rtl), ft.Text("·"),
-                                     dir_text(L("kind_post" if manager.is_linked(pid) else "kind_remind_row"),
+                                     dir_text(L("kind_post" if manager.can_attempt(pid) else "kind_remind_row"),
                                               ui_rtl)], spacing=6, tight=True))
             # وعدٌ تغيّر: جدوله منشوراً والحساب مرتبط، ثم انقطع الربط قبل الموعد. السطر يقول ما سيحدث
             # الآن («تذكير»)، وهذا صحيح عن المستقبل وصامت عن التغيير - هو وعد بمنشور صار أصغر ولا يعرف.
             # فيُقال التغيير وسببه وطريقه، ويبقى "post" في الملف سجلاً لما طلبه هو.
             promise_note = (dir_text(L("promise_changed"), ui_rtl, size=12)
-                            if (it.get("promised") == "post" and not manager.is_linked(pid)) else None)
+                            if (it.get("promised") == "post" and not manager.can_attempt(pid)) else None)
             if wide_screen():
                 head = ft.Row([dir_text(title, ui_rtl), ft.Text("·"), dir_text(name, ui_rtl)], spacing=6, tight=True)
                 sub = ft.Column([kind_row, promise_note], spacing=0, tight=True) if promise_note else kind_row
@@ -1348,6 +1348,7 @@ def main(page: ft.Page):
                 said = L("kind_post") if it.get("promised") == "post" else L("kind_remind")
                 snack(f"{isolate(platform_name(st['lang'], pid), ui_rtl)}: {said} {isolate(f'{w:%Y-%m-%d %H:%M}', ui_rtl)}")
             linked = manager.is_linked(pid)
+            state_of_link = manager.link_state(pid)
             def act(e, pid=pid):
                 # a failed export or post must say why, not crash the handler
                 try:
@@ -1424,8 +1425,12 @@ def main(page: ft.Page):
                 # the fact, and it is the one he can act on.
                 if linked:
                     status_line = L("linked")
-                elif manager.was_rejected(pid):
+                elif state_of_link == "refused":
                     status_line = L("token_refused")
+                elif state_of_link == "unverified":
+                    # he linked and nothing has checked it: saying "Not linked" would read as if his tap did
+                    # nothing, and saying "Linked" is a claim no platform made. This is the third state.
+                    status_line = L("token_unverified")
                 else:
                     status_line = L("not_linked")
             else:

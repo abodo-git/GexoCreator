@@ -16,7 +16,9 @@
 # + the two that say which settings keys belong to the API key, and that each one is dropped
 # when the key changes = 425
 # + the five that make a window refuse busy ground and the six that give an unmeasurable verdict
-# its window and its machine = 444
+# its window and its machine = 451
 # + the four that store an unmeasurable verdict with the measurements, so a new tree does not pay
 # for it again = 440
-# + the four that say a refused token is not a link, and the row that says so = 444
+# + the four that say a refused token is not a link, and the row that says so = 451
+# + the five that verify the token when the platform can be asked, and the two UI cases for the two
+# refusal sentences = 451

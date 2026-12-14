@@ -41,13 +41,19 @@ def mark_rejected(pid):
         return
     st = config.load_settings()
     st.setdefault("link_rejected", {})[pid] = _digest(creds)
+    (st.get("link_verified") or {}).pop(pid, None)
     config.save_settings(st)
 
 
 def mark_verified(pid):
     """The platform accepted them: a rejection recorded for older credentials no longer applies."""
     st = config.load_settings()
-    if (st.get("link_rejected") or {}).pop(pid, None) is not None:
+    changed = (st.get("link_rejected") or {}).pop(pid, None) is not None
+    creds = creds_for(pid)
+    if creds:
+        st.setdefault("link_verified", {})[pid] = _digest(creds)
+        changed = True
+    if changed:
         config.save_settings(st)
 
 
@@ -55,6 +61,13 @@ def was_rejected(pid):
     """Whether the credentials here are the ones a platform refused - for the row's sentence, not its button."""
     creds = creds_for(pid)
     return bool(creds) and _rejections().get(pid) == _digest(creds)
+
+
+def can_attempt(pid):
+    """Whether publishing will try the direct route: the credentials are here. Not the same question as
+    "is it linked" - an unverified token is worth trying and is not worth claiming - and the promise the app
+    makes about a scheduled post follows THIS, because it is what publish() will do."""
+    return pid in PUBLISHERS and creds_for(pid) is not None
 
 
 def is_linked(pid):
@@ -65,17 +78,56 @@ def is_linked(pid):
     direct post was refused, and the app quietly fell back to an export pack: the thing he believed was
     handled was not posted. A saved token nobody has tried is still a link - the row is allowed to be hopeful
     once - but a refusal takes it back until the credentials change."""
+    return link_state(pid) == "linked"
+
+
+def _verified():
+    return dict(config.load_settings().get("link_verified") or {})
+
+
+def verify(pid, creds):
+    """Ask the platform whether these credentials are its own. None when there is nothing to ask.
+
+    Best effort and short: a verification call that hangs is worse than no verification, because the man is
+    standing at the dialog waiting for a tap to do something. Six seconds, and a network that was not there
+    comes back as None - not as a refusal."""
+    from . import direct
+    fn = direct.VERIFIERS.get(pid)
+    if fn is None or not creds:
+        return None
+    try:
+        return True if fn(creds) else False
+    except Exception as e:
+        if _looks_like_auth_failure(e):
+            return False
+        return None
+
+
+def link_state(pid):
+    """"none" | "unverified" | "refused" | "linked" - what the row is allowed to say about this platform."""
     if pid not in PUBLISHERS:
-        return False
+        return "none"
     creds = creds_for(pid)
     if creds is None:
-        return False
-    return _rejections().get(pid) != _digest(creds)
+        return "none"
+    digest = _digest(creds)
+    if _rejections().get(pid) == digest:
+        return "refused"
+    if _verified().get(pid) == digest:
+        return "linked"
+    return "unverified"
 
 
 def link(pid, values: dict):
+    """Store the credentials and ask the platform about them, once, best effort."""
     for k, v in values.items():
         config.set_secret(f"{pid}_{k}", v)
+    creds = creds_for(pid)
+    verdict = verify(pid, creds)
+    if verdict is True:
+        mark_verified(pid)
+    elif verdict is False:
+        mark_rejected(pid)
 
 
 def publish(project, pid, out_dir, seconds=0.0, remind_in_hours=1):

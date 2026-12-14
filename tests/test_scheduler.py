@@ -52,7 +52,9 @@ def test_the_due_time_decides_from_the_account_then_not_from_the_promise(tmp_pat
     config.HOME = str(tmp_path / "h")
     pj = _project(tmp_path)
     linked = {"now": False}
-    monkeypatch.setattr(scheduler.manager, "is_linked", lambda pid: linked["now"])
+    # the promise follows whether a post will be ATTEMPTED (credentials in place), not whether the token was
+    # verified: an unverified token is still tried. 2026-12-14, when the two questions were separated.
+    monkeypatch.setattr(scheduler.manager, "can_attempt", lambda pid: linked["now"])
     monkeypatch.setattr(scheduler.manager, "publish",
                         lambda p, pid, out: {"status": "posted" if linked["now"] else "exported", "detail": "d"})
     now = datetime.datetime(2026, 1, 1, 12, 0)

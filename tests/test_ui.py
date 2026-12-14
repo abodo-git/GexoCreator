@@ -12,7 +12,7 @@ import pytest
 from gexocreator.core import config
 from gexocreator.core import naming
 from gexocreator.core.project import Project, Scene
-from gexocreator.publish import manager, scheduler
+from gexocreator.publish import direct, manager, scheduler
 from gexocreator.publish.platforms import PLATFORMS
 from gexocreator.ui import app
 
@@ -342,7 +342,9 @@ def test_a_blank_press_hands_the_focus_to_the_page_instead_of_dropping_it(page, 
 
 
 def test_link_dialog_stores_credentials_and_flips_to_linked(page, monkeypatch):
+    """Linking now asks the platform. The verifier is stubbed, never left to the real network in a test."""
     make_project(page, monkeypatch)
+    monkeypatch.setitem(direct.VERIFIERS, "telegram", lambda creds: True)
     click(page, button(page, "Link account"))
     dlg = page.dialogs[-1]
     fields = [c for c in walk(dlg) if isinstance(c, ft.TextField)]
@@ -353,6 +355,34 @@ def test_link_dialog_stores_credentials_and_flips_to_linked(page, monkeypatch):
     assert manager.is_linked("telegram")
     assert config.get_secret("telegram_bot_token") == "bot-token"
     assert has_text(page, "Linked")
+
+
+def test_a_token_the_platform_refuses_at_the_dialog_says_so_on_the_row(page, monkeypatch):
+    """The man is standing at the dialog: this is the moment the typo is worth catching."""
+    make_project(page, monkeypatch)
+    monkeypatch.setitem(direct.VERIFIERS, "telegram", lambda creds: False)
+    click(page, button(page, "Link account"))
+    dlg = page.dialogs[-1]
+    fields = [c for c in walk(dlg) if isinstance(c, ft.TextField)]
+    fields[0].value = "bot-token"
+    fields[1].value = "42"
+    click(page, button(SimpleNamespace(controls=[dlg]), "Save"))
+    assert manager.is_linked("telegram") is False
+    assert has_text(page, "Not linked · the platform refused this token")
+
+
+def test_a_platform_with_nothing_to_ask_says_it_has_not_verified(page, monkeypatch):
+    """No verifier: the app claims nothing, and it must not tell him his tap did nothing either."""
+    make_project(page, monkeypatch)
+    monkeypatch.delitem(direct.VERIFIERS, "telegram", raising=False)
+    click(page, button(page, "Link account"))
+    dlg = page.dialogs[-1]
+    fields = [c for c in walk(dlg) if isinstance(c, ft.TextField)]
+    fields[0].value = "bot-token"
+    fields[1].value = "42"
+    click(page, button(SimpleNamespace(controls=[dlg]), "Save"))
+    assert manager.is_linked("telegram") is False
+    assert has_text(page, "Not linked · not verified yet")
 
 
 def test_schedule_rejects_bad_time_and_accepts_good_one(page, monkeypatch):
@@ -1625,7 +1655,9 @@ def test_the_queue_row_says_a_post_once_the_account_is_linked(page, monkeypatch)
         "the row carries the snackbar's whole sentence, which does not fit beside a date at 360px")
     assert scheduler.load()[0]["promised"] == "remind"
 
-    monkeypatch.setattr(manager, "is_linked", lambda pid: True)      # linked before the time came
+    # what decides the row is whether a post will be ATTEMPTED, not whether the token was verified: an
+    # unverified token is still tried, and the row must promise what will really happen
+    monkeypatch.setattr(manager, "can_attempt", lambda pid: True)      # credentials in place before the time came
     go(page, 2); go(page, 0)
     assert "post" in texts(page), texts(page)
     assert "reminder" not in texts(page)

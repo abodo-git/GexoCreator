@@ -42,7 +42,8 @@ def test_a_rejected_token_takes_the_link_back(tmp_path, monkeypatch):
     plat = platforms.PLATFORMS[pid]
     for f in plat.fields:
         manager.config.set_secret(f"{pid}_{f}", "not-a-real-token")
-    assert manager.is_linked(pid) is True, "saved credentials count as a link until the platform says no"
+    assert manager.link_state(pid) == "unverified", (
+        "saved and never tried: the row says so rather than claiming the platform accepted it")
 
     def rejected(project, creds):
         raise RuntimeError("401 Unauthorized")
@@ -55,14 +56,19 @@ def test_a_rejected_token_takes_the_link_back(tmp_path, monkeypatch):
         "post believing the route works")
 
 
-def test_a_saved_token_that_was_never_tried_is_still_a_link(tmp_path, monkeypatch):
-    """The guard must not become "nothing is ever linked": that would take the direct route away from everyone."""
+def test_a_saved_token_that_was_never_tried_is_not_called_linked(tmp_path, monkeypatch):
+    """It is also not called "Not linked": nothing has refused it, and the direct route still runs.
+
+    2026-12-14, later the same day: this file first said a never-tried token IS a link. The parent's rule is
+    stricter and righter - the row must not claim what no platform said - so the state is "unverified" and the
+    publish path still uses the credentials."""
     manager, platforms, direct = modules()
     monkeypatch.setattr(manager.config, "HOME", str(tmp_path / "home2"))
     pid = "telegram"
     for f in platforms.PLATFORMS[pid].fields:
         manager.config.set_secret(f"{pid}_{f}", "a-token-nobody-has-tried")
-    assert manager.is_linked(pid) is True
+    assert manager.link_state(pid) == "unverified"
+    assert manager.is_linked(pid) is False
 
 
 def test_a_post_that_worked_clears_a_previous_rejection(tmp_path, monkeypatch):
@@ -90,11 +96,12 @@ def test_the_row_says_the_platform_refused_it_rather_than_that_nothing_happened(
     assert manager.was_rejected(pid) is False, "nothing has tried it yet"
     manager.mark_rejected(pid)
     assert manager.was_rejected(pid) is True
+    assert manager.link_state(pid) == "refused"
 
     from gexocreator.core import i18n
     assert i18n.STRINGS["en"]["token_refused"] == "Not linked · the platform refused this token"
     assert i18n.STRINGS["ar"]["token_refused"] == "غير مربوط · رفضت المنصة هذا المفتاح"
 
     src = open(os.path.join(ROOT, "gexocreator", "ui", "app.py"), encoding="utf-8").read()
-    assert 'manager.was_rejected(pid)' in src and 'L("token_refused")' in src, (
-        "the row must ask whether these credentials were refused, not only whether some are stored")
+    assert "link_state(pid)" in src and 'L("token_refused")' in src, (
+        "the row must ask for the state of these credentials, not only whether some are stored")

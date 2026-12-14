@@ -94,4 +94,24 @@ def bluesky(project, creds):
     return r["uri"]
 
 
+def verify_telegram(creds):
+    """Ask Telegram who this bot is. The cheapest authenticated call it has."""
+    _, r = http.request("GET", f"https://api.telegram.org/bot{creds['bot_token']}/getMe", timeout=6)
+    return bool(r.get("ok"))
+
+
+def verify_mastodon(creds):
+    """Ask the instance whose account this token belongs to."""
+    base = creds["instance_url"].rstrip("/")
+    _, r = http.request("GET", f"{base}/api/v1/accounts/verify_credentials",
+                        {"Authorization": f"Bearer {creds['access_token']}"}, timeout=6)
+    return bool(r.get("id") or r.get("username"))
+
+
+# Platforms with a cheap authenticated call that answers "is this token mine?". The rest are deliberately
+# absent: youtube and facebook need an OAuth dance that is not a check, and bluesky needs a session made with
+# the app password first. A platform that is not here is not guessed at - the app says it has not verified
+# the token and claims nothing (parent's rule, 2026-12-14).
+VERIFIERS = {"telegram": verify_telegram, "mastodon": verify_mastodon}
+
 PUBLISHERS = {"bluesky": bluesky, "youtube": youtube, "facebook": facebook, "telegram": telegram, "mastodon": mastodon, "wordpress": wordpress}
