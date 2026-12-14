@@ -61,13 +61,13 @@ class _Stub(BaseHTTPRequestHandler):
 
 
 class _SlowStub(_Stub):
-    """Answers after eight seconds, so the run is still in flight when the screen is read. A stub that
+    """Answers after three seconds, so the run is still in flight when the screen is read. A stub that
     answers at once ends the run before the card can be looked at, and then the card is gone for a
     reason nobody chose - the failure re-rendered the screen, not the press clearing it."""
 
     def do_POST(self):
         import time as _t
-        _t.sleep(8)
+        _t.sleep(3)
         _Stub.do_POST(self)
 
 
@@ -388,13 +388,13 @@ def test_pressing_the_switch_takes_its_card_off_the_screen(app_factory, slow_stu
     a.click_label("Continue")
     assert a.wait_for_text("no requests left today", timeout=40), a.texts()[:600]
     a.click_label("Switch voice model")
-    a.page.wait_for_timeout(2000)
+    a.page.wait_for_timeout(1200)
     labels = [n["label"] for n in a.nodes() if n["label"]]
     # the run has to be in flight for this to measure the press: a run that already ended re-renders the
     # screen and takes the card with it, which would pass this test without the press clearing anything
     assert any("Writing script" in x for x in labels), f"the run was not in flight at the read: {labels[:40]}"
     assert not any("Would switch to" in x for x in labels), \
-        f"the card still offers a switch 2s after the switch was pressed: {labels[:40]}"
+        f"the card still offers a switch 1.2s after the switch was pressed: {labels[:40]}"
     assert not any(x == "Switch voice model" for x in labels), \
         f"the switch button is still on the screen after the switch: {labels[:40]}"
 
