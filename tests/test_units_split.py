@@ -221,8 +221,14 @@ def test_the_boundary_case_through_the_same_path_the_runner_uses():
 def test_a_record_says_what_it_depended_on(monkeypatch):
     """The dependency used to exist only as a combined digest, so a record could not answer what it depended
     on and a docstring had to ask a person to remember. The parts are data now."""
-    parts = units._key_parts("tests/browser/test_screens.py")
-    assert [p for p, _ in parts] == ["tests/browser/test_screens.py",
+    # A real file, because the digests are of real bytes: this named test_screens.py, which was split into
+    # test_screens_controls.py and test_screens_publish.py on 2026-12-14, and a missing file hashes to
+    # nothing - the paths still matched and every digest came back short. The assert above the list says
+    # the file has to exist, so the next rename fails here and says why.
+    path = "tests/browser/test_screens_publish.py"
+    assert os.path.exists(os.path.join(units.ROOT, path)), f"{path} is not there: this test needs a real file"
+    parts = units._key_parts(path)
+    assert [p for p, _ in parts] == [path,
                                      os.path.join("tests", "browser", "harness.py"),
                                      os.path.join("tests", "browser", "conftest.py")]
     assert all(len(d) == 12 for _, d in parts)
