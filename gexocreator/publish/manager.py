@@ -137,7 +137,16 @@ def publish(project, pid, out_dir, seconds=0.0, remind_in_hours=1):
         # a variant rendered for this platform: post that file, and tell the platform its real shape
         project = copy.deepcopy(project)
         project.video_path, project.aspect = vid, vaspect
-    if creds_for(pid) is not None:
+    if not seconds:
+        seconds = video_seconds(project.video_path)
+    # The shape is checked BEFORE the post, not only in the pack. Until 2026-12-14 a 16:9 project went to
+    # TikTok, whose only shape is 9:16, in public and without a word: the app knew (spec_checks names it and
+    # the export line has the sentence) and the direct path never asked. A post that cannot look right is not
+    # a post to make; the pack and the sentence are the honest outcome, and the row's render-a-variant is the
+    # way to get the shape.
+    checks = spec_checks(project, pid, seconds)
+    wrong_shape = any(c.get("kind") == "aspect" for c in checks)
+    if creds_for(pid) is not None and not wrong_shape:
         # try the direct route whenever the credentials are here, even if the platform refused them last
         # time: the row already says "Not linked", and a retry costs one request rather than a silent pack
         try:
@@ -150,9 +159,6 @@ def publish(project, pid, out_dir, seconds=0.0, remind_in_hours=1):
                 mark_rejected(pid)
     else:
         err = ""
-    if not seconds:
-        seconds = video_seconds(project.video_path)
     d = export_pack(project, pid, out_dir, seconds)
     ics = save_reminder(project, pid, datetime.datetime.now() + datetime.timedelta(hours=remind_in_hours), out_dir)
-    return {"status": "exported", "detail": d, "reminder": ics, "error": err,
-            "checks": spec_checks(project, pid, seconds)}
+    return {"status": "exported", "detail": d, "reminder": ics, "error": err, "checks": checks}
