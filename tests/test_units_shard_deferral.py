@@ -9,6 +9,7 @@ the printed lines are the runner's own.
 Why a fake and not a slow test file: the defect is about the window, so the window has to be small, and a
 real file slow enough to overrun it would take the test's own window to reproduce.
 """
+import pytest
 import importlib.util
 import json
 import os
@@ -76,6 +77,7 @@ def _state(root, key):
         return json.load(f)
 
 
+@pytest.mark.slow          # 12.1s and 30.1s of real waiting; see the preflight note in tools/units.py
 def test_a_deferred_shard_is_not_recorded_as_a_pass_and_runs_in_a_fresh_window(tmp_path, monkeypatch, capsys):
     u = runner()
     root = _repo(tmp_path)
@@ -124,6 +126,7 @@ def test_a_deferred_shard_is_not_recorded_as_a_pass_and_runs_in_a_fresh_window(t
     assert "2 passed, 0 failed" in out or "the whole suite" in out, out[-2000:]
 
 
+@pytest.mark.slow          # 12.1s and 30.1s of real waiting; see the preflight note in tools/units.py
 def test_a_green_shard_is_skipped_and_never_deferred(tmp_path, monkeypatch, capsys):
     """A finished shard whose cost sits above what a window has left must not hold the gate behind itself.
 

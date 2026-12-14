@@ -170,7 +170,12 @@ def runner_preflight():
     A defect in the thing that produces the number must not be discovered by the number's production. Measured
     2026-12-10: a guard added to the split record raised inside `_group_green` after thirty minutes of browser
     measurement, and the fix moved the tree, so the same thirty minutes ran again - the third re-measure of the
-    day. These files cost about nine seconds. If one is red, nothing else runs.
+    day. Measured 2026-12-14 with the exact command below: 70.0s for 90 tests, not the nine seconds this
+    paragraph used to claim - a file wrong about its own cost by a factor of eight is how the shard target
+    got small in the first place. 42 of those 70 seconds were two tests in test_units_shard_deferral.py
+    that wait on real windows (30.1s and 12.1s); they carry the `slow` marker now, so the cost of this
+    check on every new tree is what it says here and not what those two happen to sleep. If one is red,
+    nothing else runs.
 
     A tree with no runner tests of its own (the throwaway trees the smoke tests build) has nothing to check, so
     it runs as before.
