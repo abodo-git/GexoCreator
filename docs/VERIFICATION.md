@@ -1,5 +1,10 @@
 # Verification log
 
+**Every "not fixed" line in this file carries the date it was recorded and the date it was last checked.**
+Three of them were still claiming open defects on 2026-12-14 after the code had fixed all three, which is the
+same fault this file exists to catch: a record that outlives the thing it describes. If you write "not fixed",
+write the date beside it; if you read one, check it against the code before believing it.
+
 Real runs, not mocks. Each entry was checked by looking at the produced file or screenshot.
 
 ## 2026-12-05
@@ -1592,8 +1597,10 @@ own full re-measure - a scheduled decision with a cost attached, not a line to s
   `xdg-open` fails the way it does on a machine with no viewer.
 - At 360 the path wraps inside the dialog on three lines and stays inside it; at 1440 it is one line. The
   dialog's own Close button dismisses it, which the test checks.
-- **Found while writing that check, not fixed:** the path is a selectable `Text` and it does not appear in
-  the semantics tree at all. The dialog's title, help line and button are all there and the path is not, so
+- ~~**Found while writing that check, not fixed:** the path is a selectable `Text` and it does not appear in
+  the semantics tree at all.~~ FIXED in 9815cc3 (recorded 2026-12-07, re-checked 2026-12-14): the path is
+  ordinary `ft.Text` and the copy is a labelled button, so it is announced and a test can read it. The
+  sentence that followed it The dialog's title, help line and button are all there and the path is not, so
   the one thing the dialog exists to hand over is invisible to accessibility tooling, and a test cannot read
   it. The path is therefore checked by eye in the frames above, and the machine check covers only the dialog
   and its dismissal. Whether to trade selectability for a readable node is a decision, not a bug fix.
@@ -1756,8 +1763,10 @@ inside the 360 viewport.
 Two things the frames showed:
 
 * every structural edit re-renders the whole edit view, and the view comes back at the top. A user who was at
-  the bottom (where Add scene lives) is thrown to the top and has to scroll back. Not fixed; it is why the
-  undo bar is visible at all in the 360 frame.
+  the bottom (where Add scene lives) is thrown to the top and has to scroll back. ~~Not fixed~~ FIXED in
+  43d3849 (recorded 2026-12-07, re-checked 2026-12-14), which keeps the offset across the rebuild; the
+  section "the scene form keeps its place" below is that fix, and tests/browser/test_edit_scroll.py measures
+  it at 360 in both languages.
 * `last_scene` is dead code. The delete button is built with `disabled=len(scenes) <= 1`, so with one scene
   left the tap never fires `del_scene` and the message never appears; tests/test_ui.py:718 asserts that
   disabled state. Its allowlist reason ("the delete path is unit-tested, the message is not asserted") was
@@ -1794,8 +1803,10 @@ read scrollTop, tap Add scene, read it again. Measured 935 before and 935 after 
 1531 -> 2049, and the frames (`edit_scroll_before_ar360.png`, `edit_scroll_after_ar360.png`) show the same
 scene block in the same place. The test fails on the old build (both cases) and passes on this one.
 
-Known cost, not fixed: with the scroll preserved, the undo bar - which lives at the top of the form - is now
-off screen after an edit made at the bottom, so the "Scene added" message is not seen. The generic "Done"
+~~Known cost, not fixed: with the scroll preserved, the undo bar - which lives at the top of the form - is now
+off screen after an edit made at the bottom, so the "Scene added" message is not seen.~~ FIXED in 7b4485a
+(recorded 2026-12-07, re-checked 2026-12-14): the bar is painted in `page.overlay` with left/right/top
+insets, so it is on screen wherever the user is. The generic "Done"
 bar at the bottom still confirms something happened. Making the undo bar a fixed overlay is the next step
 for that, so the message and its Undo are visible wherever the user is.
 
