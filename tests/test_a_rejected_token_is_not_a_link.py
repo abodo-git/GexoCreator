@@ -1,0 +1,100 @@
+"""A token the platform rejected is not a link, and the row must stop saying it is one.
+
+The loss: he pastes a token with a typo. The row says "Linked" and its button says "Direct publish", because
+the app's idea of linked is "every credential field is a non-empty string" - nothing ever asked the platform.
+He schedules a post for the morning and closes the laptop. In the morning the direct post fails, the app
+falls back to an export pack, and the thing he believed was handled was not posted.
+
+The rule: "linked" is a claim about the platform having accepted the credentials, so a rejection has to take
+it back. Until then, a saved token that has not been tried is still a link - the row is allowed to be hopeful
+once; it is not allowed to keep saying it after the platform has said no.
+"""
+import importlib.util
+import os
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def modules():
+    """The publish layer, loaded from the repo so the real registry and the real manager are under test."""
+    import sys
+    if ROOT not in sys.path:
+        sys.path.insert(0, ROOT)
+    from gexocreator.publish import manager, platforms, direct
+    return manager, platforms, direct
+
+
+def _project(tmp_path):
+    from gexocreator.core import project
+    p = project.Project(id="proj1", aspect="9:16", lang="en", title="t")
+    d = tmp_path / "proj"
+    d.mkdir(parents=True, exist_ok=True)
+    vid = d / "video.mp4"
+    vid.write_bytes(b"\x00" * 1024)
+    p.video_path = str(vid)
+    return p
+
+
+def test_a_rejected_token_takes_the_link_back(tmp_path, monkeypatch):
+    manager, platforms, direct = modules()
+    monkeypatch.setattr(manager.config, "HOME", str(tmp_path / "home"))
+    pid = "telegram"
+    plat = platforms.PLATFORMS[pid]
+    for f in plat.fields:
+        manager.config.set_secret(f"{pid}_{f}", "not-a-real-token")
+    assert manager.is_linked(pid) is True, "saved credentials count as a link until the platform says no"
+
+    def rejected(project, creds):
+        raise RuntimeError("401 Unauthorized")
+
+    monkeypatch.setitem(direct.PUBLISHERS, pid, rejected)
+    out = manager.publish(_project(tmp_path), pid, str(tmp_path / "out"))
+    assert out["status"] == "exported", "a rejected direct post has to fall back to the pack"
+    assert manager.is_linked(pid) is False, (
+        "the platform rejected these credentials and the row would still say Linked, so he schedules the next "
+        "post believing the route works")
+
+
+def test_a_saved_token_that_was_never_tried_is_still_a_link(tmp_path, monkeypatch):
+    """The guard must not become "nothing is ever linked": that would take the direct route away from everyone."""
+    manager, platforms, direct = modules()
+    monkeypatch.setattr(manager.config, "HOME", str(tmp_path / "home2"))
+    pid = "telegram"
+    for f in platforms.PLATFORMS[pid].fields:
+        manager.config.set_secret(f"{pid}_{f}", "a-token-nobody-has-tried")
+    assert manager.is_linked(pid) is True
+
+
+def test_a_post_that_worked_clears_a_previous_rejection(tmp_path, monkeypatch):
+    """A typo he fixed by re-entering the token must not leave the platform condemned."""
+    manager, platforms, direct = modules()
+    monkeypatch.setattr(manager.config, "HOME", str(tmp_path / "home3"))
+    pid = "telegram"
+    for f in platforms.PLATFORMS[pid].fields:
+        manager.config.set_secret(f"{pid}_{f}", "the-fixed-token")
+    manager.mark_rejected(pid)
+    assert manager.is_linked(pid) is False
+    monkeypatch.setitem(direct.PUBLISHERS, pid, lambda project, creds: "posted-ok")
+    out = manager.publish(_project(tmp_path), pid, str(tmp_path / "out3"))
+    assert out["status"] == "posted"
+    assert manager.is_linked(pid) is True
+
+
+def test_the_row_says_the_platform_refused_it_rather_than_that_nothing_happened(tmp_path, monkeypatch):
+    """He linked the account. "Not linked" would read as if his tap did nothing; the refusal is the fact."""
+    manager, platforms, direct = modules()
+    monkeypatch.setattr(manager.config, "HOME", str(tmp_path / "home4"))
+    pid = "telegram"
+    for f in platforms.PLATFORMS[pid].fields:
+        manager.config.set_secret(f"{pid}_{f}", "a-token-with-a-typo")
+    assert manager.was_rejected(pid) is False, "nothing has tried it yet"
+    manager.mark_rejected(pid)
+    assert manager.was_rejected(pid) is True
+
+    from gexocreator.core import i18n
+    assert i18n.STRINGS["en"]["token_refused"] == "Not linked · the platform refused this token"
+    assert i18n.STRINGS["ar"]["token_refused"] == "غير مربوط · رفضت المنصة هذا المفتاح"
+
+    src = open(os.path.join(ROOT, "gexocreator", "ui", "app.py"), encoding="utf-8").read()
+    assert 'manager.was_rejected(pid)' in src and 'L("token_refused")' in src, (
+        "the row must ask whether these credentials were refused, not only whether some are stored")

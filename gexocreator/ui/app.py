@@ -1419,7 +1419,15 @@ def main(page: ft.Page):
             # the status says what this row can do right now: an unlinked direct-publish platform
             # can only export, so promising "Direct publish" beside an Export button is a lie
             if plat.mode == "direct":
-                status_line = L("linked") if linked else L("not_linked")
+                # three states, not two: linked, never linked, and linked-then-refused. Saying "Not linked" to
+                # a man who just linked the account reads as if his tap did nothing; the platform's refusal is
+                # the fact, and it is the one he can act on.
+                if linked:
+                    status_line = L("linked")
+                elif manager.was_rejected(pid):
+                    status_line = L("token_refused")
+                else:
+                    status_line = L("not_linked")
             else:
                 status_line = L("manual_only")
             note = cut_note(pid)

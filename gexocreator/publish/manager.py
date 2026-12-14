@@ -1,6 +1,6 @@
 """Decides per platform: direct post if linked, else export + reminder."""
 from __future__ import annotations
-import copy, datetime, os
+import copy, datetime, hashlib, os, re
 from ..core import config
 from .platforms import PLATFORMS
 from .direct import PUBLISHERS
@@ -13,8 +13,64 @@ def creds_for(pid):
     return c if plat.fields and all(c.values()) else None
 
 
+def _digest(creds):
+    """What was tried, so a rejection belongs to THESE credentials and not to the platform for ever."""
+    if not creds:
+        return ""
+    return hashlib.sha1("\x00".join(str(creds[k]) for k in sorted(creds)).encode()).hexdigest()[:16]
+
+
+def _rejections():
+    return dict(config.load_settings().get("link_rejected") or {})
+
+
+def _looks_like_auth_failure(err):
+    """A refusal of the credentials, as opposed to a network that was not there.
+
+    A timeout must not take the link away: the token is probably fine and the next attempt will work. Only
+    what the platform says about the credentials themselves does that."""
+    text = str(err or "").lower()
+    return bool(re.search(r"\b401\b|\b403\b|unauthori[sz]ed|forbidden|invalid[ _-]?(token|key|password)"
+                          r"|authentication", text))
+
+
+def mark_rejected(pid):
+    """Remember that the platform refused these credentials."""
+    creds = creds_for(pid)
+    if not creds:
+        return
+    st = config.load_settings()
+    st.setdefault("link_rejected", {})[pid] = _digest(creds)
+    config.save_settings(st)
+
+
+def mark_verified(pid):
+    """The platform accepted them: a rejection recorded for older credentials no longer applies."""
+    st = config.load_settings()
+    if (st.get("link_rejected") or {}).pop(pid, None) is not None:
+        config.save_settings(st)
+
+
+def was_rejected(pid):
+    """Whether the credentials here are the ones a platform refused - for the row's sentence, not its button."""
+    creds = creds_for(pid)
+    return bool(creds) and _rejections().get(pid) == _digest(creds)
+
+
 def is_linked(pid):
-    return pid in PUBLISHERS and creds_for(pid) is not None
+    """Whether this platform is linked: the credentials are here AND the platform has not refused them.
+
+    Until 2026-12-14 this was "every credential field is a non-empty string", so a token with a typo made the
+    row say Linked and its button say Direct publish. He scheduled a post believing the route worked, the
+    direct post was refused, and the app quietly fell back to an export pack: the thing he believed was
+    handled was not posted. A saved token nobody has tried is still a link - the row is allowed to be hopeful
+    once - but a refusal takes it back until the credentials change."""
+    if pid not in PUBLISHERS:
+        return False
+    creds = creds_for(pid)
+    if creds is None:
+        return False
+    return _rejections().get(pid) != _digest(creds)
 
 
 def link(pid, values: dict):
@@ -29,11 +85,17 @@ def publish(project, pid, out_dir, seconds=0.0, remind_in_hours=1):
         # a variant rendered for this platform: post that file, and tell the platform its real shape
         project = copy.deepcopy(project)
         project.video_path, project.aspect = vid, vaspect
-    if is_linked(pid):
+    if creds_for(pid) is not None:
+        # try the direct route whenever the credentials are here, even if the platform refused them last
+        # time: the row already says "Not linked", and a retry costs one request rather than a silent pack
         try:
-            return {"status": "posted", "detail": PUBLISHERS[pid](project, creds_for(pid))}
+            detail = PUBLISHERS[pid](project, creds_for(pid))
+            mark_verified(pid)
+            return {"status": "posted", "detail": detail}
         except Exception as e:  # keep the user's work: fall back to export
             err = str(e)
+            if _looks_like_auth_failure(err):
+                mark_rejected(pid)
     else:
         err = ""
     if not seconds:
