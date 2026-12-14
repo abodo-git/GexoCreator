@@ -63,6 +63,11 @@ WINDOW = 110                # seconds this call has, minus what the summary need
 UNKNOWN = 15                # a file with no measured cost yet
 GROWTH = 1.35               # a file edited since it was measured is assumed to have grown, not stayed
 MEASURE_TIMEOUT = SHARD_TIMEOUT   # a file is measured for exactly as long as a shard may run.
+# The biggest measurement THIS window can ever offer, set from --window when the run starts. An unmeasurable
+# verdict is compared against it, not against the cap and not against the leftovers of one window: chasing
+# the leftovers re-measured the same file every window until its record caught up with a number that moves
+# (measured 2026-12-14: 54s, then 75s, on the same file, in two windows that ran no shard).
+MEASURE_CEILING = SHARD_TIMEOUT
                             # It used to be 80 against a 95 s cap, so every file between the two was
                             # unmeasurable: recorded "heavy" at the cap, run with no headroom, split on
                             # the first slow cycle. Measured on the browser suite, five files at 83-95 s
@@ -284,15 +289,30 @@ def _store_read():
         return {}
 
 
-def _store_write(path, seconds, digest, env=None):
-    """Remember what these bytes cost, and where. One entry per file, so the store cannot grow without bound."""
+def _store_remember(path, rec):
+    """Remember a record - a measurement or a verdict - against these bytes and this machine.
+
+    One entry per file, so the store cannot grow without bound. A verdict is stored here for the same reason a
+    measurement is: it was paid for once, and a new tree should not pay again. Measured 2026-12-14: the
+    unmeasurable verdict lived only in the per-tree state, so every new tree spent two windows on the same
+    file (69s, then 90s at the cap) before the planner was allowed to start."""
     store = _store_read()
-    store[path] = {"seconds": round(float(seconds), 1), "hash": digest, "env": env or _env_signature()}
+    entry = {k: v for k, v in dict(rec).items() if k != "from_store"}
+    if entry.get("seconds") is not None:
+        entry["seconds"] = round(float(entry["seconds"]), 1)
+    entry.setdefault("hash", _hash(path))
+    entry.setdefault("env", _env_signature())
+    store[path] = entry
     try:
         with open(_store_path(), "w", encoding="utf-8") as f:
-            json.dump(store, f, indent=1, sort_keys=True)
+            json.dump(store, f, indent=1, sort_keys=True, default=_json_default)
     except OSError:
         pass
+
+
+def _store_write(path, seconds, digest, env=None):
+    """Remember what these bytes cost, and where."""
+    _store_remember(path, {"seconds": seconds, "hash": digest, "env": env or _env_signature()})
 
 
 def _seed_from_store(state):
@@ -313,6 +333,19 @@ def _seed_from_store(state):
             continue
         have = (state.get("durations") or {}).get(path) or {}
         if have.get("hash") == digest and not have.get("placeholder"):
+            continue
+        if rec.get("unmeasurable"):
+            # A verdict, not a number: it has to arrive as one, or the planner shards the file around a cost
+            # no run ever produced. A verdict this tree already holds at least as generous is kept.
+            if have.get("unmeasurable") and float(have.get("measured_limit") or 0) >= float(
+                    rec.get("measured_limit") or 0):
+                continue
+            state.setdefault("durations", {})[path] = {
+                "seconds": float(rec.get("seconds") or SHARD_TIMEOUT), "hash": digest, "heavy": True,
+                "placeholder": True, "unmeasurable": True,
+                "measured_limit": rec.get("measured_limit"), "env": rec.get("env"), "from_store": True,
+                "key_parts": [list(kp) for kp in _key_parts(path)]}
+            seeded += 1
             continue
         state.setdefault("durations", {})[path] = {
             "seconds": float(rec.get("seconds") or UNKNOWN), "hash": digest,
@@ -677,7 +710,7 @@ def _needs_measure(state, path):
         # that moves. Measured 2026-12-14: a file killed at 69s was measured again at 90s in the next window
         # for exactly that reason. One attempt at the cap is the try it is owed, and after it the record says
         # a window near the cap was met.
-        return float(met) + 5 < float(MEASURE_TIMEOUT)
+        return float(met) + 5 < float(MEASURE_CEILING)
     if rec.get("placeholder"):
         return True
     # Records written before the flag existed, at a number a measurement cannot produce: a single-file run is
@@ -1541,6 +1574,8 @@ def main(argv):
     # preflight and a 20s reserve for the shards that follow - five files had stopped being measurable at all.
     measure_only = "--measure-only" in argv
     measure_reserve = 8 if measure_only else 20      # no shard phase follows, so less is held back
+    # what this window can offer a measurement at most: the number an unmeasurable verdict is judged against
+    globals()["MEASURE_CEILING"] = float(min(MEASURE_TIMEOUT, max(0.0, window - measure_reserve)))
     shard_timeout = _shard_timeout(window)
     target_seconds = max(20, shard_timeout - 10)     # size shards for the window that is really on offer
     global STATE
@@ -1727,6 +1762,8 @@ def main(argv):
                                       for p in getattr(rec, "parts", [])) if state.get("split") else 0
                     state.setdefault("durations", {})[f] = _unmeasurable_record(
                         f, limit, split_parts=split_parts, tree=key)
+                    # and in the store beside the measurements, so the next tree does not pay for it again
+                    _store_remember(f, state["durations"][f])
                     _save(state)
                     print(f"measure: {os.path.basename(f)} did not return in {limit:.0f}s - recorded "
                           f"unmeasurable with that limit, and the planner gives it a shard of its own")
