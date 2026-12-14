@@ -1330,6 +1330,11 @@ def main(page: ft.Page):
                     w = datetime.datetime.strptime(when_text(), "%Y-%m-%d %H:%M")
                 except ValueError:
                     snack(L("bad_time")); return
+                # الوقت الذي مضى ليس جدولة: الطابور يُطلق كل ما حان وقته، فسطر بتاريخ أمس يُنشر الآن -
+                # أو يقول له "صدّر وانشر بيدك" الآن - تحت تاريخ يظنه ما زال أمامه. قيس 2026-12-14 على 1440:
+                # "2026-12-13 09:00" في يوم 2026-12-14 قُبل وأُكِّد بالجدولة نفسها.
+                if w <= datetime.datetime.now():
+                    snack(L("time_passed")); return
                 it = scheduler.add(naming.project_file(p, OUT), pid, w, title=p.title or p.idea)
                 ui_rtl = is_rtl(st["lang"])
                 # a platform with no account cannot be posted to: at that time the app exports the pack and
