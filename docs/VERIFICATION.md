@@ -1,5 +1,28 @@
 # Verification log
 
+## 2026-12-15 - every constraint the app knows, and whether a post asks it
+
+The rule this list exists for (parent, 2026-12-15): **a constraint the app knows and does not ask before
+posting is the same defect as today's wrong-shape post, in another form.** So the list comes first, and it is
+closed one line at a time, each with a red proof. "Asked" means the direct-post path refuses or says it
+BEFORE the post leaves; "known" means the value exists in the code.
+
+| constraint | where the app knows it | asked before a direct post? | state |
+|---|---|---|---|
+| aspect / shape | `Platform.aspects`, `pack_video` | YES - `publish()` refuses and the line carries the aspect check | CLOSED 2026-12-14 (1fed418) |
+| token accepted by the platform | `direct.VERIFIERS`, `manager.link_state` | YES at link time, and a refusal takes the link back | CLOSED 2026-12-14 (2f047c3) |
+| direct vs export-only | `Platform.mode` | YES - an export-only platform is never posted to | CLOSED (long standing) |
+| video missing on disk | `spec_checks` kind "video" | NO on the direct path - `publish()` would post a path that is not there and the platform would fail | OPEN |
+| duration vs `Platform.max_seconds` | `Platform.max_seconds`, `spec_checks` kind "length" | NO - a 12-minute video is posted to X (140s) or Bluesky (180s) and the refusal comes from the platform, if at all | OPEN |
+| caption longer than `Platform.max_caption` | `caption_fit`, used by `_text` in direct.py | PARTLY - it IS cut before sending, but the post returns no checks, so the man is never told his words were shortened | OPEN |
+| hashtags dropped to fit | `caption_fit` `dropped_tags` | PARTLY - same silence as the caption | OPEN |
+| file size per platform | only inside `Platform.note` text for Bluesky ("50 MB") | NO, and not structured: the app cannot ask a number it never stored | OPEN |
+| container / codec the platform accepts | nowhere | NO, and the app must not claim it - it does not know | OPEN, unknown by design |
+| platform-specific account requirements (Business account, API approval) | `Platform.note` | NO, and it is a precondition the app can only state | OPEN, stated not asked |
+
+The two "unknown by design" lines are on the list so that nobody later mistakes silence for a check: the app
+does not know the container, so it must not promise anything about it.
+
 **Every "not fixed" line in this file carries the date it was recorded and the date it was last checked.**
 Three of them were still claiming open defects on 2026-12-14 after the code had fixed all three, which is the
 same fault this file exists to catch: a record that outlives the thing it describes. If you write "not fixed",
