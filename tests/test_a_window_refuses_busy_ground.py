@@ -15,6 +15,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -87,3 +88,28 @@ def test_a_window_starts_on_a_record_left_by_itself(tmp_path):
     _state_file(mod, tmp_path, os.getpid())
     state = mod._load()
     assert mod._window_begin(state, "units", "tree-x") is True
+
+
+def test_a_dead_window_that_is_not_yet_reaped_is_not_still_running(tmp_path):
+    """A zombie answers kill(pid, 0), so a refusal that waits for a corpse never ends.
+
+    Measured 2026-12-14: the window killed at its 117s command cap sat in the process table as "<defunct>"
+    while the next window was told it was "still running as pid ...".
+    """
+    mod = runner()
+    proc = subprocess.Popen([sys.executable, "-c", "pass"])
+    # exited and deliberately NOT reaped: this is the zombie. Calling wait()/poll() here would reap it and
+    # the test would pass without the rule it is here to prove.
+    deadline = time.time() + 5
+    while time.time() < deadline and open(f"/proc/{proc.pid}/stat").read().rsplit(")", 1)[-1].split()[0] != "Z":
+        time.sleep(0.02)
+    assert open(f"/proc/{proc.pid}/stat").read().rsplit(")", 1)[-1].split()[0] == "Z", "the child did not die"
+    try:
+        assert mod._pid_alive(proc.pid) is False, (
+            "a process that has exited is not a window that is still working, whatever the kernel still "
+            "answers about its pid")
+        _state_file(mod, tmp_path, proc.pid)
+        state = mod._load()
+        assert mod._window_begin(state, "units", "tree-x") is True, "the guard must not wait for a corpse"
+    finally:
+        proc.wait()

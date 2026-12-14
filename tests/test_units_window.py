@@ -211,9 +211,20 @@ def test_a_file_that_cannot_fit_one_window_is_not_measured_again(monkeypatch):
     to measure is a file to split, not a file to measure again.
     """
     monkeypatch.setattr(units, "_hash", lambda path: "h")
-    big = {"seconds": float(units.SHARD_TIMEOUT), "hash": "h", "placeholder": True, "unmeasurable": True}
+    big = units._unmeasurable_record("tests/browser/test_x.py", units.MEASURE_TIMEOUT)
     st = {"durations": {"tests/browser/test_x.py": dict(big)}}
-    assert units._needs_measure(st, "tests/browser/test_x.py") is False
+    assert units._needs_measure(st, "tests/browser/test_x.py") is False, (
+        "measured at the cap on this machine: the same window again learns nothing")
+    # A record written before the limit and the machine were kept cannot say what it met, so it gets one
+    # more window - and once it carries both facts it is left alone like any other. 2026-12-14: the record
+    # had the limit in it from the start and nothing read it, so a file killed at a 70s window stayed
+    # skipped after the cap was raised.
+    legacy = {"seconds": float(units.SHARD_TIMEOUT), "hash": "h", "placeholder": True, "unmeasurable": True}
+    st["durations"]["tests/browser/test_x.py"] = dict(legacy)
+    assert units._needs_measure(st, "tests/browser/test_x.py") is True, "a legacy record is measured once more"
+    st["durations"]["tests/browser/test_x.py"] = dict(legacy, measured_limit=units.MEASURE_TIMEOUT,
+                                                      env=units._env_signature())
+    assert units._needs_measure(st, "tests/browser/test_x.py") is False, "and then it is left alone"
     st["durations"]["tests/browser/test_x.py"] = {"seconds": float(units.SHARD_TIMEOUT), "hash": "h",
                                                   "placeholder": True}
     assert units._needs_measure(st, "tests/browser/test_x.py") is True, "a plain placeholder is still measured"

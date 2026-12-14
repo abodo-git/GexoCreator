@@ -342,6 +342,16 @@ def _pid_alive(pid):
         os.kill(int(pid), 0)
     except (OSError, ValueError, TypeError):
         return False
+    # A killed window whose parent is gone is reaped by init, but until it is it answers kill(pid, 0) as a
+    # zombie - and a refusal that waits for a corpse never ends. Measured 2026-12-14: the window killed at
+    # 117s sat as "<defunct>" while the next window was told it was "still running".
+    try:
+        with open(f"/proc/{int(pid)}/stat", encoding="utf-8") as f:
+            state = f.read().rsplit(")", 1)[-1].split()[0]
+        if state == "Z":
+            return False
+    except (OSError, ValueError, IndexError):
+        pass
     return True
 
 
@@ -632,7 +642,7 @@ def _unmeasurable_record(path, limit, split_parts=0, tree=None):
             "key_parts": [list(kp) for kp in _key_parts(path)]}
 
 
-def _needs_measure(state, path, ceiling=None):
+def _needs_measure(state, path):
     """Whether this file's recorded cost can be trusted for planning.
 
     A file whose bytes changed has to be measured again: a duration from a different version says nothing.
@@ -662,8 +672,12 @@ def _needs_measure(state, path, ceiling=None):
             return True                  # written before the limit was recorded: it cannot say what it met
         if rec.get("env") != _env_signature():
             return True                  # a verdict from another python, browser or machine
-        offer = float(MEASURE_TIMEOUT if ceiling is None else ceiling)
-        return float(met) + 5 < offer    # a bigger window might hold it; 5s is under the measurement's noise
+        # The fair window is the cap, not whatever this particular window has left after preflight: chasing
+        # the leftovers re-measures the same file every window until the record catches up with a number
+        # that moves. Measured 2026-12-14: a file killed at 69s was measured again at 90s in the next window
+        # for exactly that reason. One attempt at the cap is the try it is owed, and after it the record says
+        # a window near the cap was met.
+        return float(met) + 5 < float(MEASURE_TIMEOUT)
     if rec.get("placeholder"):
         return True
     # Records written before the flag existed, at a number a measurement cannot produce: a single-file run is
@@ -1664,8 +1678,7 @@ def main(argv):
         # A shard that overruns its window is killed and its work is thrown away, so a plan built from guesses
         # pays for the same file twice and learns nothing. One file at a time cannot be too big to measure
         # (a single file that will not fit is named and skipped), and what it measures is what the plan uses.
-        ceiling = min(measure_limit, max(0.0, window - measure_reserve - (time.time() - started)))
-        todo = [f for f in _files() if _needs_measure(state, f, ceiling)]
+        todo = [f for f in _files() if _needs_measure(state, f)]
         todo.sort(key=lambda f: (f not in remeasure, f))     # the named files first, so they get the window
         if todo:
             shared = {}

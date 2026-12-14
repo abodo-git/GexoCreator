@@ -63,13 +63,19 @@ def test_a_record_from_before_the_environment_was_written_is_measured_once_more(
     assert mod._needs_measure(state, WEDGE) is True
 
 
-def test_the_record_the_runner_writes_carries_the_limit_and_the_machine():
-    """The loop closes only if the record written now can answer the question asked next window."""
+def test_the_record_the_runner_writes_carries_the_limit_and_the_machine(monkeypatch):
+    """The loop closes only if the record written now can answer the question asked next window.
+
+    The machine probe is stubbed, not skipped: `_env_signature()` launches Chrome to read its version with a
+    15s timeout per candidate, and calling it twice inside a shard measurement made this file look like a
+    wedge - the window was killed at 117s with it still running. What is being proved is that the record
+    CARRIES the signature, not how the signature is read."""
     mod = runner()
+    monkeypatch.setattr(mod, "_env_signature", lambda: "test-machine")
     rec = mod._unmeasurable_record(WEDGE, 70, split_parts=2)
     assert rec["unmeasurable"] is True
     assert rec["measured_limit"] == 70.0
-    assert rec["env"] == mod._env_signature(), "a record with no machine in it is measured again every window"
+    assert rec["env"] == "test-machine", "a record with no machine in it is measured again every window"
     state = {"durations": {WEDGE: rec}}
     assert mod._needs_measure(state, WEDGE) is True, "70s against a 95s cap is still an open question"
     state["durations"][WEDGE] = mod._unmeasurable_record(WEDGE, mod.MEASURE_TIMEOUT, split_parts=2)

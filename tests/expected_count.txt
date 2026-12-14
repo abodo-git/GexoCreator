@@ -15,5 +15,5 @@
 435
 # + the two that say which settings keys belong to the API key, and that each one is dropped
 # when the key changes = 425
-# + the four that make a window refuse busy ground and the six that give an unmeasurable verdict
-# its window and its machine = 435
+# + the five that make a window refuse busy ground and the six that give an unmeasurable verdict
+# its window and its machine = 436
