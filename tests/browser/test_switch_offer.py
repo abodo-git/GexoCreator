@@ -60,6 +60,28 @@ class _Stub(BaseHTTPRequestHandler):
         pass
 
 
+class _SlowStub(_Stub):
+    """Answers after eight seconds, so the run is still in flight when the screen is read. A stub that
+    answers at once ends the run before the card can be looked at, and then the card is gone for a
+    reason nobody chose - the failure re-rendered the screen, not the press clearing it."""
+
+    def do_POST(self):
+        import time as _t
+        _t.sleep(8)
+        _Stub.do_POST(self)
+
+
+@pytest.fixture
+def slow_stub(monkeypatch):
+    srv = HTTPServer(("127.0.0.1", 0), _SlowStub)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_port}/v1beta/models"
+    monkeypatch.setenv("GEXO_GEMINI_BASE", base + "/")
+    monkeypatch.setenv("GEXO_GEMINI_MODELS_URL", base)
+    yield srv
+    srv.shutdown()
+
+
 @pytest.fixture
 def stub(monkeypatch):
     srv = HTTPServer(("127.0.0.1", 0), _Stub)
@@ -334,3 +356,51 @@ def test_the_card_puts_its_action_inside_the_viewport_when_it_appears(app_factor
         f"the card's sentence is outside the viewport or under the bar: y={said['y']} h={said['h']} "
         f"bar top {nav_top} in {H}px")
     a.shot("/downloads/card_action_in_view_360x600.png")
+
+
+def test_pressing_the_switch_takes_its_card_off_the_screen(app_factory, slow_stub):
+    """البطاقة تصف الحالة التي قبل الضغط: صوت منتهٍ اليوم، وتحويل معروض بثمنه. بعد الضغط يصير الوصف
+    غير صحيح - المشروع على الصوت الآخر ويعمل - فبقاء البطاقة يقول للشخص إن ضغطته لم تُسجَّل، وزرها
+    ما زال حياً فوق تشغيل جارٍ.
+
+    Measured 2026-12-14 at 360 (/downloads/card_after_switch_360.png): after pressing Switch voice
+    model the stored model was gemini-3.8-flash-lite-tts and the run had started, and the card was
+    still on screen saying «This voice has no requests left today» with the same switch offered."""
+    def seed(home):
+        import time as _t
+        os.makedirs(os.path.join(home, "secrets"), exist_ok=True)
+        with open(os.path.join(home, "secrets", "gemini_key"), "w") as f:
+            f.write("stub-key")
+        with open(os.path.join(home, "settings.json"), "w") as f:
+            json.dump({"ui_lang": "en", "text_model": "", "tts_model": "",
+                       "tts_bench": {"gemini-3.8-flash-tts": _t.time() + 3600}}, f)
+        p = seed_project(home, title="Quota project", stage="script",
+                         voice_model="gemini-3.8-flash-tts")
+        from gexocreator.core.project import Project, Scene
+        proj = Project.load(p)
+        proj.scenes = [Scene(title=f"S{i}", narration=f"line {i}", duration=0) for i in range(12)]
+        proj.save(p)
+        return p
+
+    a = app_factory(seed=seed, size={"width": 360, "height": 800})
+    a.click_label("Quota project")
+    assert a.wait_for_text("stopped before its video"), a.texts()[:400]
+    a.click_label("Continue")
+    assert a.wait_for_text("no requests left today", timeout=40), a.texts()[:600]
+    a.click_label("Switch voice model")
+    a.page.wait_for_timeout(2000)
+    labels = [n["label"] for n in a.nodes() if n["label"]]
+    # the run has to be in flight for this to measure the press: a run that already ended re-renders the
+    # screen and takes the card with it, which would pass this test without the press clearing anything
+    assert any("Writing script" in x for x in labels), f"the run was not in flight at the read: {labels[:40]}"
+    assert not any("Would switch to" in x for x in labels), \
+        f"the card still offers a switch 2s after the switch was pressed: {labels[:40]}"
+    assert not any(x == "Switch voice model" for x in labels), \
+        f"the switch button is still on the screen after the switch: {labels[:40]}"
+
+    # and the press did what it said: hiding a card over a press that did nothing would be worse
+    import glob
+    from gexocreator.core.project import Project
+    f = glob.glob(os.path.join(a.home, "projects", "*.json"))[0]
+    assert Project.load(f).voice_model == OTHER, \
+        f"the card offered {OTHER} and the project is on {Project.load(f).voice_model}"

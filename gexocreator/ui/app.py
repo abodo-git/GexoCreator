@@ -914,9 +914,24 @@ def main(page: ft.Page):
         # فقيس ذلك مرتين فأخفق مرتين. والزر يُرفع لا يُعطَّل، لأن زراً معطلاً يقول إن الشيء قابل للإعادة.
         # ولا زر إعدادات على البطاقة: يفتح نفس شاشة الإعدادات التي يفتحها الشريط في الأسفل، فلا سياق
         # معه - باب ثانٍ إلى نفس الغرفة ليس مخرجاً. وحين لا بديل يبقى السطر هو ما يقول أين يُختار غيره.
+        # كل زر على البطاقة يُخفيها قبل أن يعمل: البطاقة تصف الحالة التي قبل الضغط، وبقاؤها بعده يقول
+        # إن الضغط لم يُسجَّل. قيس ذلك على شاشة 360 (2026-12-14، /downloads/card_after_switch_360.png):
+        # بعد "Switch voice model" كان المشروع على الصوت الآخر والتشغيل جارياً، والبطاقة ما زالت تقول
+        # "This voice has no requests left today" وتعرض التحويل نفسه وزرّه حياً فوق تشغيل جارٍ.
+        holder = {}
+
+        def act(fn):
+            def go(e):
+                card = holder.get("card")
+                if card is not None:
+                    card.visible = False
+                    page.update()
+                fn()
+            return go
+
         buttons = []
         if not gone:
-            buttons.append(ft.FilledButton(L("retry"), icon=ft.Icons.REFRESH, on_click=lambda e: retry(problem)))
+            buttons.append(ft.FilledButton(L("retry"), icon=ft.Icons.REFRESH, on_click=act(lambda: retry(problem))))
         if offer:
             # the cost of the switch sits above its button, so the number is read before the tap. One short
             # line each, because a long sentence wraps and can leave one word alone on its last line.
@@ -925,7 +940,7 @@ def main(page: ft.Page):
             if switch is not None and offer.get("button"):
                 # على بطاقة النموذج المسحوب التحويل هو أول زر: هو الوحيد الذي يحلّ الحالة.
                 buttons.insert(0 if gone else 1, ft.OutlinedButton(offer["button"], icon=ft.Icons.SWAP_HORIZ,
-                                                                  on_click=lambda e: switch(problem)))
+                                                                  on_click=act(lambda: switch(problem))))
         toffer = problem.get("text_offer") or {}
         if toffer:
             # سطور العرض، وآخرها سطر العاقبة: "يُكتب السيناريو من جديد" يجلس مباشرة فوق صف الأزرار،
@@ -933,7 +948,7 @@ def main(page: ft.Page):
             rows += [dir_text(line, is_rtl(st["lang"]), size=13) for line in toffer.get("lines", [])]
             if text_switch is not None and toffer.get("button"):
                 buttons.insert(0 if gone else 1, ft.OutlinedButton(toffer["button"], icon=ft.Icons.EDIT_NOTE,
-                                                                  on_click=lambda e: text_switch(problem)))
+                                                                  on_click=act(lambda: text_switch(problem))))
         dead = problem.get("text_dead_end") or ""
         if dead:
             # آخر سطر في البطاقة: أين يُختار موديل آخر، ومتى تعود الحصة. البطاقة قد لا تحمل زراً ينجح،
@@ -941,8 +956,9 @@ def main(page: ft.Page):
             rows.append(dir_text(dead, is_rtl(st["lang"]), size=13))
         if buttons:
             rows.append(ft.Row(buttons, spacing=8, wrap=True))
-        return ft.Container(content=ft.Column(rows, spacing=6), padding=CARD_PAD, border_radius=10,
-                            bgcolor=ft.Colors.with_opacity(0.10, ft.Colors.AMBER))
+        holder["card"] = ft.Container(content=ft.Column(rows, spacing=6), padding=CARD_PAD, border_radius=10,
+                                     bgcolor=ft.Colors.with_opacity(0.10, ft.Colors.AMBER))
+        return holder["card"]
 
     def show_problem_card(scroller, to_end: bool):
         """بطاقة الفشل تحمل فعلها الوحيد في آخرها، ووضع البطاقة في الشاشة لا يكفي: الزر نفسه يجب أن يكون
