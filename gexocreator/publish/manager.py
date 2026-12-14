@@ -145,10 +145,12 @@ def publish(project, pid, out_dir, seconds=0.0, remind_in_hours=1):
     # a post to make; the pack and the sentence are the honest outcome, and the row's render-a-variant is the
     # way to get the shape.
     checks = spec_checks(project, pid, seconds)
-    # Two checks are refusals, not warnings: a file that is not on disk, and a shape the platform cannot show.
-    # Everything else (length, a cut caption, dropped hashtags) is worth sending AND worth saying - so it
-    # travels back with the result even when the post worked.
-    blocked = any(c.get("kind") in ("video", "aspect") for c in checks)
+    # Three checks are refusals, not warnings: a file that is not on disk, a shape the platform cannot show,
+    # and a video longer than the platform allows. The last one joined them on 2026-12-15: the number was in
+    # Platform.max_seconds all along, and the app posted and then reported the platform's own rejection - a
+    # failure it could have saved him. A cut caption and dropped hashtags are different: they still go out,
+    # shortened, so they travel back with the result instead of stopping it.
+    blocked = any(c.get("kind") in ("video", "aspect", "length") for c in checks)
     if creds_for(pid) is not None and not blocked:
         # try the direct route whenever the credentials are here, even if the platform refused them last
         # time: the row already says "Not linked", and a retry costs one request rather than a silent pack
