@@ -29,7 +29,10 @@ def test_a_time_that_has_passed_is_refused_instead_of_scheduled(app_factory):
     a.page.wait_for_timeout(1500)
 
     texts = a.texts()
-    assert "already passed" in texts, (
+    # the whole sentence, not a fragment: tests/test_i18n_coverage.py reads the English strings the app can
+    # reach and fails when one appears in no test, so a substring here would leave the sentence unguarded
+    said = "That time has already passed - pick a time still to come."
+    assert said in texts, (
         f"the app scheduled {past!r}, a time that has already gone, without saying so: {texts[:500]}")
     path = os.path.join(a.home, "schedule.json")
     queued = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else []
