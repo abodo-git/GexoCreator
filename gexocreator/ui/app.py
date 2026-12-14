@@ -1566,7 +1566,16 @@ def main(page: ft.Page):
             if htok.value:
                 config.set_secret("host_token", htok.value)
             if key.value:
+                # قائمة الموديلات التي جُرِّبت كانت لمفتاح آخر: "اختبر المفتاح" يخزّن ما يخدمه هذا المفتاح،
+                # وبطاقة التحويل تستعملها لتَعِد بموديل متاح. مفتاح جديد لا يرثها، وإلا وعدت البطاقة
+                # بموديل لا يخدمه المفتاح الذي بيده الآن - وعداً قيس على مفتاح غيره. قيس 2026-12-14:
+                # مفتاح جديد حُلّ محل القديم وبقيت text_ok/tts_ok كما هي.
+                before = (config.get_secret("gemini_key") or "").strip()
                 config.set_secret("gemini_key", key.value)
+                if key.value.strip() != before:
+                    s0 = config.load_settings()
+                    s0.pop("text_ok", None); s0.pop("tts_ok", None)
+                    config.save_settings(s0)
             s = config.load_settings()
             s.update({"ui_lang": ui.value, "logo_path": logo.value.strip(), "host_url": host.value.strip(),
                       "text_model": tmodel.value.strip(), "tts_model": ttsmodel.value.strip()})
