@@ -9,6 +9,14 @@ runs what fits, and exits 2 when the suite is not a full pass. A full pass exits
 not a single command, and the loop is safe to kill at any point - a killed window is recorded as NOT RUN
 and the next window picks up from the measurement store.
 
+Run the loop INSIDE the run and poll it there, and stop polling in time to report. Do not leave it
+detached and end the run: the sandbox restart between runs kills detached processes, so the loop dies and
+only the runner's store survives. Corrected 2026-12-14 after measuring it - a detached loop was still
+alive across bash calls and across one run boundary, and was gone after a restart.
+
+One gate per run. A browser gate needs about 22 windows at one ~65s shard each, so it takes three or four
+runs; the units gate takes one. Never both in one run, because the expensive one is the one that gets cut.
+
 ```sh
 # units: 13 shards, ~450s of work, exits 0 only on a full pass
 for i in $(seq 1 40); do
