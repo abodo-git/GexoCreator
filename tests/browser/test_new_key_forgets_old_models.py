@@ -4,6 +4,8 @@
 offer a switch to a model that was verified available. Those lists are a fact about one key. Saving a
 different key left them in place, so the card could offer a model the new key does not serve - a promise
 measured against somebody else's key - and the person spends a request to learn the app was wrong.
+
+A test that fails for a cause nobody chose is as bad as one that passes for one.
 """
 import json
 import os

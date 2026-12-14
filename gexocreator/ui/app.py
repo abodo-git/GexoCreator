@@ -7,7 +7,7 @@ from ..core.i18n import t, is_rtl
 from ..core.errors import classify, fallback_notice, friendly, switch_offer, text_dead_end, text_switch_offer
 from ..core.project import Project, Scene
 from ..core.pipeline import run_all, render_variant, MissingKey
-from ..core.gemini import VOICES, QuotaError, SpentVoice, bench, bench_snapshot, spent_until
+from ..core.gemini import VOICES, QuotaError, SpentVoice, bench, bench_snapshot, forget_bench, spent_until
 from ..publish.platforms import PLATFORMS, platform_name
 from ..publish import manager, scheduler, export as publish_export
 from ..core import atomic, naming
@@ -1575,7 +1575,12 @@ def main(page: ft.Page):
                 if key.value.strip() != before:
                     s0 = config.load_settings()
                     s0.pop("text_ok", None); s0.pop("tts_ok", None)
+                    # وكذلك ما تعلّمناه من رفض المفتاح القديم: الحجز (صوت انتهى يومه) والقدرات (حد كل
+                    # موديل). كلها حقائق عن مفتاح، ولولا مسحها لقال التطبيق لمفتاح جديد "لا طلبات اليوم"
+                    # ولنموذج لا يخدمه. قيس 2026-12-14: الحجز والقدرات بقيا بعد تبديل المفتاح.
+                    s0.pop("tts_bench", None); s0.pop("tts_caps", None)
                     config.save_settings(s0)
+                    forget_bench()
             s = config.load_settings()
             s.update({"ui_lang": ui.value, "logo_path": logo.value.strip(), "host_url": host.value.strip(),
                       "text_model": tmodel.value.strip(), "tts_model": ttsmodel.value.strip()})

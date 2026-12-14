@@ -284,6 +284,11 @@ def bench(model: str, until: float) -> None:
         _COOL[model] = float(until)
 
 
+def forget_bench() -> None:
+    """مفتاح جديد لا يعرف شيئاً: كل ما هنا تعلّمه التطبيق من رفض مفتاح غيره."""
+    _COOL.clear()
+
+
 def spent_until(model: str, now: float | None = None) -> float:
     """كم ثانية بقي للنموذج محجوزاً، وصفر إن لم يكن محجوزاً."""
     return max(0.0, _COOL.get(model, 0.0) - (now if now is not None else time.time()))
