@@ -543,8 +543,13 @@ def _plan_line(state, groups):
     files = [f for g in groups for f in g]
     whole = [f for f in files if "::" not in f]
     measured = sum(_cost(state, f) for f in whole)
+    # the target IN FORCE, not the constant: the partition is cut for max(20, shard_timeout - 10), and
+    # shard_timeout shrinks by what the window already spent on preflight. Measured 2026-12-14: two plans
+    # printed "target 100s" on consecutive trees while they were cut for about 85s and about 59s, so the
+    # line could not be reconciled with its own counts - 21 shards from 1427.8s, then 28 from 1435.6s.
+    target = state.get("groups_target") or SHARD_SECONDS
     return (f"plan: {len(groups)} shard(s) from {len(files)} entr(ies) - loads sum {sum(loads):.1f}s, "
-            f"{len(whole)} whole file(s) measured at {measured:.1f}s, target {SHARD_SECONDS:.0f}s a shard")
+            f"{len(whole)} whole file(s) measured at {measured:.1f}s, target {float(target):.0f}s a shard")
 
 
 def _heavy(state):
@@ -1511,6 +1516,7 @@ def main(argv):
     if state.get("groups_head") != key or not state.get("groups"):
         groups, load = _shards(state, target_seconds)
         state["groups"], state["groups_head"] = groups, key
+        state["groups_target"] = target_seconds
         # Was this partition cut from measurements, or from guesses? Measured costs only exist after a
         # measurement window, so a partition built while any file is still unmeasured is a guess and may be
         # rebuilt once - and only once - when the real numbers are in. The flag is what says which, so the
@@ -1702,6 +1708,7 @@ def main(argv):
                 state["groups"], state["groups_head"] = None, None
                 groups, load = _shards(state, target_seconds)
                 state["groups"], state["groups_head"] = groups, key
+                state["groups_target"] = target_seconds
                 state["partition_from_guesses"] = False
                 _save(state)
                 print(f"plan: partition rebuilt once from real measurements - {len(groups)} shard(s)")
