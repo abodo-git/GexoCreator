@@ -751,6 +751,14 @@ def main(page: ft.Page):
                                                                                 height=48, on_click=drop))))
         return reading_column(ft.Column([queue, ft.ListView(rows, expand=True)], spacing=6, expand=True))
 
+    def _hide_then(widget):
+        """Take a card off the screen before the action it belongs to runs.
+
+        The card describes the state before the press, so keeping it after the press says the press did
+        not register - and its button stays live over work it already started."""
+        widget.visible = False
+        page.update()
+
     def run_project(p, bar=None, status=None, n_scenes=None, fb=None):
         """Run a project from the stage it reached. Finished scenes are on disk and in the voice
         cache, so a retry after a failure or a restart continues instead of starting over."""
@@ -1167,10 +1175,17 @@ def main(page: ft.Page):
                                     bgcolor=ft.Colors.with_opacity(0.14, ft.Colors.RED_400)))
         if p.stage_claim() != "video":
             # a run that was closed or that failed mid-way lands here, with one tap to finish it
-            top.append(ft.Container(ft.Column([ft.Text(L("resume_hint"), size=12),
-                                               ft.Row([ft.FilledButton(L("continue"), icon=ft.Icons.PLAY_ARROW,
-                                                                       on_click=lambda e: run_project(p, pbar, pstatus)),
-                                                       pbar, pstatus], spacing=8, wrap=True)], spacing=6),
+            # البطاقة تصف الحالة التي قبل الضغط: زرها يُخفي السطر والزر قبل أن يعمل، وإلا بقيت تقول
+            # "توقف قبل الفيديو" فوق تشغيل جارٍ وزرها حي يبدأ تشغيلاً ثانياً للمشروع نفسه - تشغيلان
+            # يكتبان الملف ذاته. قيس 2026-12-14 على 360: "Writing script 0%" وتحته البطاقة وزرها.
+            # وشريط التقدم يبقى ظاهراً: هو الشيء الوحيد الذي يحتاجه الشخص بعد الضغط.
+            resume_hint = ft.Column([ft.Text(L("resume_hint"), size=12),
+                                     ft.Row([ft.FilledButton(L("continue"), icon=ft.Icons.PLAY_ARROW,
+                                                             on_click=lambda e: (_hide_then(resume_hint),
+                                                                                 run_project(p, pbar, pstatus)))],
+                                            spacing=8, wrap=True)], spacing=6)
+            top.append(ft.Container(ft.Column([resume_hint,
+                                               ft.Row([pbar, pstatus], spacing=8, wrap=True)], spacing=6),
                                     padding=CARD_PAD, border_radius=10,
                                     bgcolor=ft.Colors.with_opacity(0.10, ft.Colors.BLUE)))
         if st.get("render_problem"):
