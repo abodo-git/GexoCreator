@@ -1043,8 +1043,12 @@ Measured on the 360 frame: each platform row reads name, status, then Schedule a
 words. The help line is one line at 360; its first draft wrapped and left "want." alone on the second
 line, which is the same single-word break the warning line had, so it was shortened.
 
-Still visible on that screen and not fixed: a row says "Not linked · Direct publish" in its status
-while its only actions are Link account and Export pack, which is the next walk's first stop.
+That row was fixed in 890bf6b: the status now states the state it is in - "Linked" or "Not linked" for a
+direct-publish platform, "Manual only" otherwise - so a row whose only route is Link account no longer
+promises "Direct publish" beside an Export button. Read off gexocreator/ui/app.py, where the status line is
+built from the same `linked` flag that chooses the row's primary button, and the comment above it says why.
+(Recorded here on 2026-12-14: this line had been claiming an open defect for eight days after it was fixed,
+which is the same fault the app work keeps finding - a record that outlives the thing it describes.)
 
 Tests after the change: test_publish 22 passed, browser screens (publish) 2 passed, first-run 3 passed.
 
