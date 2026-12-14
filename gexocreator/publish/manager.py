@@ -145,14 +145,19 @@ def publish(project, pid, out_dir, seconds=0.0, remind_in_hours=1):
     # a post to make; the pack and the sentence are the honest outcome, and the row's render-a-variant is the
     # way to get the shape.
     checks = spec_checks(project, pid, seconds)
-    wrong_shape = any(c.get("kind") == "aspect" for c in checks)
-    if creds_for(pid) is not None and not wrong_shape:
+    # Two checks are refusals, not warnings: a file that is not on disk, and a shape the platform cannot show.
+    # Everything else (length, a cut caption, dropped hashtags) is worth sending AND worth saying - so it
+    # travels back with the result even when the post worked.
+    blocked = any(c.get("kind") in ("video", "aspect") for c in checks)
+    if creds_for(pid) is not None and not blocked:
         # try the direct route whenever the credentials are here, even if the platform refused them last
         # time: the row already says "Not linked", and a retry costs one request rather than a silent pack
         try:
             detail = PUBLISHERS[pid](project, creds_for(pid))
             mark_verified(pid)
-            return {"status": "posted", "detail": detail}
+            # the checks travel with the post: a caption cut to fit, a video over the platform's length and a
+            # hashtag dropped are all things he wrote that did not go out as written
+            return {"status": "posted", "detail": detail, "checks": checks}
         except Exception as e:  # keep the user's work: fall back to export
             err = str(e)
             if _looks_like_auth_failure(err):
