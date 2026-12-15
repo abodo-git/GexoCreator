@@ -1356,7 +1356,14 @@ def main(page: ft.Page):
                 # "2026-12-13 09:00" في يوم 2026-12-14 قُبل وأُكِّد بالجدولة نفسها.
                 if w <= datetime.datetime.now():
                     snack(L("time_passed")); return
-                it = scheduler.add(naming.project_file(p, OUT), pid, w, title=p.title or p.idea)
+                # A queue that cannot be written must not look queued. add() writes schedule.json; nothing
+                # caught a failure there, so a read-only home or a full disk raised out of this handler, no
+                # confirmation appeared, and the screen said nothing at all - he pressed Schedule and never
+                # learned whether the post is going out.
+                try:
+                    it = scheduler.add(naming.project_file(p, OUT), pid, w, title=p.title or p.idea)
+                except OSError:
+                    snack(L("schedule_not_saved")); return
                 ui_rtl = is_rtl(st["lang"])
                 # a platform with no account cannot be posted to: at that time the app exports the pack and
                 # the reminder says so. "Scheduled" there promised a post it was never going to make.
