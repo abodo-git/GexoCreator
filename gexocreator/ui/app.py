@@ -1673,7 +1673,18 @@ def main(page: ft.Page):
                     sc.pause = float(pz.value)
 
         def persist():
-            naming.save_project(p, OUT)
+            """Write the project, and say so if it cannot be written.
+
+            Every edit handler ends with persist(); render(); snack("done"). Nothing caught a write failure, so a
+            read-only home raised out of the handler: no confirmation, no error, and the file on disk still held
+            the old text while the screen's copy held the new one - he closes the app and the edit is gone,
+            never having been told it was not saved."""
+            try:
+                naming.save_project(p, OUT)
+                return True
+            except OSError:
+                snack(L("edit_not_saved"))
+                return False
 
         def push_undo(msg):
             """A stack of snapshots, newest last: two deletes undo in reverse order."""
@@ -1710,7 +1721,7 @@ def main(page: ft.Page):
                 arm_undo_timer()             # the step underneath keeps its own ten seconds
             else:
                 st["undo_timer"] = None
-            persist(); render(); snack(L("done"))
+            if persist(): render(); snack(L("done"))
 
         def move_scene(i, delta):
             collect()
@@ -1719,16 +1730,17 @@ def main(page: ft.Page):
                 return
             push_undo(L("scenes_reordered"))
             p.scenes[i], p.scenes[j] = p.scenes[j], p.scenes[i]
-            persist(); render(); snack(L("done"))
+            if persist(): render(); snack(L("done"))
 
         def save_look(e):
-            collect(); persist(); render(); snack(L("done"))
+            collect()
+            if persist(): render(); snack(L("done"))
 
         def add_scene(e):
             collect()
             push_undo(L("scene_added"))
             p.scenes.append(Scene(title=f"{L('scene')} {len(p.scenes) + 1}", style=len(p.scenes) % 5))
-            persist(); render(); snack(L("done"))
+            if persist(): render(); snack(L("done"))
 
         def del_scene(i):
             if len(p.scenes) <= 1:
@@ -1738,7 +1750,7 @@ def main(page: ft.Page):
                 name = p.scenes[i].title or f"{L('scene')} {i + 1}"
                 push_undo(L("scene_deleted_named").format(name=isolate(name, is_rtl(st["lang"]))))
                 p.scenes.pop(i)
-                persist(); render(); snack(L("done"))
+                if persist(): render(); snack(L("done"))
             page.show_dialog(ft.AlertDialog(
                 title=ft.Text(L("delete_scene")), content=ft.Text(L("delete_scene_confirm")),
                 actions=[ft.TextButton(L("cancel"), on_click=lambda ev: page.pop_dialog()),
