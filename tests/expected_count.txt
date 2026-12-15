@@ -25,3 +25,4 @@
 # + the three that refuse to post a video in a shape the platform cannot show = 454
 # + the three that make a post ask the facts it already knows: the file, and his words = 457
 # + the three that refuse to post a video longer than the platform allows = 460
+# + the one that reports an unexpected refusal in the platform's own words = 461

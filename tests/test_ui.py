@@ -1705,3 +1705,20 @@ def test_a_retired_text_model_card_points_at_settings_and_offers_nothing_it_cann
     assert "Retry" not in labels, labels
     assert "Switch voice model" not in labels, labels
     assert "Settings" not in labels, labels
+
+
+def test_a_refusal_we_did_not_expect_is_reported_in_the_platforms_own_words(page, monkeypatch):
+    """A size the app never knew, a rule it never stored: what the platform said is the sentence.
+
+    "the post was not accepted" is the app's guess at a reason it does not know. When the platform has
+    already answered with its own text, that text is the only thing he can act on (2026-12-15).
+    """
+    make_project(page, monkeypatch)
+    monkeypatch.setattr(manager, "publish", lambda p, pid, out: {
+        "status": "exported", "detail": "d", "checks": [],
+        "error": "HTTP 413: Request Entity Too Large"})
+    click(page, button(page, "Export pack"))
+    said = snack_text(page)
+    assert "Request Entity Too Large" in said, said
+    assert "the post was not accepted" not in said, (
+        f"the app replaced the platform's own words with its own guess: {said}")

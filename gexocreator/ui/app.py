@@ -1363,10 +1363,15 @@ def main(page: ft.Page):
                     why = ("post_auth" if ("401" in err or "403" in err or "unauthor" in err or "forbidden" in err)
                            else "post_net" if ("network" in err or "timed out" in err or "connection" in err or "getaddr" in err)
                            else "post_failed")
-                    line += DOT + L(why)
                     if why == "post_failed" and r.get("error"):
-                        # keep the platform's own words: "larger than 50 MB" tells the user what to fix
-                        line += ": " + isolate(str(r["error"])[:120], is_rtl(st["lang"]))
+                        # The platform has already answered. Its words are the only part of this the user can
+                        # act on ("larger than 50 MB", "unsupported codec"), so they ARE the sentence - the
+                        # app's own "the post was not accepted" is a guess at a reason it does not know, and
+                        # it used to be printed in front of the answer (2026-12-15).
+                        line += DOT + isolate(str(r["error"])[:160], is_rtl(st["lang"]))
+                    else:
+                        # the two the app does understand: a refused login, and a network that was not there
+                        line += DOT + L(why)
                 snack(line)
             def link_dlg(e, pid=pid):
                 plat_ = PLATFORMS[pid]
