@@ -53,11 +53,34 @@ def _aware(when: datetime.datetime) -> datetime.datetime:
     return when if when.tzinfo is not None else when.astimezone()
 
 
+# How late a scheduled post may still go out on its own. A closed laptop overnight is the ordinary case and
+# is what he wanted. Three days is not: the post would land in a feed that has moved on, at a time nobody
+# chose, with the row he is reading saying it was due Monday. Past this, the item is recorded as missed and
+# not posted - the app says so instead of deciding for him.
+MISSED_AFTER_HOURS = 6
+
+
+def _late_words(delta: datetime.timedelta) -> str:
+    hours = int(delta.total_seconds() // 3600)
+    if hours >= 48:
+        return f"{hours // 24} days"
+    return f"{hours} hours" if hours != 1 else "1 hour"
+
+
 def run_due(out_dir: str, now: datetime.datetime | None = None):
     now = _aware(now or datetime.datetime.now())
     items, done = load(), []
     for it in items:
         if it["status"] != "pending" or _aware(datetime.datetime.fromisoformat(it["when"])) > now:
+            continue
+        due = _aware(datetime.datetime.fromisoformat(it["when"]))
+        late = now - due
+        if late > datetime.timedelta(hours=MISSED_AFTER_HOURS):
+            # not posted, and not deleted either: the row stays until he dismisses it, because an item that
+            # disappears is an item he will conclude was posted
+            it["status"], it["happened"] = "missed", "missed"
+            it["result"] = (f"due {due.strftime('%Y-%m-%d %H:%M')}, {_late_words(late)} late - not posted")
+            done.append(it)
             continue
         try:
             p = Project.load(it["project"])

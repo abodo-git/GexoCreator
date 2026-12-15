@@ -585,11 +585,15 @@ def main(page: ft.Page):
         # a failure stays here until the user dismisses it: announced once by the ticker and then gone is half
         # a fix, because he reads it while doing something else and comes back to a section that looks clean
         failed = [i for i in queued if i.get("status") == "failed"]
-        if not items and not failed:
+        # a missed item stays on the screen for the same reason a failed one does: the app decided not to post
+        # it, and a row that vanishes leaves him to work out whether it went out
+        missed = [i for i in queued if i.get("status") == "missed"]
+        if not items and not failed and not missed:
             return ft.Container()
         rows = []
-        for it in items + failed:
+        for it in items + failed + missed:
             is_failed = it.get("status") == "failed"
+            is_missed = it.get("status") == "missed"
             pid = it.get("platform", "")
             name = platform_name(st["lang"], pid)
             title = it.get("title") or ""
@@ -613,6 +617,7 @@ def main(page: ft.Page):
             # a failed row carries the failure and nothing else on that line: the date it was due has passed,
             # and beside the sentence it squeezed to a single character at 360px
             kind_row = (ft.Row([dir_text(L("schedule_failed"), ui_rtl)], spacing=6, tight=True) if is_failed
+                        else ft.Row([dir_text(L("post_missed"), ui_rtl)], spacing=6, tight=True) if is_missed
                         else ft.Row([dir_text(when, ui_rtl), ft.Text("·"),
                                      dir_text(L("kind_post" if manager.can_attempt(pid) else "kind_remind_row"),
                                               ui_rtl)], spacing=6, tight=True))
@@ -1893,6 +1898,9 @@ def ticker_says(happened):
     if happened == "failed":
         # the queue recorded why; the word for a post that happened is not the word for one that did not
         return "schedule_failed"
+    if happened == "missed":
+        # it did not go out, and it did not fail: it was too late to post, which is its own sentence
+        return "post_missed"
     return "reminded" if happened == "reminded" else "done"
 
 

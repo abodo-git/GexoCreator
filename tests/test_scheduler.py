@@ -20,9 +20,12 @@ def test_due_items_run_once(tmp_path):
 
 
 def test_missing_project_marks_failed(tmp_path):
+    # due a minute ago, not in 2020: the subject here is a project file that is gone, and since 2026-12-15 an
+    # item hours past its time is recorded as missed before anything is loaded, which would test the other rule
     config.HOME = str(tmp_path / "h")
-    scheduler.add(str(tmp_path / "nope.json"), "x", datetime.datetime(2020, 1, 1))
-    assert scheduler.run_due(str(tmp_path / "o"))[0]["status"] == "failed"
+    now = datetime.datetime(2026, 1, 1, 12, 0)
+    scheduler.add(str(tmp_path / "nope.json"), "x", now - datetime.timedelta(minutes=1))
+    assert scheduler.run_due(str(tmp_path / "o"), now)[0]["status"] == "failed"
 
 
 def _project(tmp_path):
