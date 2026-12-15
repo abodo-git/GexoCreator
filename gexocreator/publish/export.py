@@ -109,8 +109,18 @@ def export_pack(project, platform_id, out_dir, seconds=0.0):
     cf = caption_fit(platform_id, project.caption_text or project.title, project.hashtags)
     atomic.write_text(os.path.join(d, "caption.txt"), cf["text"])
     plat = PLATFORMS[platform_id]
+    # Both numbers, because the pack is read a week later on a screen that has no idea what was measured
+    # then: the duration of THIS video and the limit it was checked against. A zero duration is what the
+    # pack is handed when the file could not be measured, so it is recorded as not measured rather than as
+    # a 0s video that fits every platform.
+    measured = float(seconds or 0)
+    length = {"seconds": round(measured, 1) if measured > 0 else None,
+              "limit_seconds": plat.max_seconds,
+              "checked": measured > 0,
+              "over_limit": bool(measured > 0 and measured > plat.max_seconds)}
     atomic.write_json(os.path.join(d, "spec.json"), {"platform": plat.name, "title": project.title,
                    "aspect": vaspect,
+                   "length": length,
                    "backend": project.backend or "unknown",
                    "stand_in": project.backend == "stand-in",
                    "caption": {"characters": len(cf["text"]), "limit": cf["limit"], "truncated": cf["truncated"]},
