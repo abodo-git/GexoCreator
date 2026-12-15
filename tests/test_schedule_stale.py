@@ -57,6 +57,7 @@ def test_a_missed_item_says_so_in_the_words_the_user_reads():
     from gexocreator.core.i18n import t
     key = ticker_says("missed")
     assert key == "post_missed"
-    for lang in ("en", "ar"):
-        text = t(lang, key)
-        assert text and text != key and text.strip(), (lang, text)
+    # the sentence itself, in both languages: the ticker used to say "Done" for a post that never went out,
+    # and "Done" is the one word the user cannot check
+    assert t("en", key) == "Too late to post - not posted"
+    assert t("ar", key) == "فات موعده - لم يُنشر"
