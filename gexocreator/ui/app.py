@@ -1603,6 +1603,16 @@ def main(page: ft.Page):
             threading.Thread(target=work, daemon=True).start()
 
         def save(e):
+            # A Save that could not write must not look saved: the writes below used to run unguarded, so a
+            # read-only home raised out of this handler, no confirmation appeared, and the screen said nothing -
+            # he pasted his key, saw nothing, and found it gone on the next launch.
+            try:
+                _save_settings_writes()
+            except OSError:
+                snack(L("settings_not_saved")); return
+            st["lang"] = ui.value; render(); snack(L("done"))
+
+        def _save_settings_writes():
             if htok.value:
                 config.set_secret("host_token", htok.value)
             if key.value:
@@ -1625,7 +1635,6 @@ def main(page: ft.Page):
             s.update({"ui_lang": ui.value, "logo_path": logo.value.strip(), "host_url": host.value.strip(),
                       "text_model": tmodel.value.strip(), "tts_model": ttsmodel.value.strip()})
             config.save_settings(s)
-            st["lang"] = ui.value; render(); snack(L("done"))
         return reading_column(ft.Column([ui, key, ft.Row([ft.FilledButton(L("save"), on_click=save),
                                            ft.TextButton(L("test_key"), icon=ft.Icons.KEY, on_click=test_key)],
                                           spacing=BTN_GAP),
