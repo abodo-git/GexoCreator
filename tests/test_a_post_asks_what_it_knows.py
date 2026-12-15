@@ -71,3 +71,4 @@ def test_a_post_that_fits_says_nothing_extra(tmp_path, monkeypatch):
     r = manager.publish(_project(tmp_path, caption="short and fine"), "tiktok", str(tmp_path / "o3"))
     assert r["status"] == "posted", r
     assert not (r.get("checks") or []), r.get("checks")
+

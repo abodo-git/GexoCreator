@@ -40,6 +40,11 @@ def fit_caption(p, caption, hashtags):
     return caption_fit(p, caption, hashtags)["text"]
 
 
+def _cover_path(video_path: str) -> str:
+    from ..video.cover import cover_path
+    return cover_path(video_path)
+
+
 def pack_video(project, platform_id):
     """The file this platform should get, and the aspect it is really in."""
     plat = PLATFORMS[platform_id]
@@ -53,8 +58,13 @@ def pack_video(project, platform_id):
     return project.video_path, project.aspect
 
 
-def spec_checks(project, platform_id, seconds):
-    """The spec mismatches, as data, so the app can say them in the user's language."""
+def spec_checks(project, platform_id, seconds, pack=False):
+    """The spec mismatches, as data, so the app can say them in the user's language.
+
+    `pack=True` is the pack's own account of itself. The cover is checked only there: a direct post never
+    sends cover.png (nothing in publish/direct.py reads it), so a project with no cover is a pack missing a
+    part, not a post missing one - and saying it about every post would turn an ordinary post into a warning
+    for a file the post was never going to use."""
     plat = PLATFORMS[platform_id]
     out = []
     vid, packed = pack_video(project, platform_id)
@@ -64,6 +74,13 @@ def spec_checks(project, platform_id, seconds):
     # that was not there.
     if not vid or not os.path.exists(vid):
         out.append({"kind": "video", "missing": True, "path": vid or ""})
+    elif pack and not os.path.exists(_cover_path(vid)):
+        # The cover is a part of the pack, and a missing one used to leave no trace at all: the folder held
+        # the video, the caption and the spec, nothing in the spec mentioned the thumbnail, and the pack read
+        # as complete. A missing video at least says so - a missing cover with no word is worse, because the
+        # post goes out with whatever thumbnail the platform invents. Parent, 2026-12-15: "الحزمة الناقصة
+        # تقول أي جزء نقص، لا أن تنقص وحدها."
+        out.append({"kind": "cover", "missing": True, "path": _cover_path(vid)})
     if packed not in plat.aspects:
         out.append({"kind": "aspect", "aspect": packed, "ok": ", ".join(plat.aspects)})
     if seconds and seconds > plat.max_seconds:
@@ -81,9 +98,11 @@ def spec_warnings(project, platform_id, seconds):
     w = []
     if project.backend == "stand-in":
         w.append("rendered with the stand-in backend (no Gemini key): the script and the voice are placeholders")
-    for c in spec_checks(project, platform_id, seconds):
+    for c in spec_checks(project, platform_id, seconds, pack=True):
         if c["kind"] == "video":
             w.append(f"the video file is missing, so this pack has nothing to post: {c['path'] or 'no path'}")
+        elif c["kind"] == "cover":
+            w.append(f"the cover image is missing, so this pack has no thumbnail: {c['path'] or 'no path'}")
         elif c["kind"] == "aspect":
             w.append(f"aspect {c['aspect']} not ideal for {plat.name}; use {c['ok']}")
         elif c["kind"] == "length":
