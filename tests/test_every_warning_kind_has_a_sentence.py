@@ -64,6 +64,7 @@ def test_each_sentence_formats_on_the_fields_its_kind_carries():
         "tags": {"limit": 280, "dropped": 3},
         "caption": {"limit": 280, "lost": 12},
         "length_unknown": {"path": "/x/v.mp4"},
+        "reminder": {"path": "/x/reminder.ics", "reason": "Permission denied"},
     }
     kinds = kinds_in_the_code()
     assert set(fields) == kinds, f"this test carries fields for {sorted(fields)}, the code emits {sorted(kinds)}"

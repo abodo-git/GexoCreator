@@ -167,5 +167,15 @@ def publish(project, pid, out_dir, seconds=0.0, remind_in_hours=1):
     else:
         err = ""
     d = export_pack(project, pid, out_dir, seconds)
-    ics = save_reminder(project, pid, datetime.datetime.now() + datetime.timedelta(hours=remind_in_hours), out_dir)
+    # The reminder is a convenience; the pack is the work. An unwritable reminder.ics (read-only folder, full
+    # disk, a permissions change on that one file) used to raise out of publish, so the caller recorded the
+    # whole item as failed while the finished pack sat in the folder - he was told the post failed and never
+    # knew the thing he needed had been produced.
+    try:
+        ics = save_reminder(project, pid,
+                            datetime.datetime.now() + datetime.timedelta(hours=remind_in_hours), out_dir)
+    except OSError as e:
+        ics = ""
+        checks = checks + [{"kind": "reminder", "path": os.path.join(d, "reminder.ics"),
+                            "reason": e.strerror or str(e)}]
     return {"status": "exported", "detail": d, "reminder": ics, "error": err, "checks": checks}
