@@ -589,8 +589,15 @@ def main(page: ft.Page):
         # a missed item stays on the screen for the same reason a failed one does: the app decided not to post
         # it, and a row that vanishes leaves him to work out whether it went out
         missed = [i for i in queued if i.get("status") == "missed"]
+        # A queue file the app could not read is said out loud, once, above whatever else the section holds: an
+        # empty section reads as "nothing scheduled", and he would never know the file was there and broken.
+        broken = scheduler.unreadable()
+        broken_row = ([ft.ListTile(leading=ft.Icon(ft.Icons.WARNING_AMBER),
+                                   title=dir_text(L("queue_unreadable").format(
+                                       name=os.path.basename(broken)), is_rtl(st["lang"])))]
+                      if broken else [])
         if not items and not failed and not missed:
-            return ft.Container()
+            return ft.Column(broken_row, spacing=0, tight=True) if broken_row else ft.Container()
         rows = []
         for it in items + failed + missed:
             is_failed = it.get("status") == "failed"
@@ -655,7 +662,8 @@ def main(page: ft.Page):
         # the number counts the rows the section shows, not one kind of row in it: a header reading
         # "Scheduled · 0" above a section holding one failed row is a number bound to a different quantity
         # than the one its label names
-        return ft.Column([ft.Text(dots(L("scheduled_queue"), str(len(rows))), weight=ft.FontWeight.BOLD)] + rows,
+        return ft.Column(broken_row
+                         + [ft.Text(dots(L("scheduled_queue"), str(len(rows))), weight=ft.FontWeight.BOLD)] + rows,
                          spacing=0, tight=True)
 
     def projects_view():

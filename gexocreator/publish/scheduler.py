@@ -11,11 +11,33 @@ def _file():
     return config.path("schedule.json")
 
 
+# The queue file the app could not read, once it has met one. A module-level fact rather than an exception:
+# the screen calls load() while it is being built, and a raise there takes the whole projects screen with it.
+_UNREADABLE = {"path": None}
+
+
+def unreadable():
+    """The queue file the app could not read (kept on disk under this name), or None."""
+    return _UNREADABLE["path"]
+
+
 def load():
     try:
         with open(_file(), encoding="utf-8") as f:
             return json.load(f)
     except FileNotFoundError:
+        return []
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        # A half-written or hand-edited file used to raise out of here and out of the projects screen that
+        # calls this while building. The rows in it are his commitments, so nothing is thrown away: the file is
+        # moved aside under a name that says what happened, the queue starts empty, and the screen can say
+        # which file it could not read instead of showing an empty queue as if the file were empty.
+        bad = f"{_file()}.unreadable-{datetime.datetime.now():%Y%m%d-%H%M%S}"
+        try:
+            os.replace(_file(), bad)
+        except OSError:
+            bad = _file()
+        _UNREADABLE["path"] = bad
         return []
 
 
