@@ -74,7 +74,14 @@ def spec_checks(project, platform_id, seconds, pack=False):
     # that was not there.
     if not vid or not os.path.exists(vid):
         out.append({"kind": "video", "missing": True, "path": vid or ""})
-    elif pack and not os.path.exists(_cover_path(vid)):
+    if vid and os.path.exists(vid) and not seconds:
+        # Zero seconds is what video_seconds() returns for anything ffprobe cannot read, and the length check
+        # below is `if seconds and seconds > max`, so an unmeasured video passed it: the post went out and the
+        # platform was the thing that answered, with words that never mention how long the video was. The
+        # length is unknown, not short - said as a warning, not a refusal, because a machine where every
+        # measurement fails must still be able to post.
+        out.append({"kind": "length_unknown", "path": vid})
+    if vid and os.path.exists(vid) and pack and not os.path.exists(_cover_path(vid)):
         # The cover is a part of the pack, and a missing one used to leave no trace at all: the folder held
         # the video, the caption and the spec, nothing in the spec mentioned the thumbnail, and the pack read
         # as complete. A missing video at least says so - a missing cover with no word is worse, because the
@@ -101,6 +108,9 @@ def spec_warnings(project, platform_id, seconds):
     for c in spec_checks(project, platform_id, seconds, pack=True):
         if c["kind"] == "video":
             w.append(f"the video file is missing, so this pack has nothing to post: {c['path'] or 'no path'}")
+        elif c["kind"] == "length_unknown":
+            w.append(f"the video's length could not be measured, so {plat.name}'s limit was not checked: "
+                     f"{c['path'] or 'no path'}")
         elif c["kind"] == "cover":
             w.append(f"the cover image is missing, so this pack has no thumbnail: {c['path'] or 'no path'}")
         elif c["kind"] == "aspect":

@@ -68,6 +68,9 @@ def test_a_post_that_fits_says_nothing_extra(tmp_path, monkeypatch):
     monkeypatch.setattr(manager.config, "HOME", str(tmp_path / "h3"))
     monkeypatch.setattr(manager, "creds_for", lambda pid: {"a": "b"})
     monkeypatch.setitem(direct.PUBLISHERS, "tiktok", lambda project, creds: "posted-ok")
+    # a measured length that fits: the fixture's video is two kilobytes of zeroes, so ffprobe reads nothing
+    # from it and an unmeasured length is reported since 2026-12-15 - which is a different test
+    monkeypatch.setattr(manager, "video_seconds", lambda path: 12.0)
     r = manager.publish(_project(tmp_path, caption="short and fine"), "tiktok", str(tmp_path / "o3"))
     assert r["status"] == "posted", r
     assert not (r.get("checks") or []), r.get("checks")

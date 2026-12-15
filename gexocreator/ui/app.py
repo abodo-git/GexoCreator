@@ -15,7 +15,8 @@ from ..core import atomic, naming
 # Every kind a check can carry, and the sentence that says it. One map, one place: the export line and the
 # tests used to keep their own copies of this and the copies drifted.
 WARN_KEYS = {"aspect": "warn_aspect", "length": "warn_length", "caption": "warn_caption",
-             "tags": "warn_tags", "video": "warn_video", "cover": "warn_cover"}
+             "tags": "warn_tags", "video": "warn_video", "cover": "warn_cover",
+             "length_unknown": "warn_length_unknown"}
 
 
 def warning_sentence(check, lang, platform):
