@@ -92,6 +92,14 @@ def _late_words(delta: datetime.timedelta) -> str:
 def run_due(out_dir: str, now: datetime.datetime | None = None):
     now = _aware(now or datetime.datetime.now())
     items, done = load(), []
+    # A row left saying "posting" means the app wrote down that it was about to publish and never wrote down what
+    # happened. The post may be public or not; posting it again is the one answer that can be wrong twice. It is
+    # reported as uncertain and left alone.
+    for it in items:
+        if it.get("status") == "posting":
+            it["status"], it["happened"] = "uncertain", "uncertain"
+            it["result"] = "the app could not record whether this post went out"
+            done.append(it)
     for it in items:
         if it["status"] != "pending":
             continue
@@ -117,6 +125,15 @@ def run_due(out_dir: str, now: datetime.datetime | None = None):
             it["result"] = (f"due {due.strftime('%Y-%m-%d %H:%M')}, {_late_words(late)} late - not posted")
             done.append(it)
             continue
+        # Write ahead of the post: the row says "posting" on disk before the publisher is called, so a result that
+        # cannot be written leaves "posting" rather than "pending". Without this, a failed save at the end of the
+        # run left the file saying "pending" and the next tick published the same post a second time.
+        it["status"] = "posting"
+        try:
+            _save(items)
+        except OSError:
+            it["status"] = "pending"          # nothing was published, so nothing has to be recorded
+            continue
         try:
             p = Project.load(it["project"])
             # decided now, not when it was scheduled: an account linked or removed in between changes what
@@ -141,5 +158,10 @@ def run_due(out_dir: str, now: datetime.datetime | None = None):
             it["status"], it["result"], it["happened"] = "failed", str(e)[:200], "failed"
         done.append(it)
     if done:
-        _save(items)
+        try:
+            _save(items)
+        except OSError:
+            # The rows on disk still say "posting", and the next tick reports the unknown outcome instead of
+            # posting again. A failure here is said by the row, not swallowed.
+            pass
     return done

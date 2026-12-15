@@ -590,6 +590,10 @@ def main(page: ft.Page):
         # a missed item stays on the screen for the same reason a failed one does: the app decided not to post
         # it, and a row that vanishes leaves him to work out whether it went out
         missed = [i for i in queued if i.get("status") == "missed"]
+        # an uncertain row is the one that most needs him: the app wrote down that it was about to post and never
+        # wrote down what happened, so only he can look at the account. A row that vanished would leave the one
+        # question he has to answer unanswered on the screen.
+        uncertain = [i for i in queued if i.get("status") == "uncertain"]
         # A queue file the app could not read is said out loud, once, above whatever else the section holds: an
         # empty section reads as "nothing scheduled", and he would never know the file was there and broken.
         broken = scheduler.unreadable()
@@ -597,12 +601,13 @@ def main(page: ft.Page):
                                    title=dir_text(L("queue_unreadable").format(
                                        name=os.path.basename(broken)), is_rtl(st["lang"])))]
                       if broken else [])
-        if not items and not failed and not missed:
+        if not items and not failed and not missed and not uncertain:
             return ft.Column(broken_row, spacing=0, tight=True) if broken_row else ft.Container()
         rows = []
-        for it in items + failed + missed:
+        for it in items + failed + missed + uncertain:
             is_failed = it.get("status") == "failed"
             is_missed = it.get("status") == "missed"
+            is_uncertain = it.get("status") == "uncertain"
             pid = it.get("platform", "")
             name = platform_name(st["lang"], pid)
             title = it.get("title") or ""
@@ -627,6 +632,7 @@ def main(page: ft.Page):
             # and beside the sentence it squeezed to a single character at 360px
             kind_row = (ft.Row([dir_text(L("schedule_failed"), ui_rtl)], spacing=6, tight=True) if is_failed
                         else ft.Row([dir_text(L("post_missed"), ui_rtl)], spacing=6, tight=True) if is_missed
+                        else ft.Row([dir_text(L("post_uncertain"), ui_rtl)], spacing=6, tight=True) if is_uncertain
                         else ft.Row([dir_text(when, ui_rtl), ft.Text("·"),
                                      dir_text(L("kind_post" if manager.can_attempt(pid) else "kind_remind_row"),
                                               ui_rtl)], spacing=6, tight=True))
@@ -1936,6 +1942,10 @@ def ticker_says(happened):
     if happened == "failed":
         # the queue recorded why; the word for a post that happened is not the word for one that did not
         return "schedule_failed"
+    if happened == "uncertain":
+        # the queue wrote down that it was about to post and never wrote down what happened: the one word it
+        # must not say is "Done", and the one thing it must not do is post again
+        return "post_uncertain"
     if happened == "missed":
         # it did not go out, and it did not fail: it was too late to post, which is its own sentence
         return "post_missed"

@@ -2526,3 +2526,42 @@ that fixes it, so the diff shows the list shrinking when a defect is cured.
 Held by `tests/test_known_reds.py`: a registration that no longer fails is reported, one that still fails is
 not, the check ignores the other suite's entries, and the gate asks the question in both of its verdicts
 rather than only in the branch that happens to be taken.
+
+## 2026-12-16 - every write path in the app, counted, and which of them are guarded
+
+Parent, 2026-12-16 00:50: "count every write path in the app - not just the project edits - and produce the
+three things: the count, the list with what each one writes and whether it is guarded, and a guard that counts
+the population from the code so a new write site cannot arrive unguarded."
+
+**The count: 39 write sites in 12 files** (a write primitive is atomic.write_text/write_json/copy, json.dump,
+os.replace, os.makedirs, os.remove, os.rename, and the image/project .save calls). Counted from the source by
+tests/test_every_write_in_a_handler_is_guarded.py, not by hand.
+
+| file | sites | guarded locally | what it writes, and who reports a failure |
+|---|---|---|---|
+| ui/app.py | 7 | 6 | project files, folders, the pack's own copies. The 7th is duplicate_project's save; its caller dup() catches OSError and says so. |
+| publish/scheduler.py | 2 | 1 | schedule.json. _save is the queue's writer; run_due guards both of its calls (write-ahead and result) and sched() in the UI guards add(). |
+| publish/export.py | 7 | 0 | the pack: video, cover, caption.txt, spec.json, reminder.ics. Raises to publish(), which act() and run_due report per item; reminder.ics is guarded inside publish since 2026-12-15. |
+| core/pipeline.py | 6 | 1 | render work files, the video, the cache. Raises to run_all's caller: the UI shows friendly(ex), the host job records failed. |
+| core/atomic.py | 4 | 2 | the primitive itself: temp file, os.replace, json.dump. Raises by design. |
+| core/config.py | 3 | 0 | settings.json and the secrets file. Raises by design; the settings Save and mark_verified/mark_rejected guard their calls (2026-12-15). |
+| core/project.py | 2 | 0 | a project JSON. Raises by design; every caller guards (persist(), the pipeline, the queue). |
+| core/naming.py | 1 | 1 | save_project: raises, callers guard. |
+| server/host.py | 3 | 0 | the job store and its tmp file. Raises to the request handler, which answers the client with the error. |
+| video/cover.py | 2 | 0 | the cover PNG. Raises; the pipeline's _cover swallows it on purpose (a cover must not lose the video) and the pack now says the cover is missing. |
+| video/render.py | 1 | 0 | render output; raises to the pipeline. |
+| __main__.py | 1 | 0 | the CLI's own output folder; a failure ends the command with the error on stderr, which is the CLI's report. |
+
+**The rule the guard enforces**: the two surfaces with nobody above them - a Flet click handler and the
+background ticker - must guard every write locally. Everywhere else an exception has a caller that reports it,
+which is why those files are not held to a local try. The guard reads the source with ast, counts the sites,
+and fails on a new unguarded one in either surface; two entries are allowlisted with their reason (the queue's
+own writer and duplicate_project), because their callers do the catching.
+
+**Found by the sweep, fixed here**: run_due saved the queue only at the end of the run. A failed save left the
+file saying "pending" after a post had gone out, and the next tick - sixty seconds later - published the same
+item again: a duplicate under his name. The queue now writes "posting" to disk *before* the publisher is called,
+so a result that cannot be written leaves "posting" behind; the next tick turns that row into "uncertain" and
+says "a scheduled post may or may not have gone out - the app could not record the result, so check the account"
+instead of posting it again. The row stays on the screen, because the answer to it is on the account, not in
+the app.
