@@ -16,7 +16,8 @@ from ..core import atomic, naming
 # tests used to keep their own copies of this and the copies drifted.
 WARN_KEYS = {"aspect": "warn_aspect", "length": "warn_length", "caption": "warn_caption",
              "tags": "warn_tags", "video": "warn_video", "cover": "warn_cover",
-             "length_unknown": "warn_length_unknown", "reminder": "warn_reminder"}
+             "length_unknown": "warn_length_unknown", "reminder": "warn_reminder",
+             "verify_unrecorded": "warn_verify_unrecorded"}
 
 
 def warning_sentence(check, lang, platform):

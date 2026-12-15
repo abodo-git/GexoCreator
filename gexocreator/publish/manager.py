@@ -156,14 +156,25 @@ def publish(project, pid, out_dir, seconds=0.0, remind_in_hours=1):
         # time: the row already says "Not linked", and a retry costs one request rather than a silent pack
         try:
             detail = PUBLISHERS[pid](project, creds_for(pid))
-            mark_verified(pid)
-            # the checks travel with the post: a caption cut to fit, a video over the platform's length and a
-            # hashtag dropped are all things he wrote that did not go out as written
-            return {"status": "posted", "detail": detail, "checks": checks}
         except Exception as e:  # keep the user's work: fall back to export
             err = str(e)
             if _looks_like_auth_failure(err):
-                mark_rejected(pid)
+                try:
+                    mark_rejected(pid)
+                except OSError:
+                    pass
+        else:
+            # Recording the verification is bookkeeping, not part of the post. It used to sit inside the try
+            # above, so an unwritable settings file (read-only home, full disk) was caught by the handler that
+            # means "the platform refused": the direct route was abandoned, a pack was exported, and publish
+            # returned "exported" for a post that is public. He would post it again.
+            try:
+                mark_verified(pid)
+            except OSError as e:
+                checks = checks + [{"kind": "verify_unrecorded", "reason": e.strerror or str(e)}]
+            # the checks travel with the post: a caption cut to fit, a video over the platform's length and a
+            # hashtag dropped are all things he wrote that did not go out as written
+            return {"status": "posted", "detail": detail, "checks": checks}
     else:
         err = ""
     d = export_pack(project, pid, out_dir, seconds)
