@@ -71,9 +71,22 @@ def run_due(out_dir: str, now: datetime.datetime | None = None):
     now = _aware(now or datetime.datetime.now())
     items, done = load(), []
     for it in items:
-        if it["status"] != "pending" or _aware(datetime.datetime.fromisoformat(it["when"])) > now:
+        if it["status"] != "pending":
             continue
-        due = _aware(datetime.datetime.fromisoformat(it["when"]))
+        # A row whose time cannot be read used to raise out of run_due entirely, and the ticker swallows that
+        # (ui/app.py: `except Exception: pass`): nothing else in the queue ran, nothing was recorded, and the
+        # row still said "Scheduled" with a time that had passed, every minute, with no word about why. One
+        # unreadable row is that row's problem - it is recorded as failed with its own reason, and the rest of
+        # the queue keeps its promises.
+        try:
+            due = _aware(datetime.datetime.fromisoformat(it["when"]))
+        except (TypeError, ValueError):
+            it["status"], it["happened"] = "failed", "failed"
+            it["result"] = f"the time on this row cannot be read: {it.get('when')!r}"
+            done.append(it)
+            continue
+        if due > now:
+            continue
         late = now - due
         if late > datetime.timedelta(hours=MISSED_AFTER_HOURS):
             # not posted, and not deleted either: the row stays until he dismisses it, because an item that
