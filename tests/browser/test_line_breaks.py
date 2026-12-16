@@ -98,21 +98,23 @@ def test_no_line_ends_on_a_single_word(app_factory, w, h):
 
     look("Projects")
     a.click_label("Line break project")
-    a.page.wait_for_timeout(1200)
+    # the screen that is then measured: wait for the label only the Publish screen carries
+    assert a.wait_for_text("Publish at", timeout=15), f"the Publish screen never opened: {a.texts()[:400]}"
     look("Publish")
     a.click_label("New project", exact=True)
-    a.page.wait_for_timeout(1200)
+    assert a.wait_for_text("One line is enough", timeout=15), f"the new-project form never opened: {a.texts()[:400]}"
     look("New project")
     # The string that broke first time round, measured live instead of only as a fixture: an empty idea
     # and Generate puts the warning on the screen.
     a.click_label("Generate video")
-    a.page.wait_for_timeout(1500)
+    # the warning is the thing measured and asserted below, so it is also the wait
+    assert a.wait_for_text("Type your idea first", timeout=20), f"the empty-idea warning never appeared: {a.texts()[:400]}"
     look("New project, empty idea")
     assert any("Type your idea" in n["label"] for n in _text_nodes(a)), (
         f"{w}px: the empty-idea warning is not on the screen, so this sweep did not measure the string "
         "that broke the first time")
     a.click_label("Settings", exact=True)
-    a.page.wait_for_timeout(1200)
+    assert a.wait_for_text("Save", timeout=15), f"the Settings screen never opened: {a.texts()[:400]}"
     look("Settings")
 
     assert not problems, "a line ends on a single word:\n" + "\n".join(problems)
