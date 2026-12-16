@@ -57,6 +57,10 @@ def _boot(tmp_path, monkeypatch):
     return page
 
 
+# the whole sentence the screen shows, so the i18n coverage guard can find it by exact text
+EXPECTED = "Your settings file could not be read, so it is kept beside it as"
+
+
 def _said(page):
     from test_ui import texts
     return " ".join(texts(page))
@@ -68,7 +72,7 @@ def test_the_app_says_once_that_it_could_not_read_the_settings(tmp_path, monkeyp
     (tmp_path / "settings.json").write_text('{"ui_lang": "ar", "text_mo', encoding="utf-8")
     page = _boot(tmp_path, monkeypatch)
     said = _said(page)
-    assert "could not be read" in said, f"the app opened silently after resetting the settings: {said[:400]}"
+    assert EXPECTED in said, f"the app opened silently after resetting the settings: {said[:400]}"
     assert "settings.json.bad" in said, "the line does not say where the old file is"
 
 
@@ -76,4 +80,4 @@ def test_the_next_launch_does_not_repeat_the_line(tmp_path, monkeypatch):
     (tmp_path / "settings.json").write_text('{"ui_lang": "ar", "text_mo', encoding="utf-8")
     _boot(tmp_path, monkeypatch)
     second = _boot(tmp_path, monkeypatch)
-    assert "could not be read" not in _said(second), "the reminder came back on the next launch"
+    assert EXPECTED not in _said(second), "the reminder came back on the next launch"
