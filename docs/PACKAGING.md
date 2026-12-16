@@ -15,11 +15,18 @@ On Linux or macOS: `./run.sh` from a terminal in the same folder.
 If run.bat does nothing, open a terminal in the folder and run the two lines it contains by hand, so the
 error stays on screen: `python -m pip install -r requirements.txt` then `python -m gexocreator.ui`.
 
-Those two commands, in that order, are now run on a real Windows machine by
-`.github/workflows/windows-first-run.yml`: windows-latest, Python 3.12, ffmpeg installed the way step 2 installs
-it, the requirements line, then a demo render that has to leave an mp4 of a real size, and finally the app started
-with `--web` which has to answer on its port. The run's own log is the proof; the job is named "windows first run"
-under Actions. What that does not cover: the double-click itself (the .bat wrapper), and the window opening on a
+Those two commands, in that order, are what `.github/workflows/windows-first-run.yml` runs on windows-latest:
+Python 3.12, ffmpeg installed the way step 2 installs it, the requirements line, then a demo render that has to
+leave an mp4 above a size floor and pass ffprobe, and finally the app started with `--web` which has to answer on
+its port. It is wired to run on every push to main, under Actions, named "windows first run".
+
+**It has not produced a green run yet, and the reason is not the job.** Measured 2026-12-16: the first attempt
+(e417efe) failed in three seconds with no runner assigned and no log written, and every other workflow run on this
+repository - 40 of them, back to 2026-12-14 - failed the same way, so nothing on this account has been executing
+GitHub Actions at all. Until a run completes, treat this paragraph as the promise it is and the local run above as
+the proof: the app does make a video, and the Windows path is the part still unverified.
+
+What the job cannot cover even when it runs: the double-click itself (the .bat wrapper) and the window opening on a
 desktop - the job drives the same commands and the same app, not a mouse.
 
 ## 2. In the browser instead of a window
