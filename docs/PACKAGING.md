@@ -14,7 +14,13 @@ On Linux or macOS: `./run.sh` from a terminal in the same folder.
 
 If run.bat does nothing, open a terminal in the folder and run the two lines it contains by hand, so the
 error stays on screen: `python -m pip install -r requirements.txt` then `python -m gexocreator.ui`.
-(The .bat is two lines of the same commands; it has not been run on a Windows machine from here.)
+
+Those two commands, in that order, are now run on a real Windows machine by
+`.github/workflows/windows-first-run.yml`: windows-latest, Python 3.12, ffmpeg installed the way step 2 installs
+it, the requirements line, then a demo render that has to leave an mp4 of a real size, and finally the app started
+with `--web` which has to answer on its port. The run's own log is the proof; the job is named "windows first run"
+under Actions. What that does not cover: the double-click itself (the .bat wrapper), and the window opening on a
+desktop - the job drives the same commands and the same app, not a mouse.
 
 ## 2. In the browser instead of a window
 
@@ -59,8 +65,8 @@ So either install ffmpeg on the machine, or point the app at a render host (sect
 web page hand the render to it.
 
 Status, so you know what you are getting: no app file has been built from this project yet. The commands above
-are the ones Flet documents, and the app itself is the same code that runs from source, but a build has not been
-made or tested here. When you are ready to do it, say so and it gets done on your machine with your accounts,
+are the ones Flet documents, and the app itself is the same code that runs from source (which the Windows job in
+`.github/workflows/windows-first-run.yml` runs on every push to main), but no build has been made or tested here. When you are ready to do it, say so and it gets done on your machine with your accounts,
 because the Android and Apple steps need your signing.
 
 ## 6. Render host (for phones, or a laptop that should not do the work)
