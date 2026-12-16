@@ -79,7 +79,7 @@ def test_every_label_on_the_publish_screen_is_legible(app_factory, w, h):
     a = app_factory(seed=lambda home: seed_project(home, title="Fold project", with_video=True),
                     size={"width": w, "height": h})
     a.click_label("Fold project")
-    a.page.wait_for_timeout(1500)
+    assert a.wait_for_text("Publish at", timeout=15), f"the Publish screen never opened: {a.texts()[:400]}"
 
     worst, problems, on_screen = {}, [], []
     for f in (0.0, 0.25, 0.5, 0.75, 1.0):
@@ -156,9 +156,10 @@ def test_the_last_platform_row_clears_the_bottom_nav(app_factory):
     a = app_factory(seed=lambda home: seed_project(home, title="Fold project", with_video=True),
                     size={"width": 1440, "height": 900})
     a.click_label("Fold project")
-    a.page.wait_for_timeout(1500)
+    assert a.wait_for_text("Publish at", timeout=15), f"the Publish screen never opened: {a.texts()[:400]}"
     a.scroll_to_bottom()
-    a.page.wait_for_timeout(800)
+    # the row the assertion below measures is the thing to wait for
+    assert a.wait_for_text("Snapchat", timeout=15), f"the last platform row never appeared: {a.texts()[:400]}"
 
     nodes = a.nodes()
     nav_top = min(n["y"] for n in nodes if n["label"] in ("Projects", "New project", "Publish", "Settings")

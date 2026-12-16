@@ -113,7 +113,7 @@ def test_the_confirmation_is_capped_and_centred_at_1440(app_factory):
     a = app_factory(seed=lambda home: seed_project(home, title=TITLE_WITH_TRAILING_COMMA, with_video=True),
                     size={"width": 1440, "height": 900})
     a.click_label("Words project")
-    a.page.wait_for_timeout(1500)
+    assert a.wait_for_text("Publish at", timeout=15), f"the Publish screen never opened: {a.texts()[:400]}"
     _press_schedule(a)
     now, later = _two_frames(
         a, "/downloads/snackbar_1440.png", "/downloads/snackbar_1440_after.png",
@@ -140,7 +140,7 @@ def test_the_phone_bar_is_still_full_width_at_360(app_factory):
     a = app_factory(seed=lambda home: seed_project(home, title=TITLE_WITH_TRAILING_COMMA, with_video=True),
                     size={"width": 360, "height": 800})
     a.click_label("Words project")
-    a.page.wait_for_timeout(1500)
+    assert a.wait_for_text("Publish at", timeout=15), f"the Publish screen never opened: {a.texts()[:400]}"
     _press_schedule(a)
     now, later = _two_frames(
         a, "/downloads/snackbar_360.png", "/downloads/snackbar_360_after.png",
