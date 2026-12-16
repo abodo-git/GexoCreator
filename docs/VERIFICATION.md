@@ -2558,6 +2558,20 @@ which is why those files are not held to a local try. The guard reads the source
 and fails on a new unguarded one in either surface; two entries are allowlisted with their reason (the queue's
 own writer and duplicate_project), because their callers do the catching.
 
+**Counted again from the source, 2026-12-16 evening** (`python3 tools/write_census.py`): 38 write sites in the
+same 12 files, 12 of them with a local try. The table above says 39 and 6; the difference is `duplicate_project`'s
+`.save`, which the census's primitive list does not include (`.save` is a method on the project, not one of the
+named write calls), and the local count moved from 6 to 12 because five guards landed during the day. So the two
+counts agree once the same set of primitives is used: 38 + that one `.save` = 39. The census script exists because
+the table was already stale by the end of the day it was written - a hand count of a population that changes is a
+record, not a check.
+
+**Found by the census, fixed here**: `render_video` deleted its temp wav inside a `finally`, and an `os.remove`
+that failed there (another program holding the file on Windows, a read-only folder) raised out of the cleanup and
+replaced a successful return. The video was encoded and on disk; the app reported the render as failed and the
+person lost the result. `tests/test_a_temp_file_that_will_not_go_does_not_lose_the_video.py` fails on that input
+today - it raises `PermissionError` instead of returning the path - and the cleanup now swallows an `OSError`.
+
 **Found by the sweep, fixed here**: run_due saved the queue only at the end of the run. A failed save left the
 file saying "pending" after a post had gone out, and the next tick - sixty seconds later - published the same
 item again: a duplicate under his name. The queue now writes "posting" to disk *before* the publisher is called,

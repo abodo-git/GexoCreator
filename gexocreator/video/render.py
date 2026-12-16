@@ -1001,6 +1001,11 @@ def render_video(project, out_path, progress=None, fps=FPS, workers=None):
             pool.terminate()
         if p.poll() is None:
             p.kill()
-        if os.path.exists(wav):
-            os.remove(wav)
+        # The wav is a temp built beside the deliverable. If it will not delete - another program holds it
+        # on Windows, or the folder is read-only - that must not replace a render that already succeeded.
+        try:
+            if os.path.exists(wav):
+                os.remove(wav)
+        except OSError:
+            pass
     return out_path
