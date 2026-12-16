@@ -719,6 +719,17 @@ def _needs_measure(state, path):
     return float(rec.get("seconds") or 0) > SHARD_TIMEOUT
 
 
+def _target_seconds(shard_timeout, budget):
+    """The size a shard is cut for: the smaller of what the window can hold and what the loop will spend.
+
+    Measured 2026-12-16: `--window 95 --budget 50` cut the browser plan for 70s shards while the window could
+    spend 50s, so the first shard had 55s of window in front of it and "did not fit", splitting into 4 parts -
+    the plan paid for twice, 17 such lines in one loop and 31 windows for 35 shards. The budget is the number
+    the loop actually stops at, so a shard larger than it can never be run whole.
+    """
+    return max(20, min(shard_timeout - 10, budget - 10))
+
+
 def _shards(state, seconds=SHARD_SECONDS):
     """Files grouped so each group's measured cost lands under `seconds`. Greedy, biggest first.
 
@@ -1577,7 +1588,7 @@ def main(argv):
     # what this window can offer a measurement at most: the number an unmeasurable verdict is judged against
     globals()["MEASURE_CEILING"] = float(min(MEASURE_TIMEOUT, max(0.0, window - measure_reserve)))
     shard_timeout = _shard_timeout(window)
-    target_seconds = max(20, shard_timeout - 10)     # size shards for the window that is really on offer
+    target_seconds = _target_seconds(shard_timeout, budget)   # cut for the window AND the budget it spends
     global STATE
     key = _tree_key()
     STATE = _state_path(key, browser)
@@ -1667,7 +1678,7 @@ def main(argv):
                 _save(state)
         # the shards are sized for the window that is really left, not the one the call asked for
         shard_timeout = _shard_timeout(window, spent)
-        target_seconds = max(20, shard_timeout - 10)
+        target_seconds = _target_seconds(shard_timeout, budget)
         if ok and detail:
             print("units: " + detail)
         if not ok:
