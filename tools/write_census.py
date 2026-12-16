@@ -12,7 +12,11 @@ can catch a failure:
   above   no local try, but a function that calls it (one level up the call graph, by name) has one
   none    nothing between the write and the top
 
-Usage: python tools/write_census.py [--json]
+Usage: python tools/write_census.py [--json | --markdown | --write-doc]
+
+`--markdown` prints the table that belongs in docs/VERIFICATION.md between the census markers, and
+`--write-doc` puts it there. `tests/test_the_write_table_matches_the_census.py` fails when the block in the doc
+is not what this prints: a generated table that nothing checks drifts exactly like a hand-written one.
 """
 import ast
 import glob
@@ -178,7 +182,47 @@ def census():
     return files, unclassified
 
 
+DOC = os.path.join(ROOT, "docs", "VERIFICATION.md")
+START = "<!-- census:start -->"
+END = "<!-- census:end -->"
+
+
+def markdown():
+    """The table, generated. Deterministic: same tree in, same bytes out."""
+    files, _ = census()
+    total = sum(len(v) for v in files.values())
+    local = sum(1 for rows in files.values() for r in rows if r["guard"] == "local")
+    fin = sum(1 for rows in files.values() for r in rows if r["finally"])
+    out = [f"{total} write sites in {len(files)} files, {local} with a local try, {fin} inside a `finally`.",
+           "", "| file | sites | local try | in a finally | what it writes |", "|---|---|---|---|---|"]
+    for rel, rows in sorted(files.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+        kinds = sorted({r["call"] for r in rows})
+        out.append(f"| {rel} | {len(rows)} | {sum(1 for r in rows if r['guard'] == 'local')} | "
+                   f"{sum(1 for r in rows if r['finally'])} | {', '.join('`' + k + '`' for k in kinds)} |")
+    return "\n".join(out)
+
+
+def write_doc():
+    with open(DOC, encoding="utf-8") as f:
+        text = f.read()
+    i, j = text.find(START), text.find(END)
+    if i < 0 or j < 0 or j < i:
+        raise SystemExit(f"the markers {START} / {END} are not in {DOC}")
+    block = f"{START}\n{markdown()}\n{END}"
+    new = text[:i] + block + text[j + len(END):]
+    with open(DOC, "w", encoding="utf-8") as f:
+        f.write(new)
+    return block
+
+
 def main():
+    if "--markdown" in sys.argv:
+        print(markdown())
+        return 0
+    if "--write-doc" in sys.argv:
+        write_doc()
+        print(f"wrote the census block into {os.path.relpath(DOC, ROOT)}")
+        return 0
     files, unclassified = census()
     total = sum(len(v) for v in files.values())
     by = {"local": 0, "above": 0, "none": 0}
