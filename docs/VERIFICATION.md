@@ -2591,7 +2591,10 @@ window never opened - no message, and the project list on disk unreachable until
 `~/.gexocreator` and deleted it. Settings are regenerable and the projects are not: an unreadable settings file is
 now set aside as `settings.json.bad` (kept, not thrown away) and the app opens with defaults.
 `tests/test_a_broken_settings_file_does_not_keep_the_app_closed.py` drives the real `app.main` with a truncated
-file and fails on it before the fix, with a second test holding that a readable file is still obeyed.
+file and fails on it before the fix, with a second test holding that a readable file is still obeyed. Opening with
+defaults in silence is a second unexplained failure on top of the first, so the app says it once - one line under
+the title, in the app's language, naming `settings.json.bad` - and a marker file consumed by that start keeps it
+from coming back on the next launch; two more tests hold the line's presence and its absence on the next boot.
 
 **Found by the census, fixed here**: a pack re-exported for a platform whose project has no video kept the
 previous export's `video.mp4` and `cover.png` in the same folder next to the new caption and spec - a pack that

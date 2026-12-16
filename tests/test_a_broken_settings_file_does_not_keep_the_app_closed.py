@@ -44,3 +44,36 @@ def test_a_readable_settings_file_is_still_obeyed(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "HOME", str(tmp_path))
     (tmp_path / "settings.json").write_text(json.dumps({"ui_lang": "ar"}), encoding="utf-8")
     assert config.load_settings().get("ui_lang") == "ar"
+
+
+def _boot(tmp_path, monkeypatch):
+    monkeypatch.setenv("GEXO_NO_TICKER", "1")
+    monkeypatch.setattr(config, "HOME", str(tmp_path))
+    monkeypatch.setattr(config, "_keyring", lambda: None)
+    monkeypatch.setattr(app, "OUT", str(tmp_path / "projects"))
+    page = FakePage()
+    page.width = 1100
+    app.main(page)
+    return page
+
+
+def _said(page):
+    from test_ui import texts
+    return " ".join(texts(page))
+
+
+def test_the_app_says_once_that_it_could_not_read_the_settings(tmp_path, monkeypatch):
+    """Opening with defaults and no word about it is a silent reset: every setting he had is gone and the
+    screen looks normal. One line, in the app, in his language."""
+    (tmp_path / "settings.json").write_text('{"ui_lang": "ar", "text_mo', encoding="utf-8")
+    page = _boot(tmp_path, monkeypatch)
+    said = _said(page)
+    assert "could not be read" in said, f"the app opened silently after resetting the settings: {said[:400]}"
+    assert "settings.json.bad" in said, "the line does not say where the old file is"
+
+
+def test_the_next_launch_does_not_repeat_the_line(tmp_path, monkeypatch):
+    (tmp_path / "settings.json").write_text('{"ui_lang": "ar", "text_mo', encoding="utf-8")
+    _boot(tmp_path, monkeypatch)
+    second = _boot(tmp_path, monkeypatch)
+    assert "could not be read" not in _said(second), "the reminder came back on the next launch"

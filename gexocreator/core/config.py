@@ -30,9 +30,31 @@ def load_settings() -> dict:
     except (OSError, ValueError):
         try:
             os.replace(p, p + ".bad")
+            # The screen says it once, at the next start: a silent reset is a second unexplained failure on
+            # top of the first. The marker is consumed by that start, so no later launch repeats it.
+            with open(os.path.join(HOME, RESET_MARKER), "w", encoding="utf-8") as f:
+                f.write("settings.json.bad")
         except OSError:
             pass
         return dict(DEFAULTS)
+
+
+RESET_MARKER = "settings.reset-notice"
+
+
+def take_reset_notice() -> str:
+    """The name the unreadable settings file was kept under, once, then nothing."""
+    p = os.path.join(HOME, RESET_MARKER)
+    try:
+        with open(p, encoding="utf-8") as f:
+            name = f.read().strip() or "settings.json.bad"
+    except OSError:
+        return ""
+    try:
+        os.remove(p)
+    except OSError:
+        pass
+    return name
 
 
 def save_settings(d: dict) -> None:

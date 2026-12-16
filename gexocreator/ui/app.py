@@ -362,6 +362,7 @@ PAUSES = ["0", "0.5", "1", "2", "3"]
 
 def main(page: ft.Page):
     st = {"lang": config.load_settings().get("ui_lang", "en"), "view": 0, "current": None, "busy": False}
+    st["settings_reset"] = config.take_reset_notice()
     page.title = "GexoCreator"
     page.theme = ft.Theme(color_scheme_seed=ft.Colors.INDIGO)
     page.theme_mode = ft.ThemeMode.DARK
@@ -1909,7 +1910,15 @@ def main(page: ft.Page):
         title = ft.Container(ft.Text(L("app"), size=22, weight=ft.FontWeight.BOLD), padding=ft.Padding(24, 16, 24, 0))
         # the body is stretched across the window so a view can centre its own column inside it: without
         # this the body is as wide as its content and every view sits against the left edge
-        page.controls.append(ft.Column([title, body, nav], expand=True,
+        parts = [title]
+        reset = st.pop("settings_reset", "")
+        if reset:
+            # one line, once: the app opened with defaults because it could not read the settings file, and
+            # that is the user's business, not an internal detail
+            parts.append(ft.Container(ft.Text(L("settings_reset").format(name=reset), size=12),
+                                      padding=ft.Padding(24, 0, 24, 8)))
+        parts += [body, nav]
+        page.controls.append(ft.Column(parts, expand=True,
                                        horizontal_alignment=ft.CrossAxisAlignment.STRETCH))
         page.update()
         keep = st.get("edit_scroll") if st["view"] == 4 else 0
