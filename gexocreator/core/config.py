@@ -12,12 +12,27 @@ def path(*parts: str) -> str:
     return p
 
 
+DEFAULTS = {"ui_lang": "en", "text_model": "", "tts_model": ""}
+
+
 def load_settings() -> dict:
+    """Settings are regenerable; the projects behind them are not. A settings file that cannot be read
+    (truncated by an interrupted write, hand-edited, half-synced) used to raise out of the app's first line
+    and keep the window shut, with no message and the project list unreachable. It is set aside as
+    settings.json.bad - kept, not thrown away - and the app opens with defaults."""
+    p = path("settings.json")
     try:
-        with open(path("settings.json"), encoding="utf-8") as f:
-            return json.load(f)
+        with open(p, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else dict(DEFAULTS)
     except FileNotFoundError:
-        return {"ui_lang": "en", "text_model": "", "tts_model": ""}
+        return dict(DEFAULTS)
+    except (OSError, ValueError):
+        try:
+            os.replace(p, p + ".bad")
+        except OSError:
+            pass
+        return dict(DEFAULTS)
 
 
 def save_settings(d: dict) -> None:
