@@ -235,7 +235,13 @@ def make_handler(root, token=None, pool=None):
             except Exception:
                 return self._send(400, {"error": "idea required"})
             jid = uuid.uuid4().hex[:12]
-            store.create(jid, body)
+            # A job the host cannot write down must be refused with an answer. Uncaught, the exception closed the
+            # connection with no response at all, and the app could not tell that apart from an unreachable host or
+            # a status call that failed - it had no way to know whether to submit the render again.
+            try:
+                store.create(jid, body)
+            except OSError as e:
+                return self._send(503, {"error": f"the host could not record the job: {e.strerror or e}"})
             pool.submit(jid)
             self._send(202, {"id": jid})
 
