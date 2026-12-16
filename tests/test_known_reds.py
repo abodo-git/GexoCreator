@@ -214,3 +214,15 @@ def test_the_gate_asks_the_question_in_both_of_its_verdicts():
         "the definition and both verdict branches must call it; found "
         f"{src.count('stale_registrations(')} mention(s)")
     assert "no longer fails" in src
+
+
+def test_the_gate_states_the_age_of_a_registration_and_the_days_it_has_left():
+    """A registered date is not an age: the line read the same on the day it was registered and forty days
+    later, so nothing in the log said whether a registration was being watched or had been sitting there."""
+    from datetime import date as _d
+    from tools import units
+
+    entries = [{"test": RED, "registered": "2026-12-10", "expires": "2026-12-24"}]
+    line = units.registration_age_line(entries, today=_d(2026, 12, 16))
+    assert "6 day(s) old" in line and "2026-12-10" in line, line
+    assert "8 day(s)" in line and "2026-12-24" in line, line

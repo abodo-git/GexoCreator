@@ -1506,6 +1506,40 @@ def _registration_live(entry, today):
         return False
 
 
+def registration_age_line(entries, today=None):
+    """How old the oldest registration is, and how long the nearest one has left.
+
+    The gate printed the registered date and left the arithmetic to whoever reads the log: measured
+    2026-12-16, the line read "(2026-12-10, 1 assertion(s))", which is the same on the day it was registered
+    and forty days later. An expiry only forces a re-look on the day it arrives, so the age is what says
+    whether a registration is being watched or has been sitting there.
+    """
+    today = today or date.today()
+    dated = []
+    for e in entries:
+        try:
+            dated.append((date.fromisoformat(str(e.get("registered"))), e))
+        except (TypeError, ValueError):
+            continue
+    if not dated:
+        return ""
+    oldest_day, oldest = min(dated, key=lambda d: d[0])
+    parts = [f"oldest registration {max(0, (today - oldest_day).days)} day(s) old "
+             f"({oldest_day.isoformat()})"]
+    expiring = []
+    for e in entries:
+        try:
+            expiring.append((date.fromisoformat(str(e.get("expires"))), e))
+        except (TypeError, ValueError):
+            continue
+    if expiring:
+        when, e = min(expiring, key=lambda d: d[0])
+        left = (when - today).days
+        parts.append(f"next expiry in {left} day(s) ({when.isoformat()})" if left >= 0
+                     else f"an entry expired {-left} day(s) ago ({when.isoformat()})")
+    return ", ".join(parts)
+
+
 def known_reds_verdict(failing, entries, baseline=None, today=None):
     """Can this red pass the gate, or does it stop it?
 
@@ -2054,6 +2088,9 @@ def main(argv):
                 e = next(x for x in entries if x.get("test") == t)
                 print(f"units:   known red {t} ({e.get('registered')}, {e.get('assertions')} assertion(s)): "
                       f"{e.get('cause')}")
+            age = registration_age_line(entries)
+            if age:
+                print(f"units:   {age}")
             print(_heavy_line(state))
             print(_split_lines(state))
             return 0
