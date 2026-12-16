@@ -924,8 +924,16 @@ def main(page: ft.Page):
         offer = problem.get("offer") or {}
         if p is None or not offer.get("model"):
             return
+        was = p.voice_model
         p.voice_model = offer["model"]
-        naming.save_project(p, OUT)
+        # The card offers this switch as the way out of a spent allowance, so a write that fails must not
+        # leave the button doing nothing: it raised out of the click handler, no sentence appeared, and the
+        # file still named the spent model, so the next launch offered the same switch again.
+        try:
+            naming.save_project(p, OUT)
+        except OSError:
+            p.voice_model = was
+            snack(L("switch_not_saved")); return
         st["current"] = p
         run_project(p, bar, status, n_scenes, fb)
 
@@ -936,9 +944,14 @@ def main(page: ft.Page):
         offer = problem.get("text_offer") or {}
         if p is None or not offer.get("model"):
             return
+        was, was_stage = p.text_model, p.stage
         p.text_model = offer["model"]
         p.stage = "new"          # بلا هذا يُعاد استخدام السيناريو القديم ولا يُكتب شيء من جديد
-        naming.save_project(p, OUT)
+        try:
+            naming.save_project(p, OUT)
+        except OSError:
+            p.text_model, p.stage = was, was_stage
+            snack(L("switch_not_saved")); return
         st["current"] = p
         run_project(p, bar, status, n_scenes, fb)
 
