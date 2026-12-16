@@ -2585,6 +2585,14 @@ which is why the list is now enumerated in the script and printed with the count
 the table was already stale by the end of the day it was written - a hand count of a population that changes is a
 record, not a check.
 
+**Found by the census, fixed here**: `_cover` swallowed a failed cover render on purpose - a cover must not
+cost the person their video - but the cover's name is built from the video's path, so a re-rendered video whose
+cover failed kept the PREVIOUS render's cover exactly where the pack looks for it, and `export_pack` copies any
+cover that exists. The post went out with another video's words on its thumbnail, and nothing on screen said the
+cover was old. A missing cover is reported by the pack in words; a wrong one is not seen at all. A failed cover
+render now leaves no cover. `tests/test_a_cover_that_cannot_be_made_does_not_keep_the_last_one.py` fails on both
+counts before the fix - the stale file is still there, and the pack ships it.
+
 **Found by the census, fixed here**: `config.load_settings` only caught FileNotFoundError, so a settings.json
 that is truncated, hand-edited or half-synced raised `JSONDecodeError` out of `app.main`'s first line and the
 window never opened - no message, and the project list on disk unreachable until the person found a hidden file in

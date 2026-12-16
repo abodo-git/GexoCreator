@@ -269,12 +269,22 @@ def stage_voice(p: Project, backend, workdir: str, progress=None, cache_dir: str
 
 
 def _cover(p: Project, video_path: str) -> None:
-    """A cover still beside the video. A failure here must not lose the video it belongs to."""
+    """A cover still beside the video. A failure here must not lose the video it belongs to.
+
+    Nor may it leave the previous render's cover in its place: the cover is named from the video's path, so a
+    re-rendered video with a cover that failed keeps the old file exactly where the pack looks for it, and the
+    post goes out with another video's words on its thumbnail. A missing cover is reported; a wrong one is
+    not seen at all."""
+    from ..video.cover import render_cover, cover_path
+    out = cover_path(video_path)
     try:
-        from ..video.cover import render_cover, cover_path
-        render_cover(p, cover_path(video_path))
+        render_cover(p, out)
     except Exception:
-        pass
+        try:
+            if os.path.exists(out):
+                os.remove(out)
+        except OSError:
+            pass
 
 
 def _render_atomically(p: Project, out: str, progress=None) -> str:
