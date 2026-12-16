@@ -2574,8 +2574,8 @@ as UNCLASSIFIED CANDIDATES, so a door it cannot see is visible as a door: 38 can
 checked by hand and none of them a filesystem write (Flet `overlay.remove`, `str.replace`, `list.copy`, a pipe's
 `stdin.write`).
 
-**Counted again from the source, 2026-12-16 evening** (`python3 tools/write_census.py`): **64 write sites in 15
-files, 18 with a local try, 1 of them inside a `finally` (guarded)**. The table above says 39 and 6, and the two
+**Counted again from the source, 2026-12-16 evening** (`python3 tools/write_census.py`): **65 write sites in 15
+files, 19 with a local try, 1 of them inside a `finally` (guarded)**. The table above says 39 and 6, and the two
 numbers are not in disagreement once you know what each counts: with the nine primitives the table used, the census
 gives 38 sites in 12 files (39 counting `duplicate_project`'s `.save`, which the table counted by hand and the first
 hand list missed), and the table's "6 guarded" was true at 00:50 that morning - six more guards landed during the
@@ -2584,6 +2584,13 @@ files the old set never looked at. One site, one day, and one set: the count is 
 which is why the list is now enumerated in the script and printed with the count. The census script exists because
 the table was already stale by the end of the day it was written - a hand count of a population that changes is a
 record, not a check.
+
+**Found by the census, fixed here**: a pack re-exported for a platform whose project has no video kept the
+previous export's `video.mp4` and `cover.png` in the same folder next to the new caption and spec - a pack that
+reads as one project and would post another's video, and one the older missing-video check could not see because
+a `video.mp4` *was* there. The folder is now cleared of files this export did not write, and if one cannot be
+removed (read-only folder, a program holding it) the spec says so instead of handing over the chimera.
+`tests/test_a_reexport_does_not_mix_todays_caption_with_yesterdays_video.py` fails on both counts before the fix.
 
 **Found by the census, fixed here**: `render_video` deleted its temp wav inside a `finally`, and an `os.remove`
 that failed there (another program holding the file on Windows, a read-only folder) raised out of the cleanup and

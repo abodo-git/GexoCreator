@@ -125,16 +125,36 @@ def spec_warnings(project, platform_id, seconds):
     return w
 
 
+def _drop_stale(d, name):
+    """The pack folder is per platform and reused. A file the previous export left is not this export's
+    video or cover, and leaving it there makes a pack that reads as one project and posts another's.
+    Returns True when the folder no longer holds a stale file under that name."""
+    path = os.path.join(d, name)
+    try:
+        if os.path.exists(path):
+            os.remove(path)
+        return True
+    except OSError:
+        return False
+
+
 def export_pack(project, platform_id, out_dir, seconds=0.0):
     """Creates out_dir/<platform>/{video.mp4, cover.png, caption.txt, spec.json}. Returns the folder."""
     d = os.path.join(out_dir, platform_id)
     os.makedirs(d, exist_ok=True)
     vid, vaspect = pack_video(project, platform_id)
+    stale = []
     if vid and os.path.exists(vid):
         atomic.copy(vid, os.path.join(d, "video.mp4"), meta=True)
         from ..video.cover import cover_path
         if os.path.exists(cover_path(vid)):
             atomic.copy(cover_path(vid), os.path.join(d, "cover.png"), meta=True)
+        elif not _drop_stale(d, "cover.png"):
+            stale.append("cover.png")
+    else:
+        for name in ("video.mp4", "cover.png"):
+            if not _drop_stale(d, name):
+                stale.append(name)
     cf = caption_fit(platform_id, project.caption_text or project.title, project.hashtags)
     atomic.write_text(os.path.join(d, "caption.txt"), cf["text"])
     plat = PLATFORMS[platform_id]
@@ -147,13 +167,17 @@ def export_pack(project, platform_id, out_dir, seconds=0.0):
               "limit_seconds": plat.max_seconds,
               "checked": measured > 0,
               "over_limit": bool(measured > 0 and measured > plat.max_seconds)}
+    warnings = spec_warnings(project, platform_id, seconds)
+    if stale:
+        warnings.append(f"this folder still holds a previous export's {', '.join(stale)} and it could not be "
+                        f"removed, so do not post it: it is not this project's")
     atomic.write_json(os.path.join(d, "spec.json"), {"platform": plat.name, "title": project.title,
                    "aspect": vaspect,
                    "length": length,
                    "backend": project.backend or "unknown",
                    "stand_in": project.backend == "stand-in",
                    "caption": {"characters": len(cf["text"]), "limit": cf["limit"], "truncated": cf["truncated"]},
-                   "warnings": spec_warnings(project, platform_id, seconds), "note": plat.note}, indent=2)
+                   "warnings": warnings, "note": plat.note}, indent=2)
     return d
 
 
