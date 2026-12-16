@@ -746,10 +746,13 @@ def main(page: ft.Page):
                                     trailing=menu, on_click=open_p))
         for f in bad:
             def drop(e, f=f):
+                # This row is the only way out of a file that cannot be opened, so a removal that fails must
+                # not say "deleted": it said so either way, and on a read-only folder the file stayed and the
+                # row came back on the next render with nothing explaining why he still has it.
                 try:
                     os.remove(f)
-                except OSError:
-                    pass
+                except OSError as ex:
+                    render(); snack(L("broken_not_deleted").format(reason=ex.strerror or str(ex))); return
                 render(); snack(L("deleted"))
             # the app names files from the project's title, so a long title means a long file name, and a
             # 52-character name at 360 wrapped to three lines and pushed the row to four. Shortened in the
