@@ -29,7 +29,7 @@ def _seed(home):
 def test_the_row_menu_button_is_a_48px_named_target(app_factory, lang):
     wd = WORDS[lang]
     a = app_factory(seed=_seed, lang=lang, size={"width": 360, "height": 800})
-    a.page.wait_for_timeout(1500)
+    assert a.wait_for_text(wd["row"], timeout=15), f"the list never showed {wd['row']!r}: {a.texts()[:400]}"
     row = next((n for n in a.nodes() if wd["row"] in n["label"]), None)
     assert row, f"no row for {wd['row']!r}; the screen says: {a.texts()[:400]}"
 
@@ -48,7 +48,8 @@ def test_the_row_menu_button_is_a_48px_named_target(app_factory, lang):
                   proves=f"the row menu button's box against the row's trailing edge, at 360 in {lang}")
     edge = row["x"] + row["w"] - 2 if lang == "en" else row["x"] + 2
     a.page.mouse.click(edge, row["y"] + row["h"] // 2)
-    a.page.wait_for_timeout(1200)
+    # the menu's item is the thing asserted below, so the wait is that item appearing
+    a.wait_for_text(wd["item"], timeout=15)
     texts = a.texts()
     assert wd["detail"] not in texts, (
         f"a press at the row's trailing edge opened the project instead of the menu: {texts[:400]}; frame {shot}")
@@ -56,7 +57,7 @@ def test_the_row_menu_button_is_a_48px_named_target(app_factory, lang):
         f"a press at the row's trailing edge ({edge}px) opened nothing; the button's box is {b}, the row {row}: "
         f"{texts[:400]}; frame {shot}")
     a.page.keyboard.press("Escape")
-    a.page.wait_for_timeout(600)
+    a.wait_for_text_gone(wd["item"], timeout=10)
 
 
 BROKEN = {"en": {"delete": "Delete", "needle": "half-written"},
