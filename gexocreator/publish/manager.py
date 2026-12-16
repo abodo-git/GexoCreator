@@ -159,10 +159,14 @@ def publish(project, pid, out_dir, seconds=0.0, remind_in_hours=1):
         except Exception as e:  # keep the user's work: fall back to export
             err = str(e)
             if _looks_like_auth_failure(err):
+                # Recording the refusal is bookkeeping too, and it used to be the one write that failed
+                # silently: on a read-only home the platform's "401" was forgotten and the row kept saying
+                # "Linked" about credentials that had just been refused. The next attempt took the same
+                # route, was refused the same way, and quietly exported a pack instead - twice.
                 try:
                     mark_rejected(pid)
-                except OSError:
-                    pass
+                except OSError as e:
+                    checks = checks + [{"kind": "link_unrecorded", "reason": e.strerror or str(e)}]
         else:
             # Recording the verification is bookkeeping, not part of the post. It used to sit inside the try
             # above, so an unwritable settings file (read-only home, full disk) was caught by the handler that
