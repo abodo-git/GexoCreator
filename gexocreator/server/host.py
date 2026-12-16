@@ -53,6 +53,8 @@ class JobStore:
         self.path = os.path.join(root, "jobs.json")
         self.lock = threading.RLock()
         self.jobs = {}
+        # set when a write failed: the dictionary is what clients are served, the file is for restart recovery
+        self.save_failed = False
         os.makedirs(root, exist_ok=True)
         self._load()
 
@@ -86,7 +88,13 @@ class JobStore:
                 return
             j.update(kw)
             if persist:
-                self._save()
+                try:
+                    self._save()
+                except OSError:
+                    # The client's view is this dictionary; jobs.json is for restart recovery. A disk that cannot
+                    # be written must not turn a progress update into an exception inside a render worker - the
+                    # thread dies, the queue is never served again, and every later job waits forever at "queued".
+                    self.save_failed = True
 
     def view(self, jid):
         with self.lock:
@@ -165,7 +173,10 @@ class RenderPool:
             try:
                 self._run(jid)
             except Exception as e:  # never let a worker die on one bad job
-                self.store.update(jid, status="error", stage="error", error=str(e)[:300])
+                try:
+                    self.store.update(jid, status="error", stage="error", error=str(e)[:300])
+                except Exception:
+                    pass          # recording the failure must not be the thing that kills the worker
             finally:
                 self.q.task_done()
 
