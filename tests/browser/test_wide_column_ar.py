@@ -57,7 +57,6 @@ def _check(nodes, view, anchor_prefix):
 def test_the_arabic_views_all_sit_in_the_reading_column_at_1440(app_factory):
     a = app_factory(seed=lambda home: seed_project(home, title=TITLE_WITH_TRAILING_COMMA, with_video=True),
                     lang="ar", size={"width": W, "height": H})
-    a.page.wait_for_timeout(2000)
     seen = []
 
     im, nodes, moved = _settled_frame_and_nodes(a)
@@ -70,7 +69,6 @@ def test_the_arabic_views_all_sit_in_the_reading_column_at_1440(app_factory):
                        proves="the Arabic projects row sits in the 340..1100 reading column"))
 
     a.click_label("مشروع جديد")
-    a.page.wait_for_timeout(1800)
     im, nodes, moved = _settled_frame_and_nodes(a)
     assert not moved, "the canvas was still moving when the Arabic new-project form was read"
     _check(nodes, "new-project form", "لغة المحتوى")
@@ -78,9 +76,7 @@ def test_the_arabic_views_all_sit_in_the_reading_column_at_1440(app_factory):
                        proves="the Arabic new-project form ends on the column's right edge at 1100"))
 
     a.click_label("المشاريع")
-    a.page.wait_for_timeout(1800)
     a.click_label("Words project")
-    a.page.wait_for_timeout(1800)
     a.scroll_frac(0.0)
     im, nodes, moved = _settled_frame_and_nodes(a)
     assert not moved, "the canvas was still moving when the Arabic project view was read"
@@ -91,7 +87,6 @@ def test_the_arabic_views_all_sit_in_the_reading_column_at_1440(app_factory):
                        proves="the Arabic project view's caption box spans the 340..1100 column"))
 
     a.click_label("تعديل المشاهد")
-    a.page.wait_for_timeout(1800)
     im, nodes, moved = _settled_frame_and_nodes(a)
     assert not moved, "the canvas was still moving when the Arabic edit view was read"
     _check(nodes, "edit-scenes view", "إعادة التصيير")
@@ -99,7 +94,6 @@ def test_the_arabic_views_all_sit_in_the_reading_column_at_1440(app_factory):
                        proves="the Arabic edit-scenes controls end on the column's right edge at 1100"))
 
     a.click_label("الإعدادات")
-    a.page.wait_for_timeout(1800)
     im, nodes, moved = _settled_frame_and_nodes(a)
     assert not moved, "the canvas was still moving when the Arabic settings were read"
     # the settings fields carry no accessible name of their own - a text field's label is its value - so the
@@ -121,9 +115,7 @@ def test_the_platforms_are_named_in_arabic(app_factory):
     """
     a = app_factory(seed=lambda home: seed_project(home, title=TITLE_WITH_TRAILING_COMMA, with_video=True),
                     lang="ar", size={"width": W, "height": H})
-    a.page.wait_for_timeout(2000)
     a.click_label("Words project")
-    a.page.wait_for_timeout(1800)
     im, nodes, moved = _settled_frame_and_nodes(a)
     assert not moved, "the canvas was still moving when the Arabic publish section was read"
     labels = [n["label"] for n in nodes if n["label"]]

@@ -19,7 +19,6 @@ def test_the_column_is_centred_at_1440_and_the_rows_span_it_edge_to_edge(app_fac
     a = app_factory(seed=lambda home: seed_project(home, title=TITLE_WITH_TRAILING_COMMA, with_video=True),
                     lang="en", size={"width": W, "height": H})
     a.click_label("Words project")
-    a.page.wait_for_timeout(1800)
     a.scroll_frac(0.0)
     im, nodes, moved = _settled_frame_and_nodes(a)
     assert not moved, "the canvas was still moving when the column was read"
@@ -58,7 +57,6 @@ def test_a_project_row_sits_in_the_same_centred_column(app_factory):
     """
     a = app_factory(seed=lambda home: seed_project(home, title=TITLE_WITH_TRAILING_COMMA, with_video=True),
                     lang="en", size={"width": W, "height": H})
-    a.page.wait_for_timeout(2500)
     im, nodes, moved = _settled_frame_and_nodes(a)
     assert not moved, "the canvas was still moving when the project row was read"
     shot = a.shot("/downloads/wide_projects_1440.png")
@@ -79,9 +77,7 @@ def test_the_new_project_form_starts_on_the_same_left_edge(app_factory):
     """
     a = app_factory(seed=lambda home: seed_project(home, title=TITLE_WITH_TRAILING_COMMA, with_video=True),
                     lang="en", size={"width": W, "height": H})
-    a.page.wait_for_timeout(2000)
     a.click_label("New project")
-    a.page.wait_for_timeout(1500)
     im, nodes, moved = _settled_frame_and_nodes(a)
     assert not moved, "the canvas was still moving when the form was read"
     shot = a.shot("/downloads/wide_new_project_1440.png")
@@ -120,11 +116,8 @@ def test_the_edit_scenes_view_is_in_the_column_too(app_factory):
     thing to hold is that the column starts where every other view's does."""
     a = app_factory(seed=lambda home: seed_project(home, title=TITLE_WITH_TRAILING_COMMA, with_video=True),
                     lang="en", size={"width": W, "height": H})
-    a.page.wait_for_timeout(1800)
     a.click_label("Words project")
-    a.page.wait_for_timeout(1500)
     a.click_label("Edit scenes")
-    a.page.wait_for_timeout(1800)
     a.scroll_frac(0.0)
     im, nodes, moved = _settled_frame_and_nodes(a)
     assert not moved, "the canvas was still moving when the edit view was read"
