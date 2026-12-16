@@ -2602,6 +2602,16 @@ which is why the list is now enumerated in the script and printed with the count
 the table was already stale by the end of the day it was written - a hand count of a population that changes is a
 record, not a check.
 
+**The files the hand table never looked at, checked 2026-12-17**: `core/gemini.py` and `server/client.py` hold
+four writes between them - two `wave.open` calls in the voice writer and two `atomic.write_bytes` calls that save
+the host's video and its project. The question was not what they write but whether anyone is told when they
+fail. The voice writer's failures reach the pipeline's caller (the app shows `friendly(ex)`, the host records the
+job as failed); `render_remote`'s do the same, and that is now held by
+`tests/test_a_remote_video_we_cannot_write_says_so.py`, which makes the host call fail the way a full disk fails
+it and asserts the screen's sentence - "Could not write to the project folder. Check free space and permissions,
+then press Retry." - rather than that something was caught. Proven by replacing the app's `friendly` with a
+generic sentence: the test goes red with "Something went wrong" on the screen.
+
 **The population, closed 2026-12-16 night** (`python3 tools/write_census.py`): 70 write sites in 15 files, 25
 with a local try, 1 inside a `finally` (guarded). Of the 45 without a local try, by primitive: `os.makedirs` 11
 (create-only - a wrong create costs a folder, not a library), the atomic writers 9 (`atomic.write_json` 4,
