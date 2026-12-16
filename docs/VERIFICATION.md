@@ -2585,6 +2585,17 @@ which is why the list is now enumerated in the script and printed with the count
 the table was already stale by the end of the day it was written - a hand count of a population that changes is a
 record, not a check.
 
+**The population, closed 2026-12-16 night** (`python3 tools/write_census.py`): 70 write sites in 15 files, 25
+with a local try, 1 inside a `finally` (guarded). Of the 45 without a local try, by primitive: `os.makedirs` 11
+(create-only - a wrong create costs a folder, not a library), the atomic writers 9 (`atomic.write_json` 4,
+`write_text` 3, `write_bytes` 2 - they raise by design and every caller in the table reports), `atomic.copy` 4
+(overwrites, raises to a reporting caller), `json.dump` 2 (inside `atomic.staging`), `wave.open` 5 and `open` 4
+(the renderer's and the voice cache's own temp files), `PIL .save` 7 and the project `.save`/`p.save`/`d.save`
+(the project file and the cover, both through `atomic.staging`). **One destructive site remains without a local
+try: `server/host.py`'s `os.replace` of the job store, and it is the one whose reporter now has a test.**
+So the table's rule holds site by site, and the files the old table never looked at (`core/gemini.py`,
+`server/client.py`, `core/errors.py`) hold no writes that can lose work.
+
 **The two destructive sites now have reporters with tests behind them, 2026-12-16 late**: the table's claim
 "a caller reports it" was true and unchecked. `server/host.py`'s job-store write is covered by
 `tests/test_a_job_the_host_cannot_record_is_refused_not_dropped.py`, whose assertion is now the host's whole
