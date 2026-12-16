@@ -24,7 +24,7 @@ jobs:
       - name: ffmpeg on PATH, the way the doc's step 2 does it
         run: |
           choco install ffmpeg -y --no-progress
-          ffmpeg -version | Select-Object -First 1
+          ffmpeg -version
 
       # the first line of run.bat
       - name: the first line of run.bat
