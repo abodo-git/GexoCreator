@@ -13,14 +13,15 @@ from .harness import seed_project
 def test_a_file_that_cannot_be_opened_is_handed_over_as_a_path(app_factory, w, h, lang):
     a = app_factory(seed=lambda home: seed_project(home, title="A project that loads", with_video=True),
                     lang=lang, size={"width": w, "height": h})
-    a.page.wait_for_timeout(1500)
     words = {"ar": ("المزيد", "فتح المجلد", "تعذر فتحه", "إغلاق"),
              "en": ("More", "Open folder", "Could not open it", "Close")}[lang]
     # the menu is opened by its own button, then the item is picked from the popup. This test used to click
     # the row by its leading word, which only reached the menu's action because the row's label began with
     # the menu button's name and the click opened the project, whose screen carries the same words.
     a.open_row_menu("A project that loads", words[1])
-    a.page.wait_for_timeout(1500)
+    # the wait is the assertion: the dialog is there when the sentence it must carry is on the screen
+    assert a.wait_for_text(words[2], timeout=15), (
+        f"the app never said it could not open the file: {a.texts()[:400]}")
     shot = a.shot(f"/downloads/open_failed_{lang}{w}.png",
                   proves=f"the could-not-open dialog with the file's path, at {w} in {lang}")
     texts = a.texts()
@@ -44,12 +45,14 @@ def test_a_file_that_cannot_be_opened_is_handed_over_as_a_path(app_factory, w, h
     # a copy button that does nothing when tapped is worse than no button: tap it and look for the app's
     # own confirmation, which only appears after the clipboard service accepted the text
     a.click_label(copy)
-    a.page.wait_for_timeout(900)
     said = {"ar": "تم نسخ المسار", "en": "Path copied"}[lang]
+    a.wait_for_text(said, timeout=10)
     assert said in a.texts(), (
         f"tapping {copy!r} said nothing, so the path was not copied: {a.texts()[:400]}; frame {shot}")
     a.click_label(words[3])
-    a.page.wait_for_timeout(1200)
+    # gone is a state to wait for, not a duration to wait out
+    assert a.wait_for_text_gone(words[2], timeout=15), (
+        f"the dialog is still up: {a.texts()[:400]}")
     assert words[2] not in a.texts(), (
         f"the dialog's own Close button did not dismiss it: {a.texts()[:400]}; frame {shot}")
 
