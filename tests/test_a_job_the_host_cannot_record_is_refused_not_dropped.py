@@ -36,6 +36,7 @@ def test_a_job_that_cannot_be_recorded_gets_an_answer(tmp_path):
         except urllib.error.HTTPError as e:
             assert e.code == 503, f"expected a refusal, got HTTP {e.code}"
             said = json.loads(e.read().decode() or "{}")
-            assert "could not" in said.get("error", "").lower(), said
+            # the words, not a substring: dropping the reason from the host's sentence must fail this
+            assert said.get("error") == "the host could not record the job: No space left on device", said
     finally:
         srv.shutdown()

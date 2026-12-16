@@ -307,7 +307,17 @@ def _render_atomically(p: Project, out: str, progress=None) -> str:
         except OSError:
             pass
         raise
-    os.replace(part, out)
+    try:
+        os.replace(part, out)
+    except OSError:
+        # the move is what a full disk refuses, and the part is a full-length video: leaving it beside the
+        # deliverable holds the space the person needs to fix the problem, and no sweep touches it while this
+        # process is alive
+        try:
+            os.remove(part)
+        except OSError:
+            pass
+        raise
     return out
 
 

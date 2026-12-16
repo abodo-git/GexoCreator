@@ -2585,6 +2585,21 @@ which is why the list is now enumerated in the script and printed with the count
 the table was already stale by the end of the day it was written - a hand count of a population that changes is a
 record, not a check.
 
+**The two destructive sites now have reporters with tests behind them, 2026-12-16 late**: the table's claim
+"a caller reports it" was true and unchecked. `server/host.py`'s job-store write is covered by
+`tests/test_a_job_the_host_cannot_record_is_refused_not_dropped.py`, whose assertion is now the host's whole
+sentence - "the host could not record the job: No space left on device" - instead of the substring "could not",
+so dropping the reason fails it. `core/pipeline.py`'s move of the finished part onto the video's name had no
+reporter test at all: `tests/test_a_video_that_cannot_be_moved_into_place_tells_the_person_why.py` refuses the
+move on the real path and asserts the sentence the screen shows (`friendly(ex)`'s "Could not write to the
+project folder..."). Both were proven to fail by removing the thing they guard - swallowing the move fails
+both, dropping the cleanup fails the second.
+
+**Found while writing those tests**: a refused move left the part file behind. The part is a full-length video,
+and `sweep_parts` only removes parts whose writer is gone - so on a full disk, the space the person needs to
+fix the problem stayed held by a file nothing would touch until the app restarted. A failed move now removes
+its part before raising.
+
 **Found by the census, fixed here**: `_cover` swallowed a failed cover render on purpose - a cover must not
 cost the person their video - but the cover's name is built from the video's path, so a re-rendered video whose
 cover failed kept the PREVIOUS render's cover exactly where the pack looks for it, and `export_pack` copies any
