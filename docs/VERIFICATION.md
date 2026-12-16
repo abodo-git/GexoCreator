@@ -2558,11 +2558,30 @@ which is why those files are not held to a local try. The guard reads the source
 and fails on a new unguarded one in either surface; two entries are allowlisted with their reason (the queue's
 own writer and duplicate_project), because their callers do the catching.
 
-**Counted again from the source, 2026-12-16 evening** (`python3 tools/write_census.py`): 38 write sites in the
-same 12 files, 12 of them with a local try. The table above says 39 and 6; the difference is `duplicate_project`'s
-`.save`, which the census's primitive list does not include (`.save` is a method on the project, not one of the
-named write calls), and the local count moved from 6 to 12 because five guards landed during the day. So the two
-counts agree once the same set of primitives is used: 38 + that one `.save` = 39. The census script exists because
+**The finally rule, added 2026-12-16 evening** (parent, same day): a write inside a `finally` must guard
+locally, whatever surface it is in and whoever calls it, because its exception does not travel up to a reporter
+- it replaces a success. The existing rule above is about who reports a failure; this one is about a failure that
+never gets reported because it swallowed the answer instead. `render_video` was the instance: a temp wav that
+would not delete raised out of the cleanup and turned a finished video into "the render failed". The census now
+prints an `in_finally` column for the same reason - a class that is only remembered is a class that is missed.
+
+**The census's primitive set is enumerated, not remembered** (`tools/write_census.py`, `PRIMITIVES`): each key
+carries why it is a write - the app's own atomic writers, `json.dump`, the `os` renames/removes/makedirs,
+`shutil`'s copies and moves, `pathlib`'s write_text/write_bytes, any object's `.save` (that is how
+`duplicate_project`'s project file is written, and the first hand list missed it), and `open` only when its mode
+truncates or creates. The census also prints every call whose name looks like a write and is not in that set,
+as UNCLASSIFIED CANDIDATES, so a door it cannot see is visible as a door: 38 candidates on this tree, each one
+checked by hand and none of them a filesystem write (Flet `overlay.remove`, `str.replace`, `list.copy`, a pipe's
+`stdin.write`).
+
+**Counted again from the source, 2026-12-16 evening** (`python3 tools/write_census.py`): **64 write sites in 15
+files, 18 with a local try, 1 of them inside a `finally` (guarded)**. The table above says 39 and 6, and the two
+numbers are not in disagreement once you know what each counts: with the nine primitives the table used, the census
+gives 38 sites in 12 files (39 counting `duplicate_project`'s `.save`, which the table counted by hand and the first
+hand list missed), and the table's "6 guarded" was true at 00:50 that morning - six more guards landed during the
+day. The 64 comes from the widened set: `.save`, `pathlib`'s writers and truncating `open` add 26 sites in three
+files the old set never looked at. One site, one day, and one set: the count is a function of its primitive list,
+which is why the list is now enumerated in the script and printed with the count. The census script exists because
 the table was already stale by the end of the day it was written - a hand count of a population that changes is a
 record, not a check.
 
