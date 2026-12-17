@@ -32,6 +32,8 @@ class Project:
     voice_model: str = ""          # the TTS model pinned when the project starts; never substituted per line
     text_model: str = ""           # the writer pinned by a deliberate switch; blank means the app's default
     text_model_used: str = ""      # which model actually wrote this script: "" until a script comes back
+    usage: List[dict] = field(default_factory=list)   # measured: model + token counts the API reported
+    cost: dict = field(default_factory=dict)          # computed from `usage`, with the date and source
     aspect: str = "16:9"           # 16:9 | 9:16 | 1:1 | 4:5 | 2:3
     scenes: List[Scene] = field(default_factory=list)
     video_path: str = ""

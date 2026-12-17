@@ -25,6 +25,21 @@ def main():
         print(friendly(e, a.lang), file=sys.stderr)
         sys.exit(2)
     print(p.video_path)
+    # What it cost, from the numbers the API itself returned. The tokens are what was measured; the money is
+    # arithmetic on a dated rate table, and it says so. A model with no published rate says "price unknown"
+    # rather than a number that looks like a bill.
+    if getattr(p, "usage", None):
+        from .core.pricing import RATES_READ_ON, RATES_SOURCE
+        tin = sum(c.get("tokens_in", 0) for c in p.usage)
+        tout = sum(c.get("tokens_out", 0) for c in p.usage)
+        print(f"spent: {tin} tokens in, {tout} out across {len(p.usage)} call(s)", file=sys.stderr)
+        cost = getattr(p, "cost", {}) or {}
+        if cost.get("unknown_models"):
+            print("cost: price unknown for " + ", ".join(cost["unknown_models"])
+                  + f" (rates read {RATES_READ_ON}, {RATES_SOURCE})", file=sys.stderr)
+        if cost.get("total_usd") or not cost.get("unknown_models"):
+            print(f"cost: ${cost.get('total_usd', 0):.4f} from rates read {RATES_READ_ON} ({RATES_SOURCE}); "
+                  "computed, not a bill", file=sys.stderr)
 
 
 if __name__ == "__main__":

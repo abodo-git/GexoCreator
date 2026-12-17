@@ -395,6 +395,7 @@ class GeminiBackend:
         self.tts_models = ([tts_model] if tts_model else []) + [m for m in TTS_FALLBACKS if m != tts_model]
         self._live = None      # the two lists reconciled against what this key really has, resolved once
         self.last_usage = {}   # the usageMetadata of the last call, plus the model that answered it
+        self.calls = []        # every call this backend made, with the model and the tokens it reported
         # called as (model, reason, next_model) when a model is given up on, so the screen can say what
         # is happening while it happens: a fallback the user only learns about afterwards is the same
         # silence that made "why did my script come from 3.6" unanswerable.
@@ -456,6 +457,9 @@ class GeminiBackend:
     def _remember(self, kind: str, model: str, r: dict) -> None:
         """What the call cost, from the response itself: the API returns token counts and no price."""
         self.last_usage = {"kind": kind, "model": model, **(r.get("usageMetadata") or {})}
+        # The last call used to overwrite the one before it, so the tokens a person paid for existed for a
+        # moment and were gone. Every call is kept: this list is what the record prices.
+        self.calls.append(dict(self.last_usage))
 
     def script(self, idea: str, lang: str, tone: str, n_scenes: int = 5, hook: bool = False, note: str = "") -> dict:
         prompt = build_script_prompt(idea, lang, tone, n_scenes, hook, note)

@@ -2,7 +2,7 @@
 from __future__ import annotations
 import hashlib, os, shutil, time, wave
 from .project import Project, Scene
-from . import atomic, naming
+from . import atomic, naming, pricing
 from .gemini import GeminiBackend, MockBackend
 from . import config
 
@@ -54,6 +54,21 @@ def hook_problems(hook: str, narration: str) -> list:
     return out
 
 
+def record_spend(p: Project, backend) -> Project:
+    """Copy what the backend measured into the record: the tokens as measured, the money as computed.
+
+    Kept apart on purpose. `p.usage` is what the API reported - the model and its token counts. `p.cost` is
+    arithmetic on a rate table with the date it was read, so a later reader cannot mistake the second for a
+    bill or the first for a guess. A model with no published rate leaves its tokens in `usage` and its name in
+    `cost["unknown_models"]`; it never stops a run."""
+    calls = getattr(backend, "calls", None) or []
+    if not calls:
+        return p
+    p.usage = pricing.measured(calls)
+    p.cost = pricing.price(p.usage)
+    return p
+
+
 def stage_script(p: Project, backend, n_scenes=5) -> Project:
     p.backend = backend_tag(backend)
     # The voice model is decided once, when the project is first voiced, and recorded on the project so a
@@ -88,6 +103,7 @@ def stage_script(p: Project, backend, n_scenes=5) -> Project:
     used = (getattr(backend, "last_usage", None) or {}).get("model") or ""
     if used:
         p.text_model_used = used
+    record_spend(p, backend)
     p.stage = "script"
     return p
 
@@ -271,6 +287,7 @@ def stage_voice(p: Project, backend, workdir: str, progress=None, cache_dir: str
         # لم يختره المستخدم، ولا تترك استثناءً داخلياً يطبع نفسه في واجهة عربية.
         from .gemini import SpentVoice
         raise SpentVoice("no voice model could read this project today", model=p.voice_model or "")
+    record_spend(p, backend)
     p.stage = "voice"
     return p
 
