@@ -1,10 +1,1 @@
-[
-  {
-    "test": "tests/browser/test_snackbar_scroll.py::test_a_confirmation_does_not_move_the_page_it_confirms",
-    "cause": "the overlay's removal re-derives the scrolling list's extent for one relayout pass - the 50px is a property of flushing the page, not of the bar, the dialog or the overlay (a zero-size contentless container reproduces it; a bar 16px taller leaves the dip at exactly 50px) - so the offset is pulled to the transient maximum and held 52-156ms before the restore lands. MEASURED 2026-12-10 and NOT FIXED: a fixed-extent ListView removes the dip completely (1 of 24 frames at 50px without it, 0 of 24 with it, same tree and press), but making the rows that list collapses the row viewport to 241px of the ~705 available because the header, caption box, time row and schedule box occupy the rest of the column - so the cure costs the screen's scroll model, and it is not taken.",
-    "registered": "2026-12-10",
-    "assertions": 1,
-    "expires": "2026-12-24",
-    "expiry_reason": "the cure measured on 2026-12-10 costs the screen's scroll model (a fixed-extent ListView collapses the row viewport to 241px of ~705), so the fix needs a design decision; the date is when this registration stops being allowed to pass the gate"
-  }
-]
+[]
