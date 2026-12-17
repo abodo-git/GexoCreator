@@ -1087,6 +1087,11 @@ def main(page: ft.Page):
         # ran 461px wider than the fields it reports on and every element had its own right edge.
         idea = ft.TextField(label=L("idea"), multiline=True, min_lines=2, max_lines=4,
                             value=st.get("host_idea", ""), hint_text=L("idea_example"))
+        # Flet paints a field's floating label onto its canvas and exposes no semantics node for it, so a
+        # screen reader reads the box as unlabelled - the same reason the caption and "when" fields are
+        # wrapped. Measured 2026-12-17: the form exposed zero textboxes to the tree while the DOM had this one
+        # at 24,81 386x78, so the field that starts every run was the one field a screen reader could not find.
+        idea_box = ft.Semantics(label=L("idea"), textfield=True, content=idea)
         # one line under the box, always the same line: what to type, or why nothing happened
         idea_note = ft.Text(L("idea_hint"), size=12, color=ft.Colors.with_opacity(0.7, ft.Colors.ON_SURFACE))
         def pair_w():
@@ -1211,7 +1216,7 @@ def main(page: ft.Page):
         # Said on the form, above the fold, before the tap: what is missing and the two ways to go on.
         key_note = ft.Text(friendly(MissingKey("missing API key"), st["lang"]), size=12,
                            color=ft.Colors.AMBER_200, visible=not config.get_secret("gemini_key"))
-        form = ft.Column([idea, idea_note, key_note, ft.Row([lang_box, aspect_box], wrap=True),
+        form = ft.Column([idea_box, idea_note, key_note, ft.Row([lang_box, aspect_box], wrap=True),
                           ft.Row([voice_box, nscenes_box], wrap=True), tone_box,
                           ft.Row([music_box, music_vol_box], wrap=True), hook_sw, demo, btn,
                           bar, status, notice], spacing=10, scroll=ft.ScrollMode.AUTO, expand=True)
