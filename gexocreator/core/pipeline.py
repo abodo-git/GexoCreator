@@ -318,6 +318,10 @@ def _render_atomically(p: Project, out: str, progress=None) -> str:
         except OSError:
             pass
         raise
+    # The frame loop stops a frame short of the end, so a finished video's last report was 97-98% (measured
+    # 2026-12-17 in both languages). The file being in place is the fact the number was standing in for.
+    if progress:
+        progress(1.0)
     return out
 
 
@@ -351,7 +355,10 @@ def run_all(p: Project, workdir: str, demo=False, progress=None, n_scenes=5, cac
     comes back from cache_dir, so a retry after a failure or a restart does not start over."""
     b = get_backend(demo, on_fallback, getattr(p, "text_model", ""))
     pr = (lambda step: (lambda f: progress and progress(step, f)))
-    if progress: progress("script", 0)
+    # No fraction for the script stage: it is one request, so a number here could only ever be 0 and would
+    # sit there for the whole wait. Measured 2026-12-17: the screen read "Writing script 0% - 0% of the work"
+    # at forty seconds while the model underneath had already been swapped twice.
+    if progress: progress("script", None)
     save = lambda: naming.save_project(p, workdir)
     if p.stage == "new":
         stage_script(p, b, n_scenes); save()

@@ -13,10 +13,10 @@ def main():
     if a.host:
         from .server.client import render_remote
         os.makedirs(a.out, exist_ok=True); o = os.path.join(a.out, "remote.mp4")
-        print(render_remote(a.host, a.idea, o, a.token, a.lang, a.aspect, a.scenes, a.demo, lambda s, f: print(f"{s} {f:.0%}", file=sys.stderr))); return
+        print(render_remote(a.host, a.idea, o, a.token, a.lang, a.aspect, a.scenes, a.demo, lambda s, f: print(s if f is None else f"{s} {f:.0%}", file=sys.stderr))); return
     p = Project.load(a.idea) if a.idea.endswith('.json') else Project(idea=a.idea, lang=a.lang, aspect=a.aspect)
     try:
-        p = run_all(p, a.out, a.demo, lambda s, f: print(f"{s} {f:.0%}", file=sys.stderr), a.scenes)
+        p = run_all(p, a.out, a.demo, lambda s, f: print(s if f is None else f"{s} {f:.0%}", file=sys.stderr), a.scenes)
     except MissingKey as e:
         # Measured 2026-12-17: an install with no key met a traceback whose last line was
         # "MissingKey: missing API key". The sentence for this already existed in core/errors.py and the UI

@@ -868,14 +868,21 @@ def main(page: ft.Page):
 
             def prog(step, f):
                 label = L("queued") if step == "queued" else L(names.get(step, "step_script"))
-                overall = (order.index(step) + f) / 3 if step in order else 0
+                # f is None for a stage that cannot measure itself - the script is one request, so a
+                # percentage there could only ever read 0 and sit there for the whole wait (measured
+                # 2026-12-17: "Writing script 0% - 0% of the work" at forty seconds, model already swapped
+                # twice underneath). A stage that cannot measure itself says what it is doing and no number.
+                measured = 0 if f is None else f
+                overall = (order.index(step) + measured) / 3 if step in order else 0
                 if status is not None:
-                    # Two numbers on one visual read as one fact, so both are said: the stage's own
-                    # percentage and the whole run's. The bar is the second one.
-                    status.value = (label if step == "queued"
-                                    else dots(f"{label} {int(f * 100)}%", f"{int(overall * 100)}% {L('of_work')}"))
+                    if step == "queued" or f is None:
+                        status.value = label
+                    else:
+                        # Two numbers on one visual read as one fact, so both are said: the stage's own
+                        # percentage and the whole run's. The bar is the second one.
+                        status.value = dots(f"{label} {int(f * 100)}%", f"{int(overall * 100)}% {L('of_work')}")
                 if bar is not None:
-                    bar.value = (order.index(step) + f) / 3 if step in order else 0
+                    bar.value = (order.index(step) + measured) / 3 if step in order else 0
                 page.update()
             try:
                 host = config.load_settings().get("host_url", "").strip()

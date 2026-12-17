@@ -41,6 +41,11 @@ def test_the_progress_line_says_the_script_is_being_written(app_factory):
         shot = a.shot("/downloads/state_writing_script.png",
                       proves="the status line while the script is being written")
         assert seen, (f"a run started without saying it was writing the script: {a.texts()[:400]}; frame {shot}")
+        # And it says so without a number that cannot move: the script stage is one request, so "0% of the
+        # work" was the whole truth it could ever tell while a person waited (measured 2026-12-17).
+        assert "0% of the work" not in a.texts(), (
+            f"the screen claims 0% of the work while the script is being written: {a.texts()[:400]}; "
+            f"frame {shot}")
         assert a.wait_for_text("Queued on the host", timeout=20), (
             "the run never reached the host after the script stage: " + a.texts()[:400])
 

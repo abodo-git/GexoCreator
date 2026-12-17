@@ -187,7 +187,11 @@ class RenderPool:
         state = {"stage": None, "p": -1.0}
 
         def prog(stage, frac):
-            frac = round(float(frac), 3)
+            # A stage that cannot measure itself reports None (the script is one request). The wire keeps a
+            # number - a job's progress is a float on the host's side - so None lands here as 0.0 and the
+            # stage name carries the meaning. Measured 2026-12-17: without this, a host render died on
+            # `float() argument must be ... not 'NoneType'` and the job went to status "error".
+            frac = round(float(0.0 if frac is None else frac), 3)
             # keep the live view current on every tick, but only pay for a disk write on stage
             # changes and 5% steps: a long render ticks about once a second
             persist = stage != state["stage"] or frac - state["p"] >= 0.05 or frac >= 1.0
