@@ -146,7 +146,10 @@ def run_due(out_dir: str, now: datetime.datetime | None = None):
             # screen stopped telling on 2026-12-11. The scheduled path never carried them until now.
             it["checks"] = r.get("checks") or []
             empty = any(c.get("kind") == "video" for c in it["checks"])
-            if r["status"] == "posted":
+            if r["status"] == "uncertain":
+                # the publisher raised and it was not a credential refusal: the post may be public
+                it["happened"] = "uncertain"
+            elif r["status"] == "posted":
                 it["happened"] = "posted"
             elif not linked:
                 # exported, and he posts it by hand - unless the pack has nothing to post, which is a

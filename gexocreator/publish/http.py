@@ -6,6 +6,18 @@ class HttpError(RuntimeError):
     pass
 
 
+class AuthError(HttpError):
+    """The platform refused the credentials (401/403).
+
+    Typed, because the decision that hangs on it is money: a refusal means nothing was posted and a pack is the
+    honest outcome, while any other failure means the app cannot tell. That decision used to be a regex over the
+    message, which is the catch-all wearing a different coat."""
+
+    def __init__(self, message, code=None):
+        super().__init__(message)
+        self.code = code
+
+
 def request(method, url, headers=None, data=None, timeout=300):
     req = urllib.request.Request(url, data=data, method=method, headers=headers or {})
     try:
@@ -13,7 +25,8 @@ def request(method, url, headers=None, data=None, timeout=300):
             body = r.read()
             return r.status, (json.loads(body) if body[:1] in (b"{", b"[") else body.decode("utf-8", "replace"))
     except urllib.error.HTTPError as e:
-        raise HttpError(f"HTTP {e.code}: {e.read()[:300].decode('utf-8', 'replace')}")
+        cls = AuthError if e.code in (401, 403) else HttpError
+        raise cls(f"HTTP {e.code}: {e.read()[:300].decode('utf-8', 'replace')}", code=e.code)
     except urllib.error.URLError as e:
         raise HttpError(f"network: {e.reason}")
 
@@ -39,6 +52,7 @@ def request_with_headers(method, url, headers=None, data=None, timeout=300):
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.status, r.headers.get("Location", "")
     except urllib.error.HTTPError as e:
-        raise HttpError(f"HTTP {e.code}: {e.read()[:300].decode('utf-8', 'replace')}")
+        cls = AuthError if e.code in (401, 403) else HttpError
+        raise cls(f"HTTP {e.code}: {e.read()[:300].decode('utf-8', 'replace')}", code=e.code)
     except urllib.error.URLError as e:
         raise HttpError(f"network: {e.reason}")

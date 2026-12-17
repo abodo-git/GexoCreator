@@ -158,6 +158,14 @@ def publish(project, pid, out_dir, seconds=0.0, remind_in_hours=1):
             detail = PUBLISHERS[pid](project, creds_for(pid))
         except Exception as e:  # keep the user's work: fall back to export
             err = str(e)
+            from .http import AuthError
+            if not isinstance(e, AuthError):
+                # The publisher raised and it was not a refusal of the credentials, so the app cannot tell
+                # whether the post landed. Reporting "failed" invites a second post by hand; reporting
+                # "exported" invites the same thing with a pack in the hand. The only honest answer is the one
+                # that says so: it may or may not have gone out, check the account.
+                return {"status": "uncertain", "detail": err[:200],
+                        "checks": checks + [{"kind": "post_uncertain", "reason": err[:200]}]}
             if _looks_like_auth_failure(err):
                 # Recording the refusal is bookkeeping too, and it used to be the one write that failed
                 # silently: on a read-only home the platform's "401" was forgotten and the row kept saying
