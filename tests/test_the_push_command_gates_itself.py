@@ -44,7 +44,10 @@ def test_it_refuses_when_a_gate_is_not_green():
 def test_it_wipes_the_token_and_prints_the_return_code():
     text = _text()
     assert "PUSH_RC=" in text, "a push whose rc nobody prints is a push nobody can check"
-    assert "rm -rf /home/sandbox/.vault" in text, "the decrypted secret outlives the command that needed it"
+    # The literal path moved into $VAULT on 2026-12-17, when the refusal became executable: the test in
+    # test_the_push_command_refuses_out_loud.py runs this script against a throwaway vault, so the wipe has
+    # to follow the variable. That test watches the directory actually disappear; this one keeps the line.
+    assert 'rm -rf "$(dirname "$VAULT")"' in text, "the decrypted secret outlives the command that needed it"
 
 
 def test_the_check_can_fail_on_a_script_that_pushes_first():
