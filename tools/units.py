@@ -271,6 +271,30 @@ def _env_signature():
     return "+".join(parts)
 
 
+def _measure_provenance(state):
+    """How many of this tree's costs were reused from the store, and how many were taken here.
+
+    A reused cost is a real measurement of these bytes on this machine, but it was not taken in this run, and a
+    line that presents it as one is the instrument lying. A file whose bytes have moved is neither: nobody has
+    measured it yet, so counting it as fresh would report a measurement the run never made.
+    """
+    reused = fresh = 0
+    for path, rec in (state.get("durations") or {}).items():
+        if not rec or rec.get("hash") != _hash(path):
+            continue
+        if rec.get("from_store"):
+            reused += 1
+        else:
+            fresh += 1
+    return reused, fresh
+
+
+def _measure_line(state):
+    """The one clause every gate line carries about where its numbers came from."""
+    reused, fresh = _measure_provenance(state)
+    return f"measurements: {reused} reused, {fresh} fresh"
+
+
 def _store_read():
     """What a file cost when it was last measured AT THESE EXACT BYTES, whatever tree that was.
 
@@ -2059,7 +2083,7 @@ def main(argv):
             return 1
         print(f"units: {total['passed']} passed, 0 failed, {total['skipped']} skipped across {ran} shards "
               f"on {key} ({head}) in {total['seconds']}s - the whole suite, every shard, same tree, "
-              f"{got_all} of {want_all} tests counted; {_ignoring()}")
+              f"{got_all} of {want_all} tests counted; {_measure_line(state)}; {_ignoring()}")
         print(_heavy_line(state))
         if _estimate_lines(state):
             print(_estimate_lines(state))
@@ -2113,7 +2137,7 @@ def main(argv):
             print(f"units:   not a known red: {t}")
         return 1
     print(f"units: {ran} of {len(groups)} shards green on {key} ({head}), "
-          f"{total['passed']} passed so far - NOT a full pass; {_ignoring()}")
+          f"{total['passed']} passed so far - NOT a full pass; {_measure_line(state)}; {_ignoring()}")
     print(_heavy_line(state))
     print(_split_lines(state))
     return 2
