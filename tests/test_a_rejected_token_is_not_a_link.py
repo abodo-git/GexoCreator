@@ -110,3 +110,27 @@ def test_the_row_says_the_platform_refused_it_rather_than_that_nothing_happened(
     assert "link_state(pid)" in src and 'L("token_refused")' in src, (
         "the row must ask for the state of these credentials, not only whether some are stored")
 
+
+
+def test_a_message_that_says_401_is_not_a_refusal(tmp_path, monkeypatch):
+    """The typed rule from the other side: text that looks like a refusal is not one.
+
+    The regex this replaced decided a money question from a string - an exception whose message happened to
+    contain "401" took the link back and fell back to a pack, while a real refusal arriving as a type it did not
+    recognise would have been reported as a clean export. This holds the other direction: a bare RuntimeError
+    whose message says 401 must neither take the link back nor read as a clean export.
+    """
+    manager, platforms, direct = modules()
+    monkeypatch.setattr(manager.config, "HOME", str(tmp_path / "home"))
+    pid = "telegram"
+    for f in platforms.PLATFORMS[pid].fields:
+        manager.config.set_secret(f"{pid}_{f}", "not-a-real-token")
+
+    def text_says_401(project, creds):
+        raise RuntimeError("401 Unauthorized")
+
+    monkeypatch.setitem(direct.PUBLISHERS, pid, text_says_401)
+    out = manager.publish(_project(tmp_path), pid, str(tmp_path / "out"))
+    assert out["status"] == "uncertain", f"a message decided a money question: {out['status']!r}"
+    assert manager.link_state(pid) != "rejected", (
+        "the credentials were recorded as refused on the strength of a message, not a typed refusal")
