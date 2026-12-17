@@ -61,8 +61,11 @@ def record_spend(p: Project, backend) -> Project:
     arithmetic on a rate table with the date it was read, so a later reader cannot mistake the second for a
     bill or the first for a guess. A model with no published rate leaves its tokens in `usage` and its name in
     `cost["unknown_models"]`; it never stops a run."""
-    calls = getattr(backend, "calls", None) or []
-    if not calls:
+    # A name of its own: `calls` is what a plain test double tends to call its own request counter, and
+    # reading that as a list of measured calls broke a per-minute-limit test on 2026-12-18 ("int object is not
+    # iterable"). Anything that is not a list is not this.
+    calls = getattr(backend, "usage_calls", None)
+    if not isinstance(calls, list) or not calls:
         return p
     p.usage = pricing.measured(calls)
     p.cost = pricing.price(p.usage)

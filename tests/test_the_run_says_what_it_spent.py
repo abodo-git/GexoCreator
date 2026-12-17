@@ -28,7 +28,7 @@ class Stub:
 
     def __init__(self, model="gemini-3.8-flash", calls=None, scenes=2):
         self.last_usage = {"kind": "script", "model": model}
-        self.calls = calls if calls is not None else [
+        self.usage_calls = calls if calls is not None else [
             {"kind": "script", "model": model, "promptTokenCount": 1000, "candidatesTokenCount": 500}]
         self._scenes = scenes
 
