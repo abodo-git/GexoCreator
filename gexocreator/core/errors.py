@@ -222,6 +222,24 @@ def friendly(exc, lang="en") -> str:
     return msg
 
 
+LOG_MAX_BYTES = 1_000_000    # one file this size, then the older one rolls aside: measured 2.2 MB unbounded
+
+
+def _roll(target: str) -> None:
+    """Move the log aside once so the next write starts fresh, keeping exactly one previous file.
+
+    Measured 2026-12-17: the log had grown to 2.2 MB with nothing to stop it - a slow defect, since every
+    failure a person wants to read sits under months of history. Truncating would throw the evidence away;
+    piling up generations would move the same problem to a directory. One previous file is the whole rule."""
+    import os
+    try:
+        if os.path.getsize(target) < LOG_MAX_BYTES:
+            return
+        os.replace(target, target[:-4] + ".1.log")   # "errors.log" -> "errors.1.log"
+    except OSError:
+        pass        # a log that cannot roll is still a log: the write below is what matters
+
+
 def log_error(exc, kind: str = "") -> str:
     """Write the technical detail of a failure where a person can read it, and return where.
 
@@ -232,6 +250,7 @@ def log_error(exc, kind: str = "") -> str:
     try:
         from .config import path
         target = path("errors.log")
+        _roll(target)
         stamp = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         body = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))[-2000:]
         with open(target, "a", encoding="utf-8") as f:
