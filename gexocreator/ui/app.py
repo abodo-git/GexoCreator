@@ -639,13 +639,13 @@ def main(page: ft.Page):
                         else ft.Row([dir_text(L("post_missed"), ui_rtl)], spacing=6, tight=True) if is_missed
                         else ft.Row([dir_text(L("post_uncertain"), ui_rtl)], spacing=6, tight=True) if is_uncertain
                         else ft.Row([dir_text(when, ui_rtl), ft.Text("·"),
-                                     dir_text(L("kind_post" if manager.can_attempt(pid) else "kind_remind_row"),
+                                     dir_text(L("kind_post" if manager.will_post(pid) else "kind_remind_row"),
                                               ui_rtl)], spacing=6, tight=True))
             # وعدٌ تغيّر: جدوله منشوراً والحساب مرتبط، ثم انقطع الربط قبل الموعد. السطر يقول ما سيحدث
             # الآن («تذكير»)، وهذا صحيح عن المستقبل وصامت عن التغيير - هو وعد بمنشور صار أصغر ولا يعرف.
             # فيُقال التغيير وسببه وطريقه، ويبقى "post" في الملف سجلاً لما طلبه هو.
             promise_note = (dir_text(L("promise_changed"), ui_rtl, size=12)
-                            if (it.get("promised") == "post" and not manager.can_attempt(pid)) else None)
+                            if (it.get("promised") == "post" and not manager.will_post(pid)) else None)
             if wide_screen():
                 head = ft.Row([dir_text(title, ui_rtl), ft.Text("·"), dir_text(name, ui_rtl)], spacing=6, tight=True)
                 sub = ft.Column([kind_row, promise_note], spacing=0, tight=True) if promise_note else kind_row

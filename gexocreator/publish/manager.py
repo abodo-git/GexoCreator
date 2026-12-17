@@ -71,6 +71,19 @@ def can_attempt(pid):
     return pid in PUBLISHERS and creds_for(pid) is not None
 
 
+def will_post(pid):
+    """Whether a scheduled post on this platform will really try to post: the credentials are here AND the
+    platform has not refused them.
+
+    Not the same question as can_attempt(), which is "are the credentials here" - a refused token is still
+    stored, so can_attempt() says yes to an account this app's own link_state() calls "refused". The queue row
+    used can_attempt(), so it promised a post on an account the rest of the app called Not linked, and the
+    promise_changed sentence (which asked the same question) never fired. Measured 2026-12-17: the row said
+    "post" with a refusal recorded against exactly those credentials, and the fire would have exported a pack.
+    An unverified token still counts: it is worth trying and it may well post."""
+    return can_attempt(pid) and link_state(pid) != "refused"
+
+
 def is_linked(pid):
     """Whether this platform is linked: the credentials are here AND the platform has not refused them.
 
