@@ -5,6 +5,7 @@ from ..core import config
 from .platforms import PLATFORMS
 from .direct import PUBLISHERS
 from .export import export_pack, save_reminder, video_seconds, spec_checks, pack_video
+from .http import AuthError, HttpError, PlatformRefused
 
 
 def creds_for(pid):
@@ -157,9 +158,14 @@ def publish(project, pid, out_dir, seconds=0.0, remind_in_hours=1):
         # time: the row already says "Not linked", and a retry costs one request rather than a silent pack
         try:
             detail = PUBLISHERS[pid](project, creds_for(pid))
+            if not detail:
+                # The publisher returned and named nothing: a 200 with no post in it, an empty body, a page
+                # served in place of an answer. The app cannot tell whether it landed, and it will not claim a
+                # post it cannot name - that is a row saying Posted with no pack in the folder, so there is
+                # nothing to post by hand either. Raised into the same handler a publisher that raises gets.
+                raise HttpError("the platform answered and named no post")
         except Exception as e:  # keep the user's work: fall back to export
             err = str(e)
-            from .http import AuthError, PlatformRefused
             if not isinstance(e, PlatformRefused):
                 # The publisher raised and it was not a refusal of the credentials, so the app cannot tell
                 # whether the post landed. Reporting "failed" invites a second post by hand; reporting

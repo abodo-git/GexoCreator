@@ -5,6 +5,19 @@ from . import http
 from .export import fit_caption
 
 
+def _named(answer, what):
+    """The name the platform gave the thing it just made, or a raise that says it gave none.
+
+    A call that comes back 200 with no post in it is not a post: the app cannot tell whether it landed, so it
+    must not say "posted" - the row would claim a public post and no pack would be made for him to post by
+    hand. Raising here reaches the same "uncertain" the rest of the publishers get."""
+    if isinstance(answer, dict):
+        for key in ("url", "link", "id", "uri"):
+            if answer.get(key):
+                return answer[key]
+    raise http.HttpError(f"{what} answered and named no post")
+
+
 def _text(project, pid):
     return fit_caption(pid, project.caption_text or project.title, project.hashtags)
 
@@ -25,9 +38,11 @@ def mastodon(project, creds):
     auth = {"Authorization": f"Bearer {creds['access_token']}"}
     body, h = http.multipart({"description": project.title}, "file", project.video_path)
     _, m = http.request("POST", f"{base}/api/v2/media", {**auth, **h}, body)
+    if not m.get("id"):
+        raise http.HttpError("mastodon's upload answered and named no media")
     data = urllib.parse.urlencode({"status": _text(project, "mastodon"), "media_ids[]": m["id"], "visibility": "public"}).encode()
     _, s = http.request("POST", f"{base}/api/v1/statuses", {**auth, "Content-Type": "application/x-www-form-urlencoded"}, data)
-    return s.get("url") or s.get("id")
+    return _named(s, "mastodon")
 
 
 def wordpress(project, creds):
@@ -37,10 +52,12 @@ def wordpress(project, creds):
     auth = {"Authorization": f"Basic {tok}"}
     body, h = http.multipart({"title": project.title}, "file", project.video_path)
     _, m = http.request("POST", f"{base}/wp-json/wp/v2/media", {**auth, **h}, body)
+    if not m.get("source_url"):
+        raise http.HttpError("wordpress's upload answered and named no file")
     content = f'<!-- wp:video --><figure class="wp-block-video"><video controls src="{m["source_url"]}"></video></figure><!-- /wp:video --><p>{_text(project, "wordpress")}</p>'
     payload = json.dumps({"title": project.title, "content": content, "status": "publish"}).encode()
     _, p = http.request("POST", f"{base}/wp-json/wp/v2/posts", {**auth, "Content-Type": "application/json"}, payload)
-    return p.get("link")
+    return _named(p, "wordpress")
 
 
 def youtube(project, creds):
@@ -58,14 +75,14 @@ def youtube(project, creds):
                                        "X-Upload-Content-Length": str(size), "X-Upload-Content-Type": "video/mp4"}, json.dumps(meta).encode())
     with open(project.video_path, "rb") as f:
         _, v = http.request("PUT", loc, {"Content-Type": "video/mp4"}, f.read())
-    return f"https://youtu.be/{v['id']}"
+    return f"https://youtu.be/{_named(v, 'youtube')}"
 
 
 def facebook(project, creds):
     body, h = http.multipart({"access_token": creds["page_token"], "description": _text(project, "facebook"), "title": project.title},
                              "source", project.video_path)
     _, r = http.request("POST", f"https://graph-video.facebook.com/v19.0/{creds['page_id']}/videos", h, body)
-    return f"facebook:{r['id']}"
+    return f"facebook:{_named(r, 'facebook')}"
 
 
 def bluesky(project, creds):
@@ -92,7 +109,7 @@ def bluesky(project, creds):
                      "aspectRatio": {"width": W, "height": H}}}
     _, r = http.request("POST", pds + "com.atproto.repo.createRecord", {**auth, **jh},
                         json.dumps({"repo": sess["did"], "collection": "app.bsky.feed.post", "record": rec}).encode())
-    return r["uri"]
+    return _named(r, "bluesky")
 
 
 def verify_telegram(creds):
