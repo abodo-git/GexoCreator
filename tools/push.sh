@@ -20,6 +20,21 @@ set -o pipefail
 
 say() { printf '%s\n' "$*" >&2; }
 VAULT=${GEXO_VAULT:-/home/sandbox/.vault/github-token-abodo-git-cf9c87}
+askpass=""
+
+# The token does not outlive this command on ANY path. The wipe used to sit at the end of the script, so a
+# refusal - which exits before it - left a token that had already been written ahead of the push sitting on
+# disk. Found 2026-12-17 by tightening the refusal test: it had been asserting that the vault still existed
+# after a refusal, which pinned the leak. Now the wipe is a trap, it runs on the refusal, the failure and the
+# success alike, and it checks its own work and says so if the directory is still there.
+wipe() {
+  rm -rf "$(dirname "$VAULT")"
+  if [ -n "$askpass" ]; then rm -f "$askpass"; fi
+  if [ -e "$(dirname "$VAULT")" ]; then
+    say "push: the vault is still on disk after the wipe - $VAULT"
+  fi
+}
+trap wipe EXIT
 
 units_line=$(python3 tools/units.py status 2>&1 | grep -E '^units: ' | tail -1)
 browser_line=$(python3 tools/units.py status --browser 2>&1 | grep -E '^units: ' | tail -1)
@@ -51,6 +66,4 @@ chmod 700 "$askpass"
 GIT_ASKPASS="$askpass" GIT_TERMINAL_PROMPT=0 git push origin HEAD:main
 rc=$?
 echo "PUSH_RC=$rc"
-rm -f "$askpass"
-rm -rf "$(dirname "$VAULT")"
 exit $rc

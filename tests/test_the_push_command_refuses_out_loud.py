@@ -113,7 +113,11 @@ def test_an_open_gate_stops_the_push_before_the_token_is_read(tmp_path):
     assert done.returncode == 1, f"an open gate did not stop the push: rc {done.returncode}, {done.stderr[-400:]}"
     assert "not green" in done.stderr, f"the refusal did not say why: {done.stderr[-400:]!r}"
     assert not marker.exists(), "the push ran anyway on a tree whose gate was open"
-    assert vault.exists(), "the token was read for a push that never happened"
+    # This assertion used to read `assert vault.exists(), "the token was read for a push that never happened"`,
+    # which pinned the leak instead of the rule: the refusal path exited 1 before the wipe at the end of the
+    # script, so a token written ahead of a refused push stayed on disk. The rule is that the token does not
+    # outlive the command, on every path, so the refusal is checked the same way a success is (2026-12-17).
+    assert not vault.exists(), "a refused push left the decrypted token on disk"
 
 
 def test_an_open_browser_gate_stops_the_push_too(tmp_path):
@@ -122,6 +126,7 @@ def test_an_open_browser_gate_stops_the_push_too(tmp_path):
     assert done.returncode == 1, f"an open browser gate did not stop the push: rc {done.returncode}"
     assert "browser" in done.stderr, f"the refusal did not name the browser gate: {done.stderr[-400:]!r}"
     assert not marker.exists(), "the push ran with the browser gate open"
+    assert not vault.exists(), "a refused push left the decrypted token on disk"
 
 
 def test_a_closed_gate_pushes_and_prints_the_return_code(tmp_path):
