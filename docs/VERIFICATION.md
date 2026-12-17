@@ -2553,7 +2553,7 @@ prints - a generated table that nothing checks drifts exactly like a hand-writte
 were true then and neither is now.
 
 <!-- census:start -->
-70 write sites in 15 files, 25 with a local try, 1 inside a `finally`.
+71 write sites in 15 files, 26 with a local try, 1 inside a `finally`.
 
 | file | sites | local try | in a finally | what it writes |
 |---|---|---|---|---|
@@ -2565,13 +2565,13 @@ were true then and neither is now.
 | gexocreator/video/render.py | 5 | 3 | 1 | `Image.open`, `os.remove`, `wave.open` |
 | gexocreator/server/host.py | 4 | 0 | 0 | `json.dump`, `open`, `os.makedirs`, `os.replace` |
 | gexocreator/video/cover.py | 4 | 0 | 0 | `os.makedirs`, `save` |
+| gexocreator/core/errors.py | 2 | 2 | 0 | `open`, `os.replace` |
 | gexocreator/core/gemini.py | 2 | 0 | 0 | `wave.open` |
 | gexocreator/core/naming.py | 2 | 1 | 0 | `os.remove`, `p.save` |
 | gexocreator/core/project.py | 2 | 0 | 0 | `atomic.write_json`, `os.makedirs` |
 | gexocreator/publish/scheduler.py | 2 | 1 | 0 | `atomic.write_json`, `os.replace` |
 | gexocreator/server/client.py | 2 | 0 | 0 | `atomic.write_bytes` |
 | gexocreator/__main__.py | 1 | 0 | 0 | `os.makedirs` |
-| gexocreator/core/errors.py | 1 | 1 | 0 | `open` |
 <!-- census:end -->
 
 **The rule the guard enforces**: the two surfaces with nobody above them - a Flet click handler and the
