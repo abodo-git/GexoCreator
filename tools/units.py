@@ -788,6 +788,37 @@ def _collected(state, path):
     return len(ids)
 
 
+def _drift_rows(state, store):
+    """(planned, actual) for every shard this tree has run, where both numbers exist."""
+    rows = []
+    for rec in ((state.get("shards") or {}).get(store) or {}).values():
+        if not isinstance(rec, dict):
+            continue
+        planned, actual = rec.get("planned"), rec.get("seconds")
+        if planned is None or actual is None:
+            continue
+        rows.append((float(planned), float(actual)))
+    return rows
+
+
+def _drift_line(state, store):
+    """Planned against actual shard time, so a stale cost cannot hide behind a green.
+
+    The costs in the store are for deciding where a test runs, never for claiming anything is fast. If the key
+    has drifted - a test got heavier without its bytes changing, a machine got slower - the only place that shows
+    is here: planned against actual, with the worst shard named.
+    """
+    rows = _drift_rows(state, store)
+    if not rows:
+        return "shard time: no shard has both a planned cost and an actual one yet"
+    planned = sum(p for p, _ in rows)
+    actual = sum(a for _, a in rows)
+    over = [r for r in rows if r[1] > r[0] * 1.2]
+    worst = max(rows, key=lambda r: (r[1] - r[0]) / max(r[0], 1.0))
+    return (f"shard time: planned {planned:.0f}s against actual {actual:.0f}s over {len(rows)} shard(s); "
+            f"{len(over)} ran more than 20% over, worst {worst[0]:.0f}s planned against {worst[1]:.0f}s actual")
+
+
 def _expected(state, group):
     """How many tests this group is supposed to run, or None when collection could not say."""
     if any("::" in item for item in group):
@@ -1953,6 +1984,11 @@ def main(argv):
                 return False
             want = _expected(state, group)
             result["expected"] = want
+            # What the plan believed this shard would cost, kept beside what it did cost. The costs are for
+            # balancing shards, and a cost that has quietly drifted is a lie that looks like a slow machine:
+            # with both numbers on the record, the gap shows up in the gate line instead of as a gate that
+            # suddenly takes twenty minutes.
+            result["planned"] = round(sum(_cost(state, f) for f in group), 1)
             done[_key(group)] = result
             # A window is killed by the caller's timeout, not by this program: without this save the result
             # lives only in memory until the end of the run, so a window that runs out of budget records
@@ -2084,6 +2120,7 @@ def main(argv):
         print(f"units: {total['passed']} passed, 0 failed, {total['skipped']} skipped across {ran} shards "
               f"on {key} ({head}) in {total['seconds']}s - the whole suite, every shard, same tree, "
               f"{got_all} of {want_all} tests counted; {_measure_line(state)}; {_ignoring()}")
+        print(_drift_line(state, store))
         print(_heavy_line(state))
         if _estimate_lines(state):
             print(_estimate_lines(state))
