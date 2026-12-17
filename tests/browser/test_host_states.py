@@ -47,6 +47,10 @@ def test_a_job_the_host_has_taken_but_not_started_says_so(app_factory):
         a.click_label("New project", exact=True)
         box = _idea_box(a)
         a.type_into(box["x"], box["y"], "a morning routine")
+        # The demo switch stopped coming up on by itself on 2026-12-17 (a new install was one tap from a
+        # stand-in video that looked real). These two tests are about what the screen says while a host has
+        # the job, not about the key, so they turn demo on the way a person with no key would.
+        a.click_switch()
         a.click_label("Generate video", exact=True)
         said = a.wait_for_text(QUEUED, timeout=20)
         shot = a.shot("/downloads/host_queued.png", proves="the status line while the host has the job queued")
@@ -61,6 +65,10 @@ def test_a_host_that_lost_the_job_says_it_restarted(app_factory):
         a.click_label("New project", exact=True)
         box = _idea_box(a)
         a.type_into(box["x"], box["y"], "a morning routine")
+        # The demo switch stopped coming up on by itself on 2026-12-17 (a new install was one tap from a
+        # stand-in video that looked real). These two tests are about what the screen says while a host has
+        # the job, not about the key, so they turn demo on the way a person with no key would.
+        a.click_switch()
         a.click_label("Generate video", exact=True)
         said = a.wait_for_text(INTERRUPTED, timeout=25)
         shot = a.shot("/downloads/host_interrupted.png",

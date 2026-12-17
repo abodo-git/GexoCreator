@@ -15,7 +15,7 @@ EN = 'Demo mode (no API key)'
 
 
 @pytest.mark.parametrize("w,h,lang", [(360, 800, "ar"), (1440, 900, "en")])
-def test_the_demo_switch_is_labelled_whole_and_on_when_there_is_no_key(app_factory, w, h, lang):
+def test_the_demo_switch_is_labelled_whole_and_off_when_there_is_no_key(app_factory, w, h, lang):
     a = app_factory(lang=lang, size={"width": w, "height": h})   # a fresh home has no Gemini key
     a.click_label("مشروع جديد" if lang == "ar" else "New project", exact=True)
     a.scroll_to_bottom()
@@ -25,9 +25,13 @@ def test_the_demo_switch_is_labelled_whole_and_on_when_there_is_no_key(app_facto
     assert label in a.texts(), (
         f"the form never says the app is in demo mode: {a.texts()[:600]}; frame {shot}")
     state = a.switch_state(label)
-    assert state == "true", (
-        f"this install has no Gemini key, so it can only render stand-ins, but the demo switch reads "
-        f"{state!r}: a user is told their video is real when it is not; frame {shot}")
+    # This assertion read "true" until 2026-12-17, and that was the defect it should have caught: the switch
+    # defaulted ON whenever no key was stored, so the first thing a new install did was render a stand-in
+    # video that looked real. The owner's order is that the choice is the person's: off unless they turn it
+    # on, with the missing key said on the form. A switch that is on by default is not a choice.
+    assert state == "false", (
+        f"this install has no Gemini key and the demo switch came up {state!r}: a new person is one tap from "
+        f"a stand-in video that looks real; frame {shot}")
     ns = a.nodes()
     boxes = [n for n in ns if label in n["label"] and n["w"] > 0 and n["h"] > 0]
     assert boxes, (f"no box carries the demo label; nodes were "
@@ -79,3 +83,22 @@ def test_the_hook_switch_is_labelled_whole_and_on_by_default(app_factory, w, h, 
     assert box["h"] <= 72, (
         f"the hook label is {box['h']}px tall, so it wrapped: the switch's own sentence is split; "
         f"frame {shot}")
+
+
+def test_a_missing_key_is_said_on_the_form_before_the_tap(app_factory):
+    """The switch being off is only half of it: the person has to be told why, without hunting for it.
+
+    Before 2026-12-17 the only mention of a missing key was the sentence shown after a tap, and the switch was
+    already on so that sentence was never reached. The line now sits on the form, above the fold, in the
+    language the app is in.
+    """
+    a = app_factory(lang="en")          # a fresh home has no Gemini key
+    a.click_label("New project", exact=True)
+    texts = a.texts()
+    assert "No Gemini API key yet" in texts, (
+        f"the form never says the key is missing, so the person has to guess: {texts[:400]}")
+    boxes = [n for n in a.nodes() if "No Gemini API key yet" in n["label"] and n["w"] > 0 and n["h"] > 0]
+    assert boxes, f"the sentence has no box on the screen: {texts[:400]}"
+    box = min(boxes, key=lambda n: n["w"] * n["h"])
+    assert box["y"] + box["h"] <= 900, (
+        f"the sentence about the missing key is below the fold at 430x900, which is where nobody looks: {box}")

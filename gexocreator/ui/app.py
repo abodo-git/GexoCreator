@@ -1121,7 +1121,10 @@ def main(page: ft.Page):
         nscenes_box = named(nscenes, L("scenes"), nscenes.value)
         voice_box = named(voice, L("voice"), voice.value)
         # remembers its own state: a re-render used to snap it back on and contradict the message
-        demo = ft.Switch(label=L("demo"), value=bool(st.get("demo", not config.get_secret("gemini_key"))),
+        # Off unless the person turned it on. It used to default ON whenever no key was stored, below the
+        # fold of the form: the first thing a new install did was render a stand-in video that looked real,
+        # and the sentence explaining why already existed and was never reached. Measured 2026-12-17.
+        demo = ft.Switch(label=L("demo"), value=bool(st.get("demo", False)),
                          on_change=lambda e: st.update(demo=bool(e.control.value)))
         hook_sw = ft.Switch(label=L("hook_first"), value=bool(st.get("hook_first", True)),
                             on_change=lambda e: st.update(hook_first=bool(e.control.value)))
@@ -1205,7 +1208,10 @@ def main(page: ft.Page):
                              switch=lambda prob: switch_voice(prob, bar, status, int(nscenes.value), fb_banner),
                              text_switch=lambda prob: switch_text(prob, bar, status, int(nscenes.value), fb_banner))]
             notice.visible = True
-        form = ft.Column([idea, idea_note, ft.Row([lang_box, aspect_box], wrap=True),
+        # Said on the form, above the fold, before the tap: what is missing and the two ways to go on.
+        key_note = ft.Text(friendly(MissingKey("missing API key"), st["lang"]), size=12,
+                           color=ft.Colors.AMBER_200, visible=not config.get_secret("gemini_key"))
+        form = ft.Column([idea, idea_note, key_note, ft.Row([lang_box, aspect_box], wrap=True),
                           ft.Row([voice_box, nscenes_box], wrap=True), tone_box,
                           ft.Row([music_box, music_vol_box], wrap=True), hook_sw, demo, btn,
                           bar, status, notice], spacing=10, scroll=ft.ScrollMode.AUTO, expand=True)

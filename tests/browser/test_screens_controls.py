@@ -123,7 +123,12 @@ def test_the_no_key_card_agrees_with_the_switch_beside_it(app_factory):
     a.click_label("New project", exact=True)
     typed = a.type_into(140, 120, "a short idea for the card test")
     assert typed == "a short idea for the card test", f"the idea field took {typed!r}"
-    assert a.switch_state() == "true", "demo mode should start on when there is no key"
+    # The switch used to start ON when there was no key, and this line pinned it (2026-12-17). It starts off
+    # now - a new install should not be one tap from a stand-in video that looks real - so the test turns it
+    # on and off itself and the claim it was written for is unchanged: the card and the switch never disagree.
+    assert a.switch_state() == "false", "demo mode should start off when there is no key"
+    a.click_switch()
+    assert a.switch_state() == "true"
     a.click_switch()
     assert a.switch_state() == "false"
     a.click_label("Generate video")

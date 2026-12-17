@@ -31,6 +31,9 @@ def test_the_progress_line_says_the_script_is_being_written(app_factory):
         a.click_label("New project", exact=True)
         box = _idea_box(a)
         a.type_into(box["x"], box["y"], "a morning routine")
+        # The demo switch stopped coming up on by itself on 2026-12-17 (a new install was one tap from a
+        # stand-in video that looked real). This test is about the first line a run says, not about the key.
+        a.click_switch()
         button = next((n for n in a.nodes() if n["label"] == "Generate video" and n["role"] == "button"), None)
         assert button, "no Generate video button: " + a.texts()[:300]
         a.page.mouse.click(button["x"] + button["w"] // 2, button["y"] + button["h"] // 2)

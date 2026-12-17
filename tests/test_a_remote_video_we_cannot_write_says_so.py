@@ -16,7 +16,7 @@ DISK_EN = "Could not write to the project folder. Check free space and permissio
 
 
 def test_a_host_render_that_fails_on_the_disk_says_which_folder(monkeypatch, tmp_path):
-    from test_ui import build, button, click, field, go, has_text, texts
+    from test_ui import build, button, click, demo_on, field, go, has_text, texts
     from gexocreator.server import client as hostclient
 
     page = build(monkeypatch, tmp_path)
@@ -33,6 +33,9 @@ def test_a_host_render_that_fails_on_the_disk_says_which_folder(monkeypatch, tmp
 
     go(page, 1)
     field(page, "Your idea").value = "remote idea"
+    # The demo switch stopped coming up on by itself on 2026-12-17 (a new install was one tap from a stand-in
+    # video that looked real), and this run is a stand-in run with no key, so it says so the way a person would.
+    demo_on(page)
     click(page, button(page, "Generate video"))
 
     assert friendly(OSError(28, "No space left on device"), "en") == DISK_EN     # the sentence itself is the one below

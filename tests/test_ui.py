@@ -231,10 +231,25 @@ def fake_pipeline(monkeypatch, **over):
     return run_all
 
 
+def demo_on(page):
+    """Turn the demo switch on the way a person would.
+
+    The switch stopped coming up on by itself on 2026-12-17: it defaulted ON whenever no key was stored,
+    below the fold, so a new install's first act was a stand-in video that looked real. These tests are
+    about the demo run, so they say so instead of inheriting a default that was the defect.
+    """
+    # Both labels: the Arabic view says "الوضع التجريبي (بدون مفتاح)" and has no "Demo" in it.
+    demo = next(c for c in walk(page.controls) if isinstance(c, ft.Switch)
+                and ("Demo" in str(c.label) or "التجريبي" in str(c.label)))
+    demo.value = True
+    return demo
+
+
 def make_project(page, monkeypatch, **over):
     fake_pipeline(monkeypatch, **over)
     go(page, 1)
     field(page, "Your idea").value = "test idea"
+    demo_on(page)
     click(page, button(page, "Generate video"))
     assert has_text(page, over.get("title", "Fake title")), texts(page)
 
@@ -457,6 +472,7 @@ def test_arabic_mode_renders_every_view_without_raw_keys(page, monkeypatch):
     fake_pipeline(monkeypatch)
     go(page, 1)
     field(page, "فكرتك").value = "فكرة تجريبية"
+    demo_on(page)          # a stand-in run is what this test is about (2026-12-17)
     click(page, button(page, "إنشاء الفيديو"))
     assert has_text(page, "Fake title")
     assert [s for s in texts(page) if s in keys] == []
@@ -486,6 +502,7 @@ def test_remote_render_sends_host_token_and_loads_returned_project(page, monkeyp
 
     go(page, 1)
     field(page, "Your idea").value = "remote idea"
+    demo_on(page)          # a stand-in run is what this test is about (2026-12-17)
     click(page, button(page, "Generate video"))
     assert seen["base"] == "http://127.0.0.1:9000" and seen["token"] == "tok-9"
     assert seen["idea"] == "remote idea" and seen["demo"] is True
@@ -702,6 +719,7 @@ def test_new_project_sends_scene_count_and_tone(page, monkeypatch, tmp_path):
     field(page, "Your idea").value = "sleep tips"
     field(page, "Scenes").value = "3"
     field(page, "Tone").value = "energetic"
+    demo_on(page)          # a stand-in run is what this test is about (2026-12-17)
     click(page, button(page, "Generate video"))
     assert seen == {"n": 3, "tone": "energetic", "idea": "sleep tips", "demo": True}
 
@@ -724,6 +742,7 @@ def test_remote_render_receives_the_scene_count(page, monkeypatch):
     go(page, 1)
     field(page, "Your idea").value = "remote idea"
     field(page, "Scenes").value = "7"
+    demo_on(page)          # a stand-in run is what this test is about (2026-12-17)
     click(page, button(page, "Generate video"))
     assert seen["scenes"] == 7
 
@@ -1066,6 +1085,7 @@ def test_interrupted_host_job_offers_to_send_again(page, monkeypatch):
 
     go(page, 1)
     field(page, "Your idea").value = "interrupted idea"
+    demo_on(page)          # a stand-in run is what this test is about (2026-12-17)
     click(page, button(page, "Generate video"))
     assert has_text(page, "The render host restarted"), texts(page)
     assert sum("The render host restarted" in x for x in texts(page)) == 1   # said once, not twice
@@ -1086,6 +1106,7 @@ def test_local_render_failure_offers_the_same_resubmit(page, monkeypatch, tmp_pa
     monkeypatch.setattr(app, "run_all", boom)
     go(page, 1)
     field(page, "Your idea").value = "local idea"
+    demo_on(page)          # a stand-in run is what this test is about (2026-12-17)
     click(page, button(page, "Generate video"))
     assert has_text(page, "Something went wrong"), texts(page)
     assert field(page, "Your idea").value == "local idea"
@@ -1533,6 +1554,7 @@ def test_new_project_hands_hook_and_music_choices_to_the_pipeline(page, monkeypa
     music = next(c for c in walk(page.controls) if isinstance(c, ft.Dropdown) and c.label == "Music")
     vol = next(c for c in walk(page.controls) if isinstance(c, ft.Dropdown) and c.label == "Music volume")
     hook.value, music.value, vol.value = False, "upbeat", "1.6"
+    demo_on(page)          # a stand-in run is what this test is about (2026-12-17)
     click(page, button(page, "Generate video"))
     import time; time.sleep(1.0)
     assert seen == {"hook": False, "music": "upbeat", "vol": 1.6}, seen
@@ -1624,6 +1646,7 @@ def test_a_fallback_is_said_on_screen_while_it_happens(page, monkeypatch, tmp_pa
     monkeypatch.setattr(app, "run_all", fake_run)
     go(page, 1)
     field(page, "Your idea").value = "fallback idea"
+    demo_on(page)          # a stand-in run is what this test is about (2026-12-17)
     click(page, button(page, "Generate video"))
     assert seen, "the run never happened"
     t = seen[0]
@@ -1679,6 +1702,7 @@ def _gone_card(page, monkeypatch, model, scenes=3):
     monkeypatch.setattr(app, "run_all", blocked)
     go(page, 1)
     field(page, "Your idea").value = "gone idea"
+    demo_on(page)          # a stand-in run is what this test is about (2026-12-17)
     click(page, button(page, "Generate video"))
     return " ".join(texts(page)), [label_of(c) for c in walk(page.controls) if hasattr(c, "on_click")]
 
