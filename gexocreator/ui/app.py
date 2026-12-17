@@ -644,7 +644,11 @@ def main(page: ft.Page):
             # وعدٌ تغيّر: جدوله منشوراً والحساب مرتبط، ثم انقطع الربط قبل الموعد. السطر يقول ما سيحدث
             # الآن («تذكير»)، وهذا صحيح عن المستقبل وصامت عن التغيير - هو وعد بمنشور صار أصغر ولا يعرف.
             # فيُقال التغيير وسببه وطريقه، ويبقى "post" في الملف سجلاً لما طلبه هو.
-            promise_note = (dir_text(L("promise_changed"), ui_rtl, size=12)
+            # Which sentence depends on WHY it will not post. A refusal is the one case he can act on -
+            # relink - and telling him the account is "not linked" sends him looking for an account that is
+            # sitting right there. Measured 2026-12-17: a refused token rendered the not-linked sentence.
+            note_key = "promise_refused" if manager.link_state(pid) == "refused" else "promise_changed"
+            promise_note = (dir_text(L(note_key), ui_rtl, size=12)
                             if (it.get("promised") == "post" and not manager.will_post(pid)) else None)
             if wide_screen():
                 head = ft.Row([dir_text(title, ui_rtl), ft.Text("·"), dir_text(name, ui_rtl)], spacing=6, tight=True)

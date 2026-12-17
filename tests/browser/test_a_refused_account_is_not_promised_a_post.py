@@ -18,8 +18,12 @@ from gexocreator.publish import manager
 
 from .harness import seed_project
 
-CHANGED = ("You scheduled this as a post. The account is not linked now, so it will remind you to post by "
-           "hand instead - link it on Publish to keep it a post.")
+# the sentence has to name the REFUSAL: "not linked" sends him looking for a missing account, when what
+# happened is that the platform rejected this one and relinking is the thing that fixes it
+REFUSED = ("You scheduled this as a post. The platform refused this account's login, so it will remind you to "
+           "post by hand instead - relink it on Publish to keep it a post.")
+NOT_LINKED = ("You scheduled this as a post. The account is not linked now, so it will remind you to post by "
+              "hand instead - link it on Publish to keep it a post.")
 
 
 def _seed_refused(home, title):
@@ -51,6 +55,9 @@ def test_a_post_promised_on_a_refused_account_says_the_promise_changed(app_facto
     texts = a.texts()
     shot = a.shot("/downloads/refused_promise_1440.png",
                   proves="a queue row whose promised post sits on an account the platform refused")
-    assert CHANGED in texts, (
-        f"the row promises a post on an account the app calls not linked, and says nothing about the change: "
+    assert REFUSED in texts, (
+        f"the row does not say the platform refused the account, which is the one thing he can act on: "
         f"{texts[:700]}; frame {shot}")
+    assert NOT_LINKED not in texts, (
+        f"the row says the account is merely not linked, which sends him looking for a missing account instead "
+        f"of relinking a refused one: {texts[:700]}; frame {shot}")
