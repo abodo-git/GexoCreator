@@ -1975,6 +1975,11 @@ def ticker_says(happened):
         # the queue wrote down that it was about to post and never wrote down what happened: the one word it
         # must not say is "Done", and the one thing it must not do is post again
         return "post_uncertain"
+    if happened == "exported":
+        # the account is linked and the post still fell back to a pack: the platform refused it, or the shape
+        # check stopped it before it was sent. This used to fall through to "done", so the ticker said Done
+        # for a post that was never made and a pack waiting in his folder to be posted by hand.
+        return "reminded"
     if happened == "missed":
         # it did not go out, and it did not fail: it was too late to post, which is its own sentence
         return "post_missed"
