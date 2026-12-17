@@ -599,6 +599,11 @@ def main(page: ft.Page):
         # wrote down what happened, so only he can look at the account. A row that vanished would leave the one
         # question he has to answer unanswered on the screen.
         uncertain = [i for i in queued if i.get("status") == "uncertain"]
+        # An exported row stays for the reason a missed one does, and it used to be the one outcome that
+        # vanished: the post did not go out, a pack is sitting in his folder to post by hand, and the ticker
+        # says so once in four seconds. The queue then looked clean, and a clean queue reads as "nothing
+        # waiting for me". Measured 2026-12-17: an exported row rendered nowhere on the screen at all.
+        exported = [i for i in queued if i.get("status") == "exported"]
         # A queue file the app could not read is said out loud, once, above whatever else the section holds: an
         # empty section reads as "nothing scheduled", and he would never know the file was there and broken.
         broken = scheduler.unreadable()
@@ -606,11 +611,12 @@ def main(page: ft.Page):
                                    title=dir_text(L("queue_unreadable").format(
                                        name=os.path.basename(broken)), is_rtl(st["lang"])))]
                       if broken else [])
-        if not items and not failed and not missed and not uncertain:
+        if not items and not failed and not missed and not uncertain and not exported:
             return ft.Column(broken_row, spacing=0, tight=True) if broken_row else ft.Container()
         rows = []
-        for it in items + failed + missed + uncertain:
+        for it in items + failed + missed + uncertain + exported:
             is_failed = it.get("status") == "failed"
+            is_exported = it.get("status") == "exported"
             is_missed = it.get("status") == "missed"
             is_uncertain = it.get("status") == "uncertain"
             pid = it.get("platform", "")
@@ -638,6 +644,7 @@ def main(page: ft.Page):
             kind_row = (ft.Row([dir_text(L("schedule_failed"), ui_rtl)], spacing=6, tight=True) if is_failed
                         else ft.Row([dir_text(L("post_missed"), ui_rtl)], spacing=6, tight=True) if is_missed
                         else ft.Row([dir_text(L("post_uncertain"), ui_rtl)], spacing=6, tight=True) if is_uncertain
+                        else ft.Row([dir_text(L("reminded"), ui_rtl)], spacing=6, tight=True) if is_exported
                         else ft.Row([dir_text(when, ui_rtl), ft.Text("·"),
                                      dir_text(L("kind_post" if manager.will_post(pid) else "kind_remind_row"),
                                               ui_rtl)], spacing=6, tight=True))

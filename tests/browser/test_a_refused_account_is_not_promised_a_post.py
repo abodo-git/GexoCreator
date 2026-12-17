@@ -57,7 +57,7 @@ def test_a_post_promised_on_a_refused_account_says_the_promise_changed(app_facto
                   proves="a queue row whose promised post sits on an account the platform refused")
     assert REFUSED in texts, (
         f"the row does not say the platform refused the account, which is the one thing he can act on: "
-        f"{texts[:700]}; frame {shot}")
+        f"{a.excerpt()}; frame {shot}")
     assert NOT_LINKED not in texts, (
         f"the row says the account is merely not linked, which sends him looking for a missing account instead "
-        f"of relinking a refused one: {texts[:700]}; frame {shot}")
+        f"of relinking a refused one: {a.excerpt()}; frame {shot}")

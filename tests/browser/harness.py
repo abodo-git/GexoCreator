@@ -111,6 +111,15 @@ class AppPage:
     def texts(self) -> str:
         return " | ".join(n["label"] for n in self.nodes() if n["label"])
 
+    def excerpt(self, limit: int = 700) -> str:
+        """This screen's text for an assertion message, cut in the MIDDLE when it is long.
+
+        A tail cut hides the end of the screen, and a sentence that is only past the cut reads as a sentence
+        that is missing - on 2026-12-17 an assertion message cut at 700 characters made a queue note look like
+        it had stopped rendering, and the code was fine. Cut in the middle and say how much was dropped.
+        """
+        return excerpt(self.texts(), limit)
+
     def has_text(self, needle: str) -> bool:
         return needle in self.texts()
 
@@ -202,7 +211,7 @@ class AppPage:
             if time.time() >= end:
                 _record_click_wait(label, time.time() - began, timeout, missed=True)
                 raise AssertionError(f"no button labelled {label!r} after {timeout:g}s; the screen says: "
-                                     f"{self.texts()[:400]}")
+                                     f"{self.excerpt(400)}")
             self.page.wait_for_timeout(250)
 
     def _switch(self, label: str):
@@ -379,6 +388,14 @@ class AppPage:
 # move it to the other side of the line in right-to-left flow. Keeping a title with punctuation in the seed
 # holds that rule; the name below is what says the comma is deliberate, so nobody has to measure it again.
 TITLE_WITH_TRAILING_COMMA = "Words project,"
+
+
+def excerpt(text: str, limit: int = 700) -> str:
+    """Cut a screen's text for an assertion message, in the middle, saying how much was dropped."""
+    if len(text) <= limit:
+        return text
+    half = max(40, (limit - 40) // 2)
+    return f"{text[:half]} ...(truncated, {len(text) - 2 * half} more characters)... {text[-half:]}"
 
 
 def seed_project(home: str, **over) -> str:
