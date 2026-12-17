@@ -27,8 +27,28 @@ The one-frame transient is real and is not gated, because a gate that fails half
 re-run it. Measured with the pixel sampler on the tree of 7499585, seven consecutive runs, 2026-12-17: four had
 exactly one frame 50px out (three at 0.11-0.12s after the press, one at 3.78s, the drop) and three never moved.
 The sampler was proved able to see a move before that number was believed: two ArrowUp presses with the bar up
-put it 50px out on 36 of 36 frames. The rate is the thing to beat - the day it reaches 0 of 7, the assertion
-below can be tightened back to zero frames and made gating again.
+put it 50px out on 36 of 36 frames.
+
+What the transient is, measured the same day and reverted afterwards, so that nobody has to guess at it again:
+
+* the bar's arrival clamps the list 50px, and the restore puts it back about a frame later. With the restore
+  disabled at the press the list stayed 50px short for 27 to 28 frames in 3 of 3 runs - so that repair is
+  load-bearing, not cosmetic, and the assertion at the end of this test is what keeps it in place. If that
+  assertion is ever deleted as a "workaround", the page goes back to sitting 50px short for the bar's whole life.
+* the flush is innocent: a bare page.update() every 400ms with nothing drawn moved the list 0 frames in 31.
+* the bar's placement is not the cure: re-parented out of page.overlay into a Stack above the page, 2 of 4 runs
+  still moved; as a permanent slot that is never inserted or removed, still moved.
+* the ordering is not the cure either: issuing the restore before the flush instead of after it gave 1 of 3 at the
+  press and 3 of 4 at both ends. These change which side of the frame the repair lands on, not whether it can.
+
+One thing would remove the clamp, and it was measured on 2026-12-10: a fixed-extent ListView, 0 of 24 frames at
+50px against 1 of 24. It costs the screen's scroll model - the rows viewport collapses to 241px of the ~705
+available, because the header, caption box, time row and schedule box fill the rest of the column. That trade was
+declined on 2026-12-17 for a one-frame relayout on a screen people scroll all day, so the transient stays recorded
+here rather than fixed.
+
+To re-measure the rate: run this file with -s and read the "worst shift" line it prints for every run - the count
+of frames off zero is in that line. A run of seven is the sample size the numbers above came from.
 """
 import io
 import random
