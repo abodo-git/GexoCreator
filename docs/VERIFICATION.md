@@ -2602,6 +2602,13 @@ which is why the list is now enumerated in the script and printed with the count
 the table was already stale by the end of the day it was written - a hand count of a population that changes is a
 record, not a check.
 
+**The create-only sites, checked 2026-12-17**: all twelve `os.makedirs` calls in the app pass `exist_ok=True`,
+so none of them can lose work and none fails on a folder the person already had. The one shape that could fail a
+run for nothing - `os.makedirs(path)` without it, which raises `FileExistsError` the second time - is now read
+from the source by `tests/test_every_makedirs_tolerates_an_existing_folder.py`, with a second test holding that
+the scan finds the calls at all (a scan that finds nothing passes the first test while checking nothing). Proven
+red by removing `exist_ok=True` from the CLI's own call.
+
 **The files the hand table never looked at, checked 2026-12-17**: `core/gemini.py` and `server/client.py` hold
 four writes between them - two `wave.open` calls in the voice writer and two `atomic.write_bytes` calls that save
 the host's video and its project. The question was not what they write but whether anyone is told when they
