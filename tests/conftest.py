@@ -6,9 +6,24 @@ depending on the order the suite happened to run in - which is how three tests w
 whole shard ran together. In the app the bench is loaded from settings and saved, which is right; in
 the suite every test starts with an empty one.
 """
+import os
+import shutil
+import tempfile
+
 import pytest
 
-from gexocreator.core import gemini
+# The suite runs in its own home, and this has to happen before the package is imported: config.HOME is read
+# once, at import time, so a fixture would come too late and a test that provokes a failure on purpose would
+# already have appended its traceback to the person's own log. Measured 2026-12-17 after a gate run: that log
+# was 2.2 MB and its tail was all tests - a real failure cannot be found in it.
+_SUITE_HOME = tempfile.mkdtemp(prefix="gexo-suite-home-")
+os.environ["GEXO_HOME"] = _SUITE_HOME
+
+from gexocreator.core import gemini  # noqa: E402  (after the home is set, on purpose)
+
+
+def pytest_unconfigure(config):
+    shutil.rmtree(_SUITE_HOME, ignore_errors=True)
 
 
 @pytest.fixture(autouse=True)
