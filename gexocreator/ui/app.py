@@ -631,8 +631,13 @@ def main(page: ft.Page):
                 when = datetime.datetime.fromisoformat(it["when"]).strftime("%Y-%m-%d %H:%M")
             except Exception:
                 when = it.get("when", "")
-            def cancel(e, iid=it.get("id")):
-                scheduler.remove(iid); render(); snack(L("canceled"))
+            done_row = it.get("status") != "pending"     # fired, missed, failed or uncertain: nothing left to cancel
+            def cancel(e, iid=it.get("id"), done=done_row):
+                scheduler.remove(iid); render()
+                # dismissing a row that already happened takes the row away and nothing else: the pack is still
+                # in his folder and the record still says the post did not go out. "Canceled" was a lie about
+                # the past, and a bare "Done" would have been a lie about what the press did.
+                snack(L("canceled" if not done else "row_dismissed"))
             ui_rtl = is_rtl(st["lang"])
             # the date and what will happen are two Texts: one line holding both would put the date's
             # isolates around the words as well. The kind is read from the account as it is now, not from the
@@ -678,10 +683,17 @@ def main(page: ft.Page):
                                     content_padding=ft.Padding(left=0 if ui_rtl else 16, top=0,
                                                                right=16 if ui_rtl else 0, bottom=0),
                                     trailing=ft.Semantics(container=True, button=True, exclude_semantics=True,
-                                                          label=L("cancel_named").format(name=title),
+                                                          # a row that has already happened is not a
+                                                          # commitment to take back: pressing the same control
+                                                          # answers "Canceled" for a post that went out or a
+                                                          # pack that is waiting in his folder. Measured
+                                                          # 2026-12-17: an exported row offered "Cancel the post
+                                                          # for X", and the app would have said Canceled for a
+                                                          # post that already fired. It dismisses the row now.
+                                                          label=L("dismiss_named" if done_row else "cancel_named").format(name=title),
                                                           content=ft.IconButton(ft.Icons.CLOSE,
-                                                                                tooltip=L("cancel"), width=48,
-                                                                                height=48, on_click=cancel))))
+                                                                                tooltip=L("dismiss" if done_row else "cancel"),
+                                                                                width=48, height=48, on_click=cancel))))
         # the number counts the rows the section shows, not one kind of row in it: a header reading
         # "Scheduled · 0" above a section holding one failed row is a number bound to a different quantity
         # than the one its label names
