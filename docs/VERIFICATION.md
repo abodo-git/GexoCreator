@@ -2607,6 +2607,15 @@ which is why the list is now enumerated in the script and printed with the count
 the table was already stale by the end of the day it was written - a hand count of a population that changes is a
 record, not a check.
 
+**The census's blind spot, closed 2026-12-17**: the census prints every call whose name looks like a write and
+is not in its primitive list, and those candidates were checked by hand once and then forgotten. They are now
+written down in `tests/census_unclassified.json` with a reason each that says what the call actually does - a PIL
+layer copy, `str.replace` on a caption, a Flet control taken out of the overlay, a frame written to ffmpeg's
+stdin, the HTTP response body - and `tests/test_a_new_write_shaped_call_is_seen_by_the_census.py` fails when a new
+one appears, names it, and asks for a reason rather than a shrug. It fails only for a write-shaped name: adding
+an ordinary helper to the same file leaves it green, measured, so the gate does not become a nuisance that people
+update blindly. A second test fails on a reason whose call is gone, so the list cannot fill with beliefs.
+
 **The create-only sites, checked 2026-12-17**: all twelve `os.makedirs` calls in the app pass `exist_ok=True`,
 so none of them can lose work and none fails on a folder the person already had. The one shape that could fail a
 run for nothing - `os.makedirs(path)` without it, which raises `FileExistsError` the second time - is now read

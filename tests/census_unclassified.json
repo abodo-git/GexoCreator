@@ -1,0 +1,236 @@
+[
+ {
+  "file": "gexocreator/core/atomic.py",
+  "function": "write_bytes",
+  "call": "f.write",
+  "reason": "writes into a handle that is already open: atomic.py's two are the bytes of a staged file, config.py's is the settings-reset marker, errors.py's appends one log line"
+ },
+ {
+  "file": "gexocreator/core/atomic.py",
+  "function": "write_text",
+  "call": "f.write",
+  "reason": "writes into a handle that is already open: atomic.py's two are the bytes of a staged file, config.py's is the settings-reset marker, errors.py's appends one log line"
+ },
+ {
+  "file": "gexocreator/core/config.py",
+  "function": "load_settings",
+  "call": "f.write",
+  "reason": "writes into a handle that is already open: atomic.py's two are the bytes of a staged file, config.py's is the settings-reset marker, errors.py's appends one log line"
+ },
+ {
+  "file": "gexocreator/core/errors.py",
+  "function": "log_error",
+  "call": "f.write",
+  "reason": "writes into a handle that is already open: atomic.py's two are the bytes of a staged file, config.py's is the settings-reset marker, errors.py's appends one log line"
+ },
+ {
+  "file": "gexocreator/core/errors.py",
+  "function": "reset_local",
+  "call": "now.replace",
+  "reason": "rewrites a datetime's tzinfo"
+ },
+ {
+  "file": "gexocreator/core/errors.py",
+  "function": "reset_local",
+  "call": "replace",
+  "reason": "str.replace on text: captions, ICS escaping, the proofread pass and the reset sentence"
+ },
+ {
+  "file": "gexocreator/core/gemini.py",
+  "function": "proofread",
+  "call": "replace",
+  "reason": "str.replace on text: captions, ICS escaping, the proofread pass and the reset sentence"
+ },
+ {
+  "file": "gexocreator/core/naming.py",
+  "function": "video_file",
+  "call": "aspect.replace",
+  "reason": "rewrites the aspect string '16:9' -> '16x9' inside a file name"
+ },
+ {
+  "file": "gexocreator/core/pipeline.py",
+  "function": "stage_script",
+  "call": "replace",
+  "reason": "str.replace on text: captions, ICS escaping, the proofread pass and the reset sentence"
+ },
+ {
+  "file": "gexocreator/core/proof.py",
+  "function": "numbers",
+  "call": "n.replace",
+  "reason": "rewrites a number in the proofread text"
+ },
+ {
+  "file": "gexocreator/core/proof.py",
+  "function": "numbers",
+  "call": "replace",
+  "reason": "str.replace on text: captions, ICS escaping, the proofread pass and the reset sentence"
+ },
+ {
+  "file": "gexocreator/publish/export.py",
+  "function": "_ics_escape",
+  "call": "replace",
+  "reason": "str.replace on text: captions, ICS escaping, the proofread pass and the reset sentence"
+ },
+ {
+  "file": "gexocreator/publish/export.py",
+  "function": "_ics_escape",
+  "call": "replace",
+  "reason": "str.replace on text: captions, ICS escaping, the proofread pass and the reset sentence"
+ },
+ {
+  "file": "gexocreator/publish/export.py",
+  "function": "_ics_escape",
+  "call": "replace",
+  "reason": "str.replace on text: captions, ICS escaping, the proofread pass and the reset sentence"
+ },
+ {
+  "file": "gexocreator/publish/export.py",
+  "function": "_ics_escape",
+  "call": "replace",
+  "reason": "str.replace on text: captions, ICS escaping, the proofread pass and the reset sentence"
+ },
+ {
+  "file": "gexocreator/publish/export.py",
+  "function": "_ics_escape",
+  "call": "s.replace",
+  "reason": "rewrites the ICS-escaped text"
+ },
+ {
+  "file": "gexocreator/server/host.py",
+  "function": "_send",
+  "call": "self.wfile.write",
+  "reason": "writes the HTTP response body to the socket"
+ },
+ {
+  "file": "gexocreator/server/host.py",
+  "function": "make_handler",
+  "call": "self.wfile.write",
+  "reason": "writes the HTTP response body to the socket"
+ },
+ {
+  "file": "gexocreator/ui/app.py",
+  "function": "cancel",
+  "call": "scheduler.remove",
+  "reason": "cancels a timer on the page's scheduler"
+ },
+ {
+  "file": "gexocreator/ui/app.py",
+  "function": "drop",
+  "call": "page.overlay.remove",
+  "reason": "takes a Flet control out of the page overlay"
+ },
+ {
+  "file": "gexocreator/ui/app.py",
+  "function": "edit_view",
+  "call": "replace",
+  "reason": "str.replace on text: captions, ICS escaping, the proofread pass and the reset sentence"
+ },
+ {
+  "file": "gexocreator/ui/app.py",
+  "function": "edit_view",
+  "call": "replace",
+  "reason": "str.replace on text: captions, ICS escaping, the proofread pass and the reset sentence"
+ },
+ {
+  "file": "gexocreator/ui/app.py",
+  "function": "link_dlg",
+  "call": "manager.link",
+  "reason": "the publish manager's link() - it links an account, not a filesystem entry"
+ },
+ {
+  "file": "gexocreator/ui/app.py",
+  "function": "main",
+  "call": "page.overlay.remove",
+  "reason": "takes a Flet control out of the page overlay"
+ },
+ {
+  "file": "gexocreator/ui/app.py",
+  "function": "main",
+  "call": "scheduler.remove",
+  "reason": "cancels a timer on the page's scheduler"
+ },
+ {
+  "file": "gexocreator/ui/app.py",
+  "function": "main",
+  "call": "manager.link",
+  "reason": "the publish manager's link() - it links an account, not a filesystem entry"
+ },
+ {
+  "file": "gexocreator/ui/app.py",
+  "function": "main",
+  "call": "replace",
+  "reason": "str.replace on text: captions, ICS escaping, the proofread pass and the reset sentence"
+ },
+ {
+  "file": "gexocreator/ui/app.py",
+  "function": "main",
+  "call": "replace",
+  "reason": "str.replace on text: captions, ICS escaping, the proofread pass and the reset sentence"
+ },
+ {
+  "file": "gexocreator/ui/app.py",
+  "function": "main",
+  "call": "page.overlay.remove",
+  "reason": "takes a Flet control out of the page overlay"
+ },
+ {
+  "file": "gexocreator/ui/app.py",
+  "function": "ok",
+  "call": "manager.link",
+  "reason": "the publish manager's link() - it links an account, not a filesystem entry"
+ },
+ {
+  "file": "gexocreator/ui/app.py",
+  "function": "plain",
+  "call": "replace",
+  "reason": "str.replace on text: captions, ICS escaping, the proofread pass and the reset sentence"
+ },
+ {
+  "file": "gexocreator/ui/app.py",
+  "function": "plain",
+  "call": "replace",
+  "reason": "str.replace on text: captions, ICS escaping, the proofread pass and the reset sentence"
+ },
+ {
+  "file": "gexocreator/ui/app.py",
+  "function": "publish_view",
+  "call": "manager.link",
+  "reason": "the publish manager's link() - it links an account, not a filesystem entry"
+ },
+ {
+  "file": "gexocreator/ui/app.py",
+  "function": "render",
+  "call": "page.overlay.remove",
+  "reason": "takes a Flet control out of the page overlay"
+ },
+ {
+  "file": "gexocreator/ui/app.py",
+  "function": "scheduled_section",
+  "call": "scheduler.remove",
+  "reason": "cancels a timer on the page's scheduler"
+ },
+ {
+  "file": "gexocreator/ui/app.py",
+  "function": "snack",
+  "call": "page.overlay.remove",
+  "reason": "takes a Flet control out of the page overlay"
+ },
+ {
+  "file": "gexocreator/video/render.py",
+  "function": "blend",
+  "call": "a.copy",
+  "reason": "copies a PIL image layer in memory, not a file"
+ },
+ {
+  "file": "gexocreator/video/render.py",
+  "function": "render_video",
+  "call": "p.stdin.write",
+  "reason": "writes a raw frame to ffmpeg's stdin pipe"
+ },
+ {
+  "file": "gexocreator/video/text.py",
+  "function": "shape",
+  "call": "out.replace",
+  "reason": "rewrites the shaped Arabic string"
+ }
+]
