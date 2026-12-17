@@ -22,7 +22,10 @@ def test_the_refusal_is_named_when_it_cannot_be_written_down(tmp_path, monkeypat
     monkeypatch.setattr(manager, "video_seconds", lambda path: 12.0)
 
     def refuse(project, creds):
-        raise RuntimeError("401 Unauthorized")
+        # the transport raises a typed refusal for a 401; a bare RuntimeError whose message says 401 is not
+        # one any more (see test_a_rejected_token_is_not_a_link.py), so this test has to raise the type
+        from gexocreator.publish import http
+        raise http.AuthError("HTTP 401: Unauthorized", code=401)
 
     monkeypatch.setitem(direct.PUBLISHERS, "tiktok", refuse)
 
