@@ -81,6 +81,13 @@ def stage_script(p: Project, backend, n_scenes=5) -> Project:
     p.hashtags = ["#" + h.strip().lstrip("#").replace(" ", "_") for h in d.get("hashtags", []) if h and h.strip()]
     p.scenes = [Scene(title=s.get("title", ""), narration=s.get("narration", ""), bullets=list(s.get("bullets", []))[:3],
                       style=i % 5, transition=TRANSITIONS[i % len(TRANSITIONS)]) for i, s in enumerate(d["scenes"])]
+    # Which model actually wrote these words. The ladder moves under the user on its own (measured 2026-12-17:
+    # 3.8-flash -> 3.6 -> 3.5 -> 3.5-lite inside one run, each swap announced in a banner that is gone by the
+    # time the video exists), so the record keeps what answered, next to the voice it kept the same way. A call
+    # that named no model leaves the earlier record alone rather than blanking it.
+    used = (getattr(backend, "last_usage", None) or {}).get("model") or ""
+    if used:
+        p.text_model_used = used
     p.stage = "script"
     return p
 
