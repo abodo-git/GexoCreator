@@ -46,7 +46,11 @@ def test_a_rejected_token_takes_the_link_back(tmp_path, monkeypatch):
         "saved and never tried: the row says so rather than claiming the platform accepted it")
 
     def rejected(project, creds):
-        raise RuntimeError("401 Unauthorized")
+        # what the transport raises for a 401 now: a typed refusal. The old version of this test raised a plain
+        # RuntimeError whose message said "401", which is the string matching the typed rule replaced - a text
+        # that looks like a refusal is not one.
+        from gexocreator.publish import http
+        raise http.AuthError("HTTP 401: Unauthorized", code=401)
 
     monkeypatch.setitem(direct.PUBLISHERS, pid, rejected)
     out = manager.publish(_project(tmp_path), pid, str(tmp_path / "out"))
@@ -105,3 +109,4 @@ def test_the_row_says_the_platform_refused_it_rather_than_that_nothing_happened(
     src = open(os.path.join(ROOT, "gexocreator", "ui", "app.py"), encoding="utf-8").read()
     assert "link_state(pid)" in src and 'L("token_refused")' in src, (
         "the row must ask for the state of these credentials, not only whether some are stored")
+
