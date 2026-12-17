@@ -2529,6 +2529,11 @@ rather than only in the branch that happens to be taken.
 
 ## 2026-12-16 - every write path in the app, counted, and which of them are guarded
 
+*Read this section as history. It was written from 00:50 on 2026-12-16 and each paragraph below carries the day
+it was true. The current count and the current table are generated from the source by
+`python3 tools/write_census.py --write-doc` and live in the census block further down; the guards named here are
+still the ones that run, and the counts are not.*
+
 Parent, 2026-12-16 00:50: "count every write path in the app - not just the project edits - and produce the
 three things: the count, the list with what each one writes and whether it is guarded, and a guard that counts
 the population from the code so a new write site cannot arrive unguarded."
