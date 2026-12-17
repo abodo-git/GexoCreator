@@ -67,6 +67,7 @@ def test_each_sentence_formats_on_the_fields_its_kind_carries():
         "reminder": {"path": "/x/reminder.ics", "reason": "Permission denied"},
         "verify_unrecorded": {"reason": "Read-only file system"},
         "link_unrecorded": {"reason": "Read-only file system"},
+        "post_uncertain": {"reason": "the post went out, then reading the response failed"},
     }
     kinds = kinds_in_the_code()
     assert set(fields) == kinds, f"this test carries fields for {sorted(fields)}, the code emits {sorted(kinds)}"

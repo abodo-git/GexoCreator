@@ -18,7 +18,10 @@ WARN_KEYS = {"aspect": "warn_aspect", "length": "warn_length", "caption": "warn_
              "tags": "warn_tags", "video": "warn_video", "cover": "warn_cover",
              "length_unknown": "warn_length_unknown", "reminder": "warn_reminder",
              "verify_unrecorded": "warn_verify_unrecorded",
-             "link_unrecorded": "warn_link_unrecorded"}
+             "link_unrecorded": "warn_link_unrecorded",
+             # a post the app could not confirm: the same sentence the row carries, because a pack read a week
+             # later must say it too
+             "post_uncertain": "post_uncertain"}
 
 
 def warning_sentence(check, lang, platform):
