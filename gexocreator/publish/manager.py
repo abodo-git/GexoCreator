@@ -151,6 +151,7 @@ def publish(project, pid, out_dir, seconds=0.0, remind_in_hours=1):
     # failure it could have saved him. A cut caption and dropped hashtags are different: they still go out,
     # shortened, so they travel back with the result instead of stopping it.
     blocked = any(c.get("kind") in ("video", "aspect", "length") for c in checks)
+    uncertain = ""      # set when the publisher raised and it was not a refusal of the credentials
     if creds_for(pid) is not None and not blocked:
         # try the direct route whenever the credentials are here, even if the platform refused them last
         # time: the row already says "Not linked", and a retry costs one request rather than a silent pack
@@ -158,15 +159,14 @@ def publish(project, pid, out_dir, seconds=0.0, remind_in_hours=1):
             detail = PUBLISHERS[pid](project, creds_for(pid))
         except Exception as e:  # keep the user's work: fall back to export
             err = str(e)
-            from .http import AuthError
-            if not isinstance(e, AuthError):
+            from .http import AuthError, PlatformRefused
+            if not isinstance(e, PlatformRefused):
                 # The publisher raised and it was not a refusal of the credentials, so the app cannot tell
                 # whether the post landed. Reporting "failed" invites a second post by hand; reporting
-                # "exported" invites the same thing with a pack in the hand. The only honest answer is the one
-                # that says so: it may or may not have gone out, check the account.
-                return {"status": "uncertain", "detail": err[:200],
-                        "checks": checks + [{"kind": "post_uncertain", "reason": err[:200]}]}
-            if _looks_like_auth_failure(err):
+                # "exported" invites the same thing with a pack in the hand. The honest answer is the one that
+                # says so - and the pack is still made, because the work must survive whatever happened.
+                uncertain = err[:200]
+            elif _looks_like_auth_failure(err):
                 # Recording the refusal is bookkeeping too, and it used to be the one write that failed
                 # silently: on a read-only home the platform's "401" was forgotten and the row kept saying
                 # "Linked" about credentials that had just been refused. The next attempt took the same
@@ -201,4 +201,7 @@ def publish(project, pid, out_dir, seconds=0.0, remind_in_hours=1):
         ics = ""
         checks = checks + [{"kind": "reminder", "path": os.path.join(d, "reminder.ics"),
                             "reason": e.strerror or str(e)}]
+    if uncertain:
+        return {"status": "uncertain", "detail": uncertain, "pack": d, "reminder": ics, "error": err,
+                "checks": checks + [{"kind": "post_uncertain", "reason": uncertain}]}
     return {"status": "exported", "detail": d, "reminder": ics, "error": err, "checks": checks}

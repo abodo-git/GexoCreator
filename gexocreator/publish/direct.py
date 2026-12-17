@@ -15,7 +15,8 @@ def telegram(project, creds):
                              "video", project.video_path)
     _, r = http.request("POST", url, h, body)
     if not r.get("ok"):
-        raise http.HttpError(str(r)[:200])
+        # the API answered and refused: nothing was posted
+        raise http.PlatformRefused(str(r)[:200])
     return f"telegram:{r['result']['message_id']}"
 
 

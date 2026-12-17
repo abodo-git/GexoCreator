@@ -6,7 +6,15 @@ class HttpError(RuntimeError):
     pass
 
 
-class AuthError(HttpError):
+class PlatformRefused(HttpError):
+    """The platform answered the request and refused it.
+
+    Typed because it decides what the person is told: a refusal means nothing was posted, so a pack is the
+    honest outcome. Any other failure means the app cannot tell whether the post landed, and that reads
+    "uncertain" instead."""
+
+
+class AuthError(PlatformRefused):
     """The platform refused the credentials (401/403).
 
     Typed, because the decision that hangs on it is money: a refusal means nothing was posted and a pack is the

@@ -2610,11 +2610,13 @@ record, not a check.
 **A post that may have landed, 2026-12-17**: `manager.publish` caught every exception from the platform
 publisher and treated it as a refusal - it exported a pack and returned "exported", so the row told the person to
 post it by hand, and a post that was already public got posted a second time. The scheduler's own catch-all wrote
-"failed", which invites the same second post. The distinction that matters is now typed, not textual:
-`publish/http.py` raises `AuthError(HttpError)` for 401 and 403, and only that means "nothing was posted, export a
-pack". Any other exception from the publisher returns `uncertain`, and the row says "a scheduled post may or may
-not have gone out - the app could not record the result, so check the account" - a sentence that does not imply
-the post exists. `tests/test_a_post_that_may_have_landed_is_not_reported_as_failed.py` holds both directions: the
+"failed", which invites the same second post. The distinction that matters is now typed, not textual: `publish/http.py`
+raises `PlatformRefused(HttpError)` for a request the platform answered and refused - `AuthError` for 401 and 403,
+and Telegram's own `ok: false` - and only that means "nothing was posted, export a pack". Any other exception from
+the publisher returns `uncertain` with the pack still made, and the row says "a scheduled post may or may not have
+gone out - the app could not record the result, so check the account", a sentence that does not imply the post
+exists. Two older tests changed with the contract, deliberately: a 500 used to read "exported" (which invited a
+second post) and now reads "uncertain", and the 401 test raises the typed error the transport actually raises. `tests/test_a_post_that_may_have_landed_is_not_reported_as_failed.py` holds both directions: the
 non-auth raise reads uncertain (red on the old code, which returned "exported"), and a typed 401 still exports a
 pack and marks the link rejected.
 

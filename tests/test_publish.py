@@ -30,7 +30,12 @@ def test_direct_telegram_and_fallback(tmp_path, monkeypatch):
     def boom(*a, **k): raise http.HttpError("HTTP 500")
     monkeypatch.setattr(http, "request", boom)
     r = manager.publish(p, "telegram", str(tmp_path / "o"))
-    assert r["status"] == "exported" and "500" in r["error"]
+    # 2026-12-17: a 500 is not a refusal. The platform may have accepted the post before failing, so the row
+    # reads "uncertain" - may or may not have gone out - instead of "exported", which invited a second post.
+    # The pack is still made, because the work must survive whatever happened.
+    assert r["status"] == "uncertain", r
+    assert "500" in r["error"]
+    assert os.path.exists(os.path.join(r["pack"], "video.mp4")), r
 
 
 def test_export_layout_flat(tmp_path):
@@ -101,7 +106,8 @@ def test_every_direct_publisher_reports_a_rejected_login(tmp_path, monkeypatch):
     manager.link("bluesky", {"handle": "h.example", "app_password": "p"})
     p = proj(tmp_path)
     def reject(*a, **k):
-        raise http.HttpError("HTTP 401: Unauthorized")
+        # what the transport raises now: a typed refusal, not a message that happens to say 401
+        raise http.AuthError("HTTP 401: Unauthorized", code=401)
     monkeypatch.setattr(http, "request", reject)
     monkeypatch.setattr(http, "request_with_headers", reject)
     for pid in ("telegram", "mastodon", "wordpress", "youtube", "bluesky"):
