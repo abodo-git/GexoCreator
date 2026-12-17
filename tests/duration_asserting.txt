@@ -1,0 +1,12 @@
+# Tests whose cost is never inherited from the store.
+#
+# These costs are for balancing shards, not for making claims about performance: a cost may decide where a
+# test runs, never be evidence that something is fast. A test that asserts a duration is excluded from
+# inheritance and measured fresh here, or marked unmeasurable here - it is never handed a number measured on
+# another machine or in another tree, because that number would be the test's own subject. A slow machine
+# would be told its slowness was inherited, and a fast one would be told a file is cheap on the strength of
+# somebody else's measurement.
+#
+# One repo-relative path per line, blank lines and comments ignored. Empty today: no test in this repo
+# asserts a real runtime, so there is nothing on it yet. The check in
+# tests/test_a_duration_test_is_never_inherited.py is what keeps that true when one appears.

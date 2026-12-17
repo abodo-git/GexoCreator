@@ -290,9 +290,46 @@ def _measure_provenance(state):
 
 
 def _measure_line(state):
-    """The one clause every gate line carries about where its numbers came from."""
+    """The one clause every gate line carries about where its numbers came from.
+
+    A file that asserts a duration is never inherited, so its cost is either taken here or marked
+    unmeasurable here. That is a different fact from "reused" and "fresh", and the line says it rather than
+    leaving it to be inferred from a count that would look the same either way.
+    """
     reused, fresh = _measure_provenance(state)
-    return f"measurements: {reused} reused, {fresh} fresh"
+    line = f"measurements: {reused} reused, {fresh} fresh"
+    kept = sorted(set(state.get("not_inherited") or []))
+    if kept:
+        shown = ", ".join(os.path.basename(p) for p in kept[:3]) + ("..." if len(kept) > 3 else "")
+        line += (f"; never inherited: {len(kept)} file(s) that assert a duration, measured here or marked "
+                 f"unmeasurable here ({shown})")
+    return line
+
+
+DURATION_TESTS = os.path.join(ROOT, "tests", "duration_asserting.txt")
+
+
+def _duration_tests():
+    """The files whose cost may never be inherited from the store.
+
+    These costs are for balancing shards, not for making claims about performance: a cost may decide where a
+    test runs, never be evidence that something is fast. A test that asserts a duration is excluded from
+    inheritance and measured fresh here, or marked unmeasurable here - it is never handed a number measured
+    on another machine or in another tree, because that number would be the test's own subject. Read off ROOT
+    at call time, like the store and the registrations, so a test can point the list somewhere harmless.
+    """
+    out = set()
+    try:
+        with open(DURATION_TESTS, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        out.add(os.path.normpath(line if os.path.isabs(line) else os.path.join(ROOT, line)))
+    return out
 
 
 def _store_read():
@@ -347,6 +384,7 @@ def _seed_from_store(state):
     """
     store = _store_read()
     here = _env_signature()
+    excluded = _duration_tests()
     seeded = 0
     for path, rec in store.items():
         digest = _hash(path)
@@ -354,6 +392,11 @@ def _seed_from_store(state):
             continue
         if rec.get("env") != here:
             # a number measured on another browser, python or machine is not a number measured here
+            continue
+        if os.path.normpath(path) in excluded:
+            # A test that asserts a duration is never handed a cost measured elsewhere: the number would be
+            # its own subject. It is measured here, or marked unmeasurable here, and the gate line says so.
+            state.setdefault("not_inherited", []).append(path)
             continue
         have = (state.get("durations") or {}).get(path) or {}
         if have.get("hash") == digest and not have.get("placeholder"):
