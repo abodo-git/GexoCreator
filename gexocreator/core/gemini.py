@@ -380,6 +380,15 @@ def fit_scene_count(d: dict, n_scenes: int) -> dict:
     field on the form was a control that did nothing. The prompt still asks for n; this is the part
     that holds. Fewer scenes than asked are left alone, because inventing one is worse than a short
     script and the renderer already handles any count."""
+    # Measured 2026-12-18 on a five-scene Arabic run: the model answered with a JSON array instead of the object
+    # the prompt asked for, and d.get("scenes") on a list raised AttributeError out of the middle of the
+    # pipeline - the run stopped and the card said only "an error occurred". A bare array of scenes is the same
+    # information wrapped differently, so it is read as the scenes; anything else that is not an object is
+    # refused with a sentence saying what came back.
+    if isinstance(d, list):
+        d = {"scenes": d}
+    if not isinstance(d, dict):
+        raise GeminiError(f"the script came back as {type(d).__name__}, not JSON: {str(d)[:120]}")
     scenes = d.get("scenes")
     if isinstance(scenes, list) and n_scenes > 0 and len(scenes) > n_scenes:
         d["scenes"] = scenes[:n_scenes]
