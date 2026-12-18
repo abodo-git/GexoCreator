@@ -71,3 +71,32 @@ def resume_sentences(p, lang: str = "en", now: dt.datetime = None) -> list:
         return lines
     lines.append(t(lang, "try_again_now"))
     return lines
+
+
+STALE_AFTER_MINUTES = 45
+
+
+def progress_sentences(p, lang: str = "en", now: dt.datetime = None) -> list:
+    """Whether a run is going, finished, or stopped without finishing - said in one line, or not at all.
+
+    Measured 2026-12-18: a run was started, the tab closed 20 seconds later, and the run finished server-side;
+    coming back, the screen showed the previous project and nothing said a run was in progress or had finished.
+    A mark older than STALE_AFTER_MINUTES is not a run that is going - the app was killed, the machine slept -
+    and saying so is better than a half-written script with no explanation."""
+    from .i18n import t
+    mark = (getattr(p, "running_since", "") or "").strip()
+    if not mark or getattr(p, "stage", "") == "video":
+        return []
+    now = now or dt.datetime.now(dt.timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=dt.timezone.utc)
+    try:
+        started = dt.datetime.fromisoformat(mark)
+        if started.tzinfo is None:
+            started = started.replace(tzinfo=dt.timezone.utc)
+    except ValueError:
+        return [t(lang, "run_unfinished")]
+    age = (now - started).total_seconds() / 60.0
+    if age > STALE_AFTER_MINUTES:
+        return [t(lang, "run_unfinished")]
+    return [t(lang, "run_going").format(when=started.astimezone().strftime("%H:%M"))]

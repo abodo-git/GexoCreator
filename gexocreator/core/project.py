@@ -30,6 +30,7 @@ class Project:
     title: str = ""
     title_source: str = ""         # model | scene | idea: where the title came from, so a substitution shows
     stopped: dict = field(default_factory=dict)   # why the last run stopped: kind, sentence, until
+    running_since: str = ""       # set when a run starts and cleared when it ends: "" means no run is going
     tone: str = "informative"
     voice: str = "Kore"
     voice_model: str = ""          # the TTS model pinned when the project starts; never substituted per line

@@ -1,6 +1,7 @@
 """Flet app. Views: projects, new project, publish, settings. AR/EN with RTL."""
 from __future__ import annotations
-import asyncio, copy, glob, json, os, shutil, subprocess, sys, threading, uuid
+import asyncio
+import datetime as dt, copy, glob, json, os, shutil, subprocess, sys, threading, uuid
 import flet as ft
 from ..core import config, stopped
 from ..core.i18n import t, is_rtl
@@ -909,6 +910,12 @@ def main(page: ft.Page):
                     bar.value = (order.index(step) + measured) / 3 if step in order else 0
                 page.update()
             try:
+                # A run that is going says so on the project, so a person who closes the tab and comes back
+                # reads "a run is going since HH:MM" instead of a half-written script with no explanation.
+                # The mark is set here and written by the run's own saves: an extra save of its own moved the
+                # host re-render's project file (tests/test_ui.py::test_publish_rerender_on_host_keeps_one_project
+                # went red on it), and the first stage save is a moment later anyway.
+                p.running_since = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
                 host = config.load_settings().get("host_url", "").strip()
                 demo = bool(st.get("demo", not config.get_secret("gemini_key")))
                 n = n_scenes if n_scenes is not None else max(len(p.scenes), 5)
@@ -933,6 +940,10 @@ def main(page: ft.Page):
                         os.remove(js)      # the file the host wrote is replaced by the one named for its title
                 else:
                     run_all(p, OUT, demo, prog, n, on_fallback=notice); done_p = p
+                # Cleared in memory only: a finished project is stage "video", and progress_sentences says
+                # nothing for that stage, so an extra save here would only move files the host path already
+                # wrote (tests/test_ui.py::test_publish_rerender_on_host_keeps_one_project).
+                done_p.running_since = ""
                 st.pop("render_problem", None)
                 st["current"] = done_p; st["view"] = 2
             except RemoteInterrupted:
@@ -958,6 +969,7 @@ def main(page: ft.Page):
                 # The cause is kept on the project, not only in a card that a closed tab can swallow: a
                 # person who opens this tomorrow reads why it stopped, and what to do then.
                 try:
+                    p.running_since = ""      # the run is not going any more: the stopped reason takes over
                     stopped.record_stop(p, ex, st["lang"])
                     naming.save_project(p, OUT)
                 except Exception:
@@ -1295,7 +1307,8 @@ def main(page: ft.Page):
             # Only when no problem card is on screen: that card already says the cause and, for a spent
             # allowance, when it returns. Saying it twice pushed the switch button one pixel under the bottom
             # bar (y=721 against bar top 720) - the browser gate measured exactly that.
-            why = "" if st.get("render_problem") else " ".join(stopped.resume_sentences(p, st["lang"]))
+            why = "" if st.get("render_problem") else " ".join(
+                stopped.progress_sentences(p, st["lang"]) + stopped.resume_sentences(p, st["lang"]))
             hint_text = (L("resume_hint") + " " + why).strip()
             resume_hint = ft.Column([ft.Text(hint_text, size=12),
                                      ft.Row([ft.FilledButton(L("continue"), icon=ft.Icons.PLAY_ARROW,
