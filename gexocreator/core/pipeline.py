@@ -389,11 +389,24 @@ def run_all(p: Project, workdir: str, demo=False, progress=None, n_scenes=5, cac
             on_fallback=None) -> Project:
     """progress(step_name, fraction). Resumable: the stage the project reached is skipped, and voice
     comes back from cache_dir, so a retry after a failure or a restart does not start over."""
-    b = get_backend(demo, on_fallback, getattr(p, "text_model", ""))
+    # While the text ladder walks, the progress line moves with it. The script is one request, so there is no
+    # fraction of the work - but there is a fraction of the ladder, and that is real: measured 2026-12-18, the
+    # screen read "Writing script 0%" at 16s, 31s, 52s and 72s while three models were given up on, so a person
+    # could not tell a slow model from a stuck app. The banner still says which swap; the number says how far.
+    ladder = {"tried": 0}
+
+    def _ladder_progress(model, reason, nxt):
+        ladder["tried"] += 1
+        total = max(1, len(getattr(b, "text_models", None) or [1]))
+        if progress:
+            progress("script", min(0.9, ladder["tried"] / float(total)))
+        if on_fallback:
+            on_fallback(model, reason, nxt)
+
+    b = get_backend(demo, _ladder_progress, getattr(p, "text_model", ""))
+    if getattr(b, "on_fallback", None) is None:
+        b.on_fallback = _ladder_progress     # a backend built without the hook still reports its walk
     pr = (lambda step: (lambda f: progress and progress(step, f)))
-    # No fraction for the script stage: it is one request, so a number here could only ever be 0 and would
-    # sit there for the whole wait. Measured 2026-12-17: the screen read "Writing script 0% - 0% of the work"
-    # at forty seconds while the model underneath had already been swapped twice.
     if progress: progress("script", None)
     save = lambda: naming.save_project(p, workdir)
     if p.stage == "new":
