@@ -76,9 +76,15 @@ def measured(calls) -> list:
         if not isinstance(c, dict):
             continue
         thoughts = c.get("thoughtsTokenCount", 0) or 0
-        out.append({"kind": c.get("kind", ""), "model": c.get("model", ""),
-                    "tokens_in": c.get("promptTokenCount", 0) or 0,
-                    "tokens_out": (c.get("candidatesTokenCount", 0) or 0) + thoughts,
-                    "tokens_thinking": thoughts,
-                    "tokens_total": c.get("totalTokenCount", 0) or 0})
+        row = {"kind": c.get("kind", ""), "model": c.get("model", ""),
+               "tokens_in": c.get("promptTokenCount", 0) or 0,
+               "tokens_out": (c.get("candidatesTokenCount", 0) or 0) + thoughts,
+               "tokens_thinking": thoughts,
+               "tokens_total": c.get("totalTokenCount", 0) or 0}
+        # Measured 2026-12-18, live: the backend kept the call's seconds and this rebuild dropped them, so the
+        # project on disk had the model and the tokens and no time at all - the record looked fixed and still
+        # could not say where a run's minute went. A row without a measurement does not get a made-up one.
+        if "seconds" in c:
+            row["seconds"] = c["seconds"]
+        out.append(row)
     return out
