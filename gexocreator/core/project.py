@@ -19,6 +19,7 @@ class Scene:
     image_path: str = ""           # optional background picture (cover-fit, darkened)
     voice_model: str = ""          # which model actually voiced this line: "" until it is voiced
     draft_narration: str = ""      # the writer's own line, kept when the proofread pass changed it
+    silent_reason: str = ""       # set when this line has no words and nothing was voiced for it
 
 
 @dataclass

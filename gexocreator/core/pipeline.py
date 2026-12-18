@@ -173,6 +173,9 @@ def _voice_lines(p: Project, backend, workdir: str, cache_dir: str, save, progre
             # scene stays silent and the rest of the video is made.
             sc.duration = 0
             sc.audio_path = ""
+            # The record has to say it, or we have traded a crash for a silent scene nobody can account for.
+            sc.silent_reason = ("the writer returned no words for this line"
+                                + (f" ({p.text_model_used})" if getattr(p, "text_model_used", "") else ""))
             if save:
                 save()
             if progress:

@@ -48,3 +48,5 @@ def test_an_empty_line_is_not_asked_of_the_voice_api(tmp_path):
     stage_voice(p, b, str(tmp_path))
     assert b.asked == ["سطر أول", "سطر ثالث"], f"the voice API was asked to read: {b.asked!r}"
     assert p.scenes[1].duration == 0, f"the blank scene got a duration: {p.scenes[1].duration}"
+    assert getattr(p.scenes[1], "silent_reason", ""), (
+        "the blank scene is silent and the record does not say why - a silent scene nobody can account for")
