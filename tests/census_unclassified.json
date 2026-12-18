@@ -232,5 +232,23 @@
   "function": "shape",
   "call": "out.replace",
   "reason": "rewrites the shaped Arabic string"
+ },
+ {
+  "file": "gexocreator/core/stopped.py",
+  "function": "record_stop",
+  "call": "now.replace",
+  "reason": "str.replace on a datetime, not a filesystem write: it fills in a missing timezone (now.replace(tzinfo=...)) so the quota's end time can be compared with the clock"
+ },
+ {
+  "file": "gexocreator/core/stopped.py",
+  "function": "resume_sentences",
+  "call": "now.replace",
+  "reason": "str.replace on a datetime, not a filesystem write: it fills in a missing timezone (now.replace(tzinfo=...)) so the quota's end time can be compared with the clock"
+ },
+ {
+  "file": "gexocreator/core/stopped.py",
+  "function": "resume_sentences",
+  "call": "when.replace",
+  "reason": "str.replace on a datetime, not a filesystem write: it fills in a missing timezone (now.replace(tzinfo=...)) so the quota's end time can be compared with the clock"
  }
 ]
