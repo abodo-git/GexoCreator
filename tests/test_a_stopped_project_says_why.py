@@ -77,3 +77,21 @@ def test_an_arabic_stop_speaks_arabic():
 
 def test_a_project_that_never_stopped_gets_no_extra_lines():
     assert stopped.resume_sentences(Project(idea="x", lang="en"), "en", now=NOW) == []
+
+
+def test_a_quota_that_waiting_will_not_clear_does_not_say_try_again_now():
+    """Measured 2026-12-18 in the running app: the card said "Gemini's daily quota looks used up. Waiting will
+    not clear it: check the plan and billing on this key" and then, underneath, "Try again now." Two
+    sentences that contradict each other, and the second one is the one a person will follow."""
+    p = Project(idea="an idea", lang="en")
+    ex = QuotaError("HTTP 429: quota exceeded for this plan", limit=20, model="gemini-3.6-flash")
+    stopped.record_stop(p, ex, "en", now=NOW)
+    lines = stopped.resume_sentences(p, "en", now=NOW)
+    joined = " ".join(lines).lower()
+    assert "try again now" not in joined, f"the card contradicts its own cause: {lines!r}"
+
+
+def test_a_failure_that_might_clear_on_its_own_still_says_try_again_now():
+    p = Project(idea="an idea", lang="en")
+    stopped.record_stop(p, RuntimeError("connection reset by peer"), "en", now=NOW)
+    assert "try again now" in " ".join(stopped.resume_sentences(p, "en", now=NOW)).lower()

@@ -64,5 +64,10 @@ def resume_sentences(p, lang: str = "en", now: dt.datetime = None) -> list:
             if got.get("until_spoken"):
                 lines.append(t(lang, "try_again_after").format(when=got["until_spoken"]))
             return lines
+    if got.get("kind") == "quota":
+        # A quota the plan will not clear on its own: the cause sentence already says to check the plan and
+        # billing and press Retry once it resets. Adding "try again now" contradicted it in the running app on
+        # 2026-12-18, and it is the second sentence a person follows.
+        return lines
     lines.append(t(lang, "try_again_now"))
     return lines
