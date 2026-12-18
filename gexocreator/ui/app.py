@@ -1289,8 +1289,15 @@ def main(page: ft.Page):
             # "توقف قبل الفيديو" فوق تشغيل جارٍ وزرها حي يبدأ تشغيلاً ثانياً للمشروع نفسه - تشغيلان
             # يكتبان الملف ذاته. قيس 2026-12-14 على 360: "Writing script 0%" وتحته البطاقة وزرها.
             # وشريط التقدم يبقى ظاهراً: هو الشيء الوحيد الذي يحتاجه الشخص بعد الضغط.
-            why = [ft.Text(line, size=12) for line in stopped.resume_sentences(p, st["lang"])]
-            resume_hint = ft.Column([ft.Text(L("resume_hint"), size=12)] + why + [
+            # The cause and the action go into the same Text, not into new rows: the browser gate caught two
+            # extra rows pushing the text-switch button under the bottom bar on a 430-wide screen ("the switch
+            # button is under the bottom bar: y=767 h=32, bar top 720"). Same number of controls, same height.
+            # Only when no problem card is on screen: that card already says the cause and, for a spent
+            # allowance, when it returns. Saying it twice pushed the switch button one pixel under the bottom
+            # bar (y=721 against bar top 720) - the browser gate measured exactly that.
+            why = "" if st.get("render_problem") else " ".join(stopped.resume_sentences(p, st["lang"]))
+            hint_text = (L("resume_hint") + " " + why).strip()
+            resume_hint = ft.Column([ft.Text(hint_text, size=12),
                                      ft.Row([ft.FilledButton(L("continue"), icon=ft.Icons.PLAY_ARROW,
                                                              on_click=lambda e: (_hide_then(resume_hint),
                                                                                  run_project(p, pbar, pstatus)))],
