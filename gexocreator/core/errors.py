@@ -8,6 +8,7 @@ from .i18n import t
 
 ERR = {
     "en": {"nokey": "No Gemini API key yet. Add one in Settings, or turn on Demo mode to try the app without one.",
+           "bad_request": "Gemini refused the request itself, so pressing Retry changes nothing. Its own words: {why}. The project is kept - open it and press Continue once the script is fixed.",
            "key": "The Gemini API key was rejected. Check it in Settings, then press Retry - the run carries on from the last finished scene.",
            "quota_wait": "Gemini is rate limiting this key. It asks for a {seconds} second wait, then press Retry - the scenes already voiced are kept.",
            "switch_lead": "Would switch to",
@@ -39,6 +40,7 @@ ERR = {
            "video": "This project has no video yet. Render it first.",
            "other": "Something went wrong"},
     "ar": {"nokey": "لا يوجد مفتاح Gemini بعد. أضفه في الإعدادات أو شغّل الوضع التجريبي لتجربة التطبيق بدونه.",
+           "bad_request": "رفض Gemini الطلب نفسه، فالضغط على إعادة المحاولة لن يغيّر شيئاً. بكلماته: {why}. المشروع محفوظ - افتحه واضغط متابعة بعد إصلاح النص.",
            "key": "تم رفض مفتاح Gemini. راجعه في الإعدادات ثم اضغط إعادة المحاولة، وتكمل من آخر مشهد جاهز.",
            "quota_wait": "Gemini يحدّ من سرعة الطلبات لهذا المفتاح. يطلب الانتظار {seconds} ثانية ثم اضغط إعادة المحاولة، والمشاهد التي سُجل صوتها محفوظة.",
            "switch_known": "التحويل الكامل للمشروع إلى {model} يعيد تسجيل كل سطر: {n} طلبات. آخر مرة رفض فيها {model} قال إن حده {cap} في اليوم.",
@@ -91,6 +93,10 @@ def classify(exc) -> str:
         return "quota_wait"
     if "HTTP 429" in s or "quota" in low or "rate limit" in low:
         return "quota"
+    if "HTTP 400" in s or "invalid_argument" in low:
+        # Measured 2026-12-18: the voice call answered HTTP 400 "Input string cannot be empty", and the card
+        # said only "an error occurred" because no kind matched a request the API refused on its content.
+        return "bad_request"
     if "HTTP 503" in s or "HTTP 500" in s or "timed out" in s:
         return "busy"
     if "network" in low or "connection" in low or "getaddrinfo" in low or "urlopen" in low:
@@ -213,6 +219,11 @@ def friendly(exc, lang="en") -> str:
         if when:
             return _with_cap(ERR.get(lang, ERR["en"])["quota_reset"].format(when=when), exc, lang)
         msg = msg.format(seconds=int(round(exc.retry_after)))
+    if k == "bad_request":
+        # The one kind whose sentence carries the API's own words: a refusal about the content is the only
+        # place those words say something the person can act on ("Input string cannot be empty").
+        why = " ".join(str(exc).split())[:200]
+        msg = msg.format(why=why)
     if k in ("quota", "quota_wait"):
         msg = _with_cap(msg, exc, lang)
     # The card never carries the exception's own words. Measured on the browser gate: an internal
