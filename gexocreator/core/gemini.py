@@ -198,7 +198,7 @@ def write_wav(path: str, pcm: bytes, rate: int = SAMPLE_RATE) -> float:
 
 SCRIPT_PROMPT = """You write short explainer video scripts. Topic: {idea}
 Language of all text: {lang_name}. Tone: {tone}. Return ONLY JSON:
-{{"title": str, "caption": str (social post caption, 1-2 sentences), "hashtags": [str, ...5],{hook_field}
+{{"title": str (a real title, max 8 words: never the topic repeated back verbatim), "caption": str (social post caption, 1-2 sentences), "hashtags": [str, ...5],{hook_field}
  "scenes": [{{"title": str (max 6 words), "narration": str (1-3 sentences, spoken), "bullets": [str, ...0-3 short]}}, ...{n} scenes]}}{hook_rules}{note}"""
 
 HOOK_FIELD = '\n "hook": str (the opening line, see the hook rules),'

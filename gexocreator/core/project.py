@@ -27,6 +27,7 @@ class Project:
     idea: str = ""
     lang: str = "en"               # content language: en | ar
     title: str = ""
+    title_source: str = ""         # model | scene | idea: where the title came from, so a substitution shows
     tone: str = "informative"
     voice: str = "Kore"
     voice_model: str = ""          # the TTS model pinned when the project starts; never substituted per line

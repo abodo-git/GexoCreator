@@ -94,7 +94,16 @@ def stage_script(p: Project, backend, n_scenes=5) -> Project:
             else:
                 d = _repair_hook(d)
         p.hook = (d.get("hook") or "").strip()
-    p.title = d.get("title") or p.idea
+    # A title that came back empty used to become the person's own sentence, silently. Measured 2026-12-18:
+    # `or p.idea` is exactly how "the title is the idea typed back" happens, and nothing recorded that the
+    # model wrote no title. An empty title now falls back to the first scene's title (short, and written by the
+    # model), and only then to the idea - with the record saying which of the three it was.
+    written = (d.get("title") or "").strip()
+    if written:
+        p.title, p.title_source = written, "model"
+    else:
+        first_scene = ((d.get("scenes") or [{}])[0].get("title") or "").strip()
+        p.title, p.title_source = (first_scene, "scene") if first_scene else (p.idea, "idea")
     p.caption_text = d.get("caption", "")
     p.hashtags = ["#" + h.strip().lstrip("#").replace(" ", "_") for h in d.get("hashtags", []) if h and h.strip()]
     p.scenes = [Scene(title=s.get("title", ""), narration=s.get("narration", ""), bullets=list(s.get("bullets", []))[:3],
