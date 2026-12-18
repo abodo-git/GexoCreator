@@ -2,7 +2,7 @@
 from __future__ import annotations
 import asyncio, copy, glob, json, os, shutil, subprocess, sys, threading, uuid
 import flet as ft
-from ..core import config
+from ..core import config, stopped
 from ..core.i18n import t, is_rtl
 from ..core.errors import classify, fallback_notice, friendly, switch_offer, text_dead_end, text_switch_offer
 from ..core.project import Project, Scene
@@ -955,6 +955,13 @@ def main(page: ft.Page):
                 avail = config.load_settings().get("text_ok") or None
                 toffer = text_switch_offer(ex, caps, st["lang"], lines_now=len(p.scenes or []),
                                           available=avail)
+                # The cause is kept on the project, not only in a card that a closed tab can swallow: a
+                # person who opens this tomorrow reads why it stopped, and what to do then.
+                try:
+                    stopped.record_stop(p, ex, st["lang"])
+                    naming.save_project(p, OUT)
+                except Exception:
+                    pass        # a project that cannot be saved still shows its card
                 st["render_problem"] = {"kind": "error", "text": friendly(ex, st["lang"]), "project": p,
                                         # صوت انتهى حده اليوم لا يُعاد أيضاً: الحارس يرفض قبل أي طلب،
                                         # فالزر يعيد البطاقة نفسها ولا يفعل شيئاً
@@ -1282,7 +1289,8 @@ def main(page: ft.Page):
             # "توقف قبل الفيديو" فوق تشغيل جارٍ وزرها حي يبدأ تشغيلاً ثانياً للمشروع نفسه - تشغيلان
             # يكتبان الملف ذاته. قيس 2026-12-14 على 360: "Writing script 0%" وتحته البطاقة وزرها.
             # وشريط التقدم يبقى ظاهراً: هو الشيء الوحيد الذي يحتاجه الشخص بعد الضغط.
-            resume_hint = ft.Column([ft.Text(L("resume_hint"), size=12),
+            why = [ft.Text(line, size=12) for line in stopped.resume_sentences(p, st["lang"])]
+            resume_hint = ft.Column([ft.Text(L("resume_hint"), size=12)] + why + [
                                      ft.Row([ft.FilledButton(L("continue"), icon=ft.Icons.PLAY_ARROW,
                                                              on_click=lambda e: (_hide_then(resume_hint),
                                                                                  run_project(p, pbar, pstatus)))],
