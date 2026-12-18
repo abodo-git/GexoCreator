@@ -363,6 +363,30 @@ def list_projects():
 PAUSES = ["0", "0.5", "1", "2", "3"]
 
 
+def scroll_later(page, scroller, to_end: bool, delay: float = 0.35) -> bool:
+    """Ask a live page to scroll a card into view; a page that has gone away costs only the scroll.
+
+    Measured 2026-12-18: a five-scene run hit the voice quota, the app tried to show its problem card, and the
+    card crashed inside page.run_task - "'NoneType' object has no attribute 'loop'" - because the browser had
+    been closed. The run stopped, the project sat at stage "script", and the app showed nothing at all. The
+    card is the point; scrolling it into view is a nicety, so it is the only thing allowed to fail."""
+    if not hasattr(scroller, "scroll_to") or not hasattr(page, "run_task"):
+        return False
+
+    async def later():
+        await asyncio.sleep(delay)
+        try:
+            await scroller.scroll_to(offset=-1 if to_end else 0, duration=300)
+        except Exception:
+            pass
+
+    try:
+        page.run_task(later)
+        return True
+    except Exception:
+        return False        # a card that cannot be scrolled is still a card that has to be shown
+
+
 def main(page: ft.Page):
     st = {"lang": config.load_settings().get("ui_lang", "en"), "view": 0, "current": None, "busy": False}
     st["settings_reset"] = config.take_reset_notice()
@@ -1051,17 +1075,7 @@ def main(page: ft.Page):
         داخلها، وإلا صار الفشل انحشاراً على بُعد تمريرة واحدة. عمود النموذج الجديد بطاقته آخر عناصره،
         فالنهاية هي موضعه؛ وعمود المشروع بطاقته بعد العنوان، فأوله هو موضعه. والتمرير مهمة لا سطر، لأن
         scroll_to بعد update مباشرة يُسقَط."""
-        if not hasattr(scroller, "scroll_to") or not hasattr(page, "run_task"):
-            return
-
-        async def later():
-            await asyncio.sleep(0.35)
-            try:
-                await scroller.scroll_to(offset=-1 if to_end else 0, duration=300)
-            except Exception:
-                pass
-
-        page.run_task(later)
+        scroll_later(page, scroller, to_end)
 
     def named(control, label, shown, text=None):
         """A dropdown Flet puts no semantics node on is unreachable for a screen reader and unpressable for
