@@ -470,6 +470,32 @@ class GeminiBackend:
         # moment and were gone. Every call is kept: this list is what the record prices.
         self.usage_calls.append(dict(self.last_usage))
 
+    def line_again(self, p, i: int) -> str:
+        """Ask the writer once more for one scene's narration, after it came back blank.
+
+        One request, one line, the same tone and language: a blank narration is usually a bad roll rather than a
+        refusal, and one retry is cheaper than a scene a person sees in the video and cannot hear."""
+        sc = p.scenes[i]
+        ask = (f"Write only the narration for one scene of a short video, in {'Arabic' if p.lang == 'ar' else 'English'}, "
+               f"tone: {p.tone or 'informative'}. The scene is titled \"{sc.title}\" and its points are: "
+               + "; ".join(sc.bullets or []) + ". One or two sentences, plain prose, no headings, no quotes.")
+        models, _ = self._models()
+        said, attempts = {}, []
+
+        def call(m):
+            r = _post(m, self.key, {"contents": [{"parts": [{"text": ask}]}]})
+            said["model"] = m
+            said["usage"] = r
+            return r
+
+        r = _first_ok(models, call, attempts=attempts, notice=self._notice)
+        self._remember("line_again", said.get("model", ""), said.get("usage") or {})
+        self._keep_attempts(attempts)
+        try:
+            return (r["candidates"][0]["content"]["parts"][0]["text"] or "").strip()
+        except (KeyError, IndexError) as e:
+            raise GeminiError(f"bad line response: {e}")
+
     def script(self, idea: str, lang: str, tone: str, n_scenes: int = 5, hook: bool = False, note: str = "") -> dict:
         prompt = build_script_prompt(idea, lang, tone, n_scenes, hook, note)
         text_models, _ = self._models()

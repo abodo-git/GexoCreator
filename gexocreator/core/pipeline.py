@@ -167,6 +167,19 @@ def _voice_lines(p: Project, backend, workdir: str, cache_dir: str, save, progre
     for i, sc in enumerate(p.scenes):
         out = naming.scene_audio(p, workdir, i)
         if not (sc.narration or "").strip():
+            # A blank line is usually a bad roll, not a refusal: ask the writer once more for that one line
+            # before accepting silence. One extra request is cheap next to a scene a person sees and cannot
+            # hear (the parent's call, 2026-12-18).
+            again = getattr(backend, "line_again", None)
+            if again is not None:
+                try:
+                    more = (again(p, i) or "").strip()
+                except Exception:
+                    more = ""
+                if more:
+                    sc.narration = more
+                    sc.silent_reason = ""
+        if not (sc.narration or "").strip():
             # Measured 2026-12-18 on a five-scene Arabic run: the model returned a scene with no words, the voice
             # stage asked the API to read "", and it answered HTTP 400 "Input string cannot be empty" - the run
             # stopped and the card said only "an error occurred". A blank line owes no request and no money; the
@@ -174,7 +187,7 @@ def _voice_lines(p: Project, backend, workdir: str, cache_dir: str, save, progre
             sc.duration = 0
             sc.audio_path = ""
             # The record has to say it, or we have traded a crash for a silent scene nobody can account for.
-            sc.silent_reason = ("the writer returned no words for this line"
+            sc.silent_reason = ("the writer returned no words for this line, and a second ask came back empty"
                                 + (f" ({p.text_model_used})" if getattr(p, "text_model_used", "") else ""))
             if save:
                 save()
