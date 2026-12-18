@@ -166,6 +166,18 @@ def _tts_with_pause(backend, text: str, voice: str, out: str, tries: int = MINUT
 def _voice_lines(p: Project, backend, workdir: str, cache_dir: str, save, progress, tag: str) -> None:
     for i, sc in enumerate(p.scenes):
         out = naming.scene_audio(p, workdir, i)
+        if not (sc.narration or "").strip():
+            # Measured 2026-12-18 on a five-scene Arabic run: the model returned a scene with no words, the voice
+            # stage asked the API to read "", and it answered HTTP 400 "Input string cannot be empty" - the run
+            # stopped and the card said only "an error occurred". A blank line owes no request and no money; the
+            # scene stays silent and the rest of the video is made.
+            sc.duration = 0
+            sc.audio_path = ""
+            if save:
+                save()
+            if progress:
+                progress((i + 1) / len(p.scenes))
+            continue
         key = os.path.join(cache_dir, hashlib.sha1(f"{tag}|{sc.narration}".encode()).hexdigest() + ".wav") if cache_dir else ""
         if key and os.path.exists(key):
             atomic.copy(key, out)
