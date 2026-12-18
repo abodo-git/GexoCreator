@@ -463,9 +463,18 @@ class GeminiBackend:
         if ok:
             self.last_usage["wall_s"] = ok[-1]["wall"]
 
-    def _remember(self, kind: str, model: str, r: dict) -> None:
-        """What the call cost, from the response itself: the API returns token counts and no price."""
+    def _remember(self, kind: str, model: str, r: dict, attempts=None) -> None:
+        """What the call cost, from the response itself: the API returns token counts and no price.
+
+        Measured 2026-12-18: the record named the model of every call and timed none of them, so the app could
+        not say where a run's first minute went - I had to time the ladder from outside to answer a question
+        about the app's own speed. The walk already times every attempt it makes (`wall`), so the seconds kept
+        here are that measurement, taken at the call, not a second one taken afterwards."""
         self.last_usage = {"kind": kind, "model": model, **(r.get("usageMetadata") or {})}
+        if attempts:
+            ok = [a for a in attempts if a.get("ok")]
+            if ok:
+                self.last_usage["seconds"] = ok[-1].get("wall")
         # The last call used to overwrite the one before it, so the tokens a person paid for existed for a
         # moment and were gone. Every call is kept: this list is what the record prices.
         self.usage_calls.append(dict(self.last_usage))
@@ -489,7 +498,7 @@ class GeminiBackend:
             return r
 
         r = _first_ok(models, call, attempts=attempts, notice=self._notice)
-        self._remember("line_again", said.get("model", ""), said.get("usage") or {})
+        self._remember("line_again", said.get("model", ""), said.get("usage") or {}, attempts)
         self._keep_attempts(attempts)
         try:
             return (r["candidates"][0]["content"]["parts"][0]["text"] or "").strip()
@@ -511,7 +520,7 @@ class GeminiBackend:
             return r
 
         r = _first_ok(text_models, call, attempts=attempts, notice=self._notice)
-        self._remember("script", said.get("model", ""), said.get("usage") or {})
+        self._remember("script", said.get("model", ""), said.get("usage") or {}, attempts)
         self._keep_attempts(attempts)
         try:
             txt = r["candidates"][0]["content"]["parts"][0]["text"]
@@ -539,7 +548,7 @@ class GeminiBackend:
 
         attempts = []
         r = _first_ok(text_models, call, attempts=attempts, notice=self._notice)
-        self._remember("proofread", said.get("model", ""), said.get("usage") or {})
+        self._remember("proofread", said.get("model", ""), said.get("usage") or {}, attempts)
         self._keep_attempts(attempts)
         try:
             txt = r["candidates"][0]["content"]["parts"][0]["text"]
@@ -566,7 +575,7 @@ class GeminiBackend:
         # how two narrators ended up in one video, and retrying a spent daily quota just waits for nothing.
         r = call(self._pinned_voice) if self._pinned_voice else _first_ok(
             tts_models, call, attempts=attempts, notice=self._notice)
-        self._remember("tts", said.get("model", ""), said.get("usage") or {})
+        self._remember("tts", said.get("model", ""), said.get("usage") or {}, attempts)
         self._keep_attempts(attempts)
         try:
             parts = r["candidates"][0]["content"]["parts"]
