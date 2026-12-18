@@ -2553,11 +2553,11 @@ prints - a generated table that nothing checks drifts exactly like a hand-writte
 were true then and neither is now.
 
 <!-- census:start -->
-71 write sites in 15 files, 26 with a local try, 1 inside a `finally`.
+72 write sites in 15 files, 26 with a local try, 1 inside a `finally`.
 
 | file | sites | local try | in a finally | what it writes |
 |---|---|---|---|---|
-| gexocreator/core/pipeline.py | 14 | 4 | 0 | `atomic.copy`, `os.makedirs`, `os.remove`, `os.replace`, `save`, `wave.open` |
+| gexocreator/core/pipeline.py | 15 | 4 | 0 | `atomic.copy`, `os.makedirs`, `os.remove`, `os.replace`, `save`, `wave.open` |
 | gexocreator/ui/app.py | 9 | 8 | 0 | `Image.open`, `d.save`, `im.save`, `os.makedirs`, `os.remove` |
 | gexocreator/core/atomic.py | 8 | 3 | 0 | `json.dump`, `open`, `os.makedirs`, `os.open`, `os.remove`, `os.replace` |
 | gexocreator/publish/export.py | 8 | 1 | 0 | `atomic.copy`, `atomic.write_json`, `atomic.write_text`, `os.makedirs`, `os.remove` |
