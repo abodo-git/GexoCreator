@@ -250,5 +250,17 @@
   "function": "resume_sentences",
   "call": "when.replace",
   "reason": "str.replace on a datetime, not a filesystem write: it fills in a missing timezone (now.replace(tzinfo=...)) so the quota's end time can be compared with the clock"
+ },
+ {
+  "file": "gexocreator/core/stopped.py",
+  "function": "progress_sentences",
+  "call": "now.replace",
+  "reason": "str.replace on a datetime, not a filesystem write: it fills in a missing timezone (now.replace(tzinfo=...)) so a run's start time can be compared with the clock"
+ },
+ {
+  "file": "gexocreator/core/stopped.py",
+  "function": "progress_sentences",
+  "call": "started.replace",
+  "reason": "str.replace on a datetime, not a filesystem write: it fills in a missing timezone (now.replace(tzinfo=...)) so a run's start time can be compared with the clock"
  }
 ]
