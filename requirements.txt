@@ -1,6 +1,11 @@
-flet>=0.28
-Pillow>=10
-numpy>=1.24
-arabic-reshaper>=3.0
-python-bidi>=0.4.2
-pytest>=8
+# Pinned to the versions the local gates actually ran against on 2026-12-19 (python 3.10.12, Ubuntu sandbox).
+# They were floors before ("flet>=0.28"), which is not a release: flet 0.28 and the flet 1.1.4 the gates run on
+# have different APIs (the code's own comments record one: Dropdown's event is on_select in 1.1.4 and the
+# on_change that 0.x documented is a plain attribute nothing calls), so a fresh install could have installed a
+# library the app was never tested with.
+flet==1.1.4
+Pillow==12.3.0
+numpy==2.2.6
+arabic-reshaper==3.1.0
+python-bidi==0.6.12
+pytest==9.2.0
