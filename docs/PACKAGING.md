@@ -20,11 +20,16 @@ Python 3.12, ffmpeg installed the way step 2 installs it, the requirements line,
 leave an mp4 above a size floor and pass ffprobe, and finally the app started with `--web` which has to answer on
 its port. It is wired to run on every push to main, under Actions, named "windows first run".
 
-**It has not produced a green run yet, and the reason is not the job.** Measured 2026-12-16: the first attempt
-(e417efe) failed in three seconds with no runner assigned and no log written, and every other workflow run on this
-repository - 40 of them, back to 2026-12-14 - failed the same way, so nothing on this account has been executing
-GitHub Actions at all. Until a run completes, treat this paragraph as the promise it is and the local run above as
-the proof: the app does make a video, and the Windows path is the part still unverified.
+**It runs, and it is green.** Measured 2026-12-19: the job executes on windows-latest and passed on
+2026-12-19 for a1d8ba4 (run 50492775238), after a first run (09dcaae, run 50474377598) failed and found a real
+defect - the app could not save a project on Windows at all, because `atomic._sync` flushed a read-only handle
+and Windows refuses that; it is fixed in 94a5f09. Jobs have been executing on this repository since at least
+2026-12-18. Earlier notes here said no runner had ever been assigned, which was true when it was written on
+2026-12-16 and is not true now.
+
+The Windows package is also built by CI rather than by hand: `.github/workflows/build-windows.yml` is dispatched
+from the Actions tab (or by the API) and produces `GexoCreator-<version>-windows.zip`, printing its size and
+sha256 in the run's log. That is the file a release carries.
 
 What the job cannot cover even when it runs: the double-click itself (the .bat wrapper) and the window opening on a
 desktop - the job drives the same commands and the same app, not a mouse.

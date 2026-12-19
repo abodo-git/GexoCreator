@@ -38,7 +38,7 @@ jobs:
       - name: flet build windows
         run: flet build windows --project GexoCreator --product GexoCreator --build-version ${{ env.VERSION }} --yes
 
-      - name: what came out, with its size and sha256
+      - name: the zip a release would carry, its size and its sha256
         shell: pwsh
         run: |
           # A PowerShell pipeline's status is its last cmdlet's, the same trap bash has: Stop makes a failed
@@ -46,22 +46,30 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $dir = "build\windows"
           if (-not (Test-Path $dir)) { throw "no build\windows directory: the build produced nothing" }
-          Get-ChildItem -Recurse $dir | Where-Object { -not $_.PSIsContainer } |
-            Select-Object FullName, Length | Sort-Object Length -Descending | Select-Object -First 15 | Format-Table -AutoSize
-          # The app's own file, by name, not the first .exe found: the first version of this step hashed
-          # site-packages\bin\f2py.exe, a numpy helper, and printed its sha256 as if it were the artifact's.
+          # The app's own file, by name, not the first .exe found: an earlier version of this step hashed
+          # site-packages\bin\f2py.exe, a numpy helper of 108 KB, and printed it as if it were the artifact's.
           $exe = Join-Path $dir "GexoCreator.exe"
           if (-not (Test-Path $exe)) { throw "no GexoCreator.exe in $dir - the build finished but the app file is not there" }
-          $total = (Get-ChildItem -Recurse $dir | Measure-Object -Property Length -Sum).Sum
+          $total = (Get-ChildItem -Recurse $dir -File | Measure-Object -Property Length -Sum).Sum
           Write-Host "app file: $exe  size: $((Get-Item $exe).Length) bytes"
           Write-Host "bundle: $dir  size: $total bytes  files: $((Get-ChildItem -Recurse $dir -File).Count)"
-          Write-Host "sha256 of the app file: $((Get-FileHash $exe -Algorithm SHA256).Hash)"
-          Write-Host "note: the artifact a release carries is the uploaded zip of the whole bundle; its sha256 is the"
-          Write-Host "one to quote, and it is printed by whoever downloads it, because the zip is made by the uploader."
+
+          # The zip is made here, not by the uploader, so the hash printed below is the hash of the exact file
+          # the release would carry. Hashed twice and compared, because a release note quotes this number.
+          $zip = "GexoCreator-${{ env.VERSION }}-windows.zip"
+          if (Test-Path $zip) { Remove-Item $zip }
+          Compress-Archive -Path (Join-Path $dir "*") -DestinationPath $zip -CompressionLevel Optimal
+          $first = (Get-FileHash $zip -Algorithm SHA256).Hash
+          $second = (Get-FileHash $zip -Algorithm SHA256).Hash
+          if ($first -ne $second) { throw "the two hashes of $zip disagree: $first vs $second" }
+          Write-Host "artifact: $zip  size: $((Get-Item $zip).Length) bytes"
+          Write-Host "sha256: $first  (computed twice, both agree)"
+          "ARTIFACT=$zip" >> $env:GITHUB_ENV
+          "SHA256=$first" >> $env:GITHUB_ENV
 
       - uses: actions/upload-artifact@v4
         with:
           name: GexoCreator-windows-${{ env.VERSION }}
-          path: build/windows
+          path: ${{ env.ARTIFACT }}
           if-no-files-found: error
           retention-days: 14
