@@ -30,6 +30,7 @@ jobs:
       - name: the version being built, from the code
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           $v = python -c "import gexocreator; print(gexocreator.__version__)"
           "VERSION=$v" >> $env:GITHUB_ENV
           Write-Host "building $v"
@@ -40,6 +41,9 @@ jobs:
       - name: what came out, with its size and sha256
         shell: pwsh
         run: |
+          # A PowerShell pipeline's status is its last cmdlet's, the same trap bash has: Stop makes a failed
+          # command end the step instead of flowing on as a value.
+          $ErrorActionPreference = 'Stop'
           $dir = "build\windows"
           if (-not (Test-Path $dir)) { throw "no build\windows directory: the build produced nothing" }
           Get-ChildItem -Recurse $dir | Where-Object { -not $_.PSIsContainer } |

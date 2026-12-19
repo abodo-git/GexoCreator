@@ -17,8 +17,34 @@ def pipes(script: str) -> bool:
     return bool(re.search(r"(?<!\|)\|(?!\|)", script))
 
 
+POWERSHELL_STOP = "$ErrorActionPreference = 'Stop'"
+
+
+POWERSHELL_ONLY = re.compile(r"\$env:|\$LASTEXITCODE|\b(Get-ChildItem|Test-Path|Select-Object|Format-Table|"
+                            r"ForEach-Object|Where-Object|Write-Host|New-Item|Copy-Item)\b")
+
+
+def looks_like_powershell(script: str) -> bool:
+    """A PowerShell step is recognised by constructs bash does not have, not by the workflow's `shell:` key:
+    this reader does not parse YAML. `$f` and `$(...)` are not evidence - bash scripts here use them too, and
+    the first attempt at this classified three bash steps as PowerShell and failed them for the wrong reason."""
+    if "set -o pipefail" in script or re.search(r"^\s*set -e", script, re.M):
+        return False
+    return bool(POWERSHELL_ONLY.search(script))
+
+
 def missing_pipefail(script: str) -> bool:
-    return pipes(script) and "pipefail" not in script
+    """A pipeline whose status is the last command's hides a failure - in either shell.
+
+    bash fixes it with `set -o pipefail`; PowerShell, where a pipeline's status is the last cmdlet's too, fixes
+    it with `$ErrorActionPreference = 'Stop'`, which turns a failed command into a terminating one instead of a
+    value that flows on. Both are accepted, and neither is accepted for the other's shell: a pwsh step with
+    `pipefail` in it would be a comment, not a setting."""
+    if not pipes(script):
+        return False
+    if looks_like_powershell(script):
+        return POWERSHELL_STOP not in script and "ErrorActionPreference" not in script
+    return "pipefail" not in script
 
 
 def run_blocks(path):
