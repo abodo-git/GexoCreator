@@ -19,7 +19,10 @@
 set -o pipefail
 
 say() { printf '%s\n' "$*" >&2; }
-VAULT=${GEXO_VAULT:-/home/sandbox/.vault/github-token-abodo-git-cf9c87}
+# The token this reads was revoked on 2026-12-19 and the vault item now named "GitHub token (abodo-git)"
+# holds that dead value; the replacement item is the one that works, so the default points at it. The old
+# path stays readable through GEXO_VAULT for the refusal test, which supplies its own vault.
+VAULT=${GEXO_VAULT:-/home/sandbox/.vault/github-token-abodo-git-replacement-9ad183}
 askpass=""
 
 # The token does not outlive this command on ANY path. The wipe used to sit at the end of the script, so a

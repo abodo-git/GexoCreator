@@ -64,8 +64,8 @@ Step 2, workspace box, one command, so nothing outlives it:
 cd /home/sandbox/gexo/GexoCreator && set -o pipefail && cat > /tmp/askpass.sh <<'SH'
 #!/bin/sh
 case "$1" in
-  *Username*) cat /home/sandbox/.vault/github-token-abodo-git-cf9c87/username ;;
-  *Password*) cat /home/sandbox/.vault/github-token-abodo-git-cf9c87/password ;;
+  *Username*) cat /home/sandbox/.vault/github-token-abodo-git-replacement-9ad183/username ;;
+  *Password*) cat /home/sandbox/.vault/github-token-abodo-git-replacement-9ad183/password ;;
 esac
 SH
 chmod 700 /tmp/askpass.sh
