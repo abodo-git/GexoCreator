@@ -1,7 +1,7 @@
-# GexoCreator 0.9.0 - release notes (draft)
+# GexoCreator 0.9.0 - release notes
 
-This is a draft for the first release. It is not published, and the version number is a proposal: 0.9.0, not
-1.0.0, because four things are known to be imperfect and are listed below in plain words rather than buried.
+This is the first release. The version number is 0.9.0, not 1.0.0, because four things are known to be
+imperfect and are listed below in plain words rather than buried.
 
 ## What it is
 
@@ -47,10 +47,15 @@ These are recorded here so nobody meets them as a surprise. None of them stops a
 
 ## What has not been proven
 
-- **No packaged build has ever been made.** The app has only ever run from source. The build commands are in
-  docs/PACKAGING.md and docs/RELEASE_CHECKLIST.md; none has been run.
-- **No automated build has ever run.** GitHub Actions has not executed a single job on this account, so nothing
-  here is verified by CI - every claim in these notes comes from a local run or a local test suite.
+- **No packaged build has ever been opened.** The Windows file attached to this release was made by the build
+  workflow (.github/workflows/build-windows.yml) on a GitHub-hosted Windows runner; the first run of that
+  workflow to finish was on 2026-12-19. Its size and sha256 are printed by the run that made it, and are the
+  attached asset's own. Nobody has run the packaged app on a real Windows machine: the window opening, the key
+  field saving, a five-scene video reaching play, and the Arabic screens reading right to left are all
+  unmeasured in packaged form.
+- **The app's behaviour is tested locally, not in CI.** The unit and browser suites run on this development
+  machine, and every claim above about how the app behaves comes from those suites and from live runs with a
+  real key. CI builds the package; it does not run those suites.
 - **The Windows double-click path is documented, not measured.** run.bat is the same two commands the tests run,
   but no one has double-clicked it on a clean Windows machine.
 

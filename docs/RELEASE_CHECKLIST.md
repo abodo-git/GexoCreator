@@ -1,6 +1,7 @@
-# Release checklist - GexoCreator 0.9.0 (draft)
+# Release checklist - GexoCreator 0.9.0
 
-Everything here is preparation. No tag has been made, no release published, no package built.
+The Windows package is made by the build workflow. The tag and the release are made by hand, from this
+checklist. No Android package and no iOS package has been built.
 
 ## Before anything is built
 
@@ -11,19 +12,21 @@ Everything here is preparation. No tag has been made, no release published, no p
    `python3 tools/units.py run --browser`, each reported only when it prints "the whole suite".
 4. The known limitations in docs/RELEASE_NOTES.md are in the release text, in the same plain words.
 
-## The blocker: there is no automated build path
+## The build path: a workflow, not a hand build
 
-GitHub Actions has never run a job on this repository - not a failing job, no job: no runner was ever assigned,
-for any workflow, since the first attempt on 2026-12-14. The workflows are correct as far as local checking goes
-(`tools/check_workflows.py`), but nothing executes them. In that state:
+The Windows package comes from `.github/workflows/build-windows.yml`, dispatched by hand. GitHub Actions does run
+on this repository: the first run of that workflow to finish was on 2026-12-19 and produced
+`GexoCreator-0.9.0-windows.zip` as a workflow artifact. Earlier notes in this file said no runner had ever been
+assigned; that was wrong, and this section replaces them as of 2026-12-19. What that leaves:
 
-- Nothing here can be verified by CI. Every claim about the app comes from the local suites and from live runs.
-- A build produced by a workflow cannot happen, so the only route to an installable file is a build made by hand
-  on a machine that can make it.
-- **A local build on a clean Windows machine is the only route left for a Windows release.** Android has a second
-  route (a Linux machine with the Android SDK and a JDK), but it still needs the owner's signing key.
-- Publishing a release means uploading a file that no automated process has checked. That is why the checklist
-  below ends with a hand test on a clean machine rather than a green tick.
+- The workflow makes the zip itself, hashes it twice and uploads that exact file, so the size and sha256 quoted
+  with a release belong to the attached asset rather than to a rebuild of it.
+- The app's behaviour is still checked locally: the unit and browser suites run on the development machine, not
+  in CI. CI builds the package; it does not run those suites.
+- **A hand check on a real Windows machine is still owed.** Nothing in packaged form has been opened by a
+  person, so the list below is unmeasured rather than a green tick.
+- Android needs a machine with the Android SDK and a JDK, and the owner's signing key. No Android package has
+  been built.
 
 ## Windows - one command each, in order
 
@@ -70,4 +73,4 @@ a desktop-only release, and it needs the owner's decision on size and licensing.
   an iPhone build (or a decision that iOS is not a target).
 - His signing key for Android, and his Apple account if iOS is in scope.
 - A decision on Path A or Path B for ffmpeg.
-- His explicit approval to publish, which has not been given.
+- His explicit approval to publish. Given for the Windows 0.9.0 release on 2026-12-19.
