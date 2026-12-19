@@ -12,7 +12,9 @@ the finished one, never half of either. The bytes are flushed to the disk before
 power cut cannot leave a renamed file with nothing behind it.
 """
 from __future__ import annotations
-import contextlib, json, os, re, shutil
+import contextlib, json, logging, os, re, shutil
+
+log = logging.getLogger(__name__)
 
 
 def part_path(path: str) -> str:
@@ -24,14 +26,42 @@ def part_path(path: str) -> str:
 
 
 def _sync(path: str) -> None:
-    try:
-        fd = os.open(path, os.O_RDONLY)
-    except OSError:
+    """Ask the file system to put the bytes on the disk, and carry on if it will not.
+
+    Measured 2026-12-19 on the Windows CI runner: this opened the file read-only and called os.fsync on it, and
+    Windows refuses to flush a read-only handle - OSError [Errno 9] Bad file descriptor - so the first project
+    save killed the run. On Linux the same call is allowed, which is why it took a Windows runner to find it.
+    Durability is worth asking for, not worth dying for: the rename is what makes the save atomic, and a file
+    system that cannot flush gets a save that is not flushed and a line in the log saying so."""
+    fd = None
+    for flags in (os.O_RDWR, os.O_RDONLY):
+        try:
+            fd = os.open(path, flags)
+            break
+        except OSError:
+            continue
+    if fd is None:
         return
     try:
         os.fsync(fd)
+    except OSError as e:
+        # Not fatal: the rename that follows is what the caller depends on. Said out loud rather than swallowed,
+        # because a save that is not on the disk is something a person may need to know about.
+        log.warning("could not flush %s to the disk (%s); the file is written and renamed, not flushed", path, e)
     finally:
         os.close(fd)
+
+
+def _flush(f) -> None:
+    """Flush a writable handle the way _sync flushes a path: ask, and carry on if the file system refuses.
+
+    The same Windows failure has four more places to happen - write_text, write_bytes, write_json and copy all
+    flush a handle - and none of them should turn a finished file into a dead run. Kept separate from _sync
+    because a writable handle and a path are not the same thing to the OS."""
+    try:
+        os.fsync(f.fileno())
+    except OSError as e:
+        log.warning("could not flush a file to the disk (%s); it is written and renamed, not flushed", e)
 
 
 def _remove(path: str) -> None:
@@ -151,7 +181,7 @@ def write_text(path: str, text: str, encoding: str = "utf-8", newline: str = Non
         with open(tmp, "w", encoding=encoding, newline=newline) as f:
             f.write(text)
             f.flush()
-            os.fsync(f.fileno())
+            _flush(f)
     return path
 
 
@@ -160,7 +190,7 @@ def write_bytes(path: str, data: bytes, mode: int = None) -> str:
         with open(tmp, "wb") as f:
             f.write(data)
             f.flush()
-            os.fsync(f.fileno())
+            _flush(f)
     return path
 
 
@@ -170,7 +200,7 @@ def write_json(path: str, obj, **kw) -> str:
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(obj, f, **kw)
             f.flush()
-            os.fsync(f.fileno())
+            _flush(f)
     return path
 
 
