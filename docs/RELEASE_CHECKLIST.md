@@ -21,8 +21,9 @@ assigned; that was wrong, and this section replaces them as of 2026-12-19. What 
 
 - The workflow makes the zip itself, hashes it twice and uploads that exact file, so the size and sha256 quoted
   with a release belong to the attached asset rather than to a rebuild of it.
-- The app's behaviour is still checked locally: the unit and browser suites run on the development machine, not
-  in CI. CI builds the package; it does not run those suites.
+- The app's behaviour is checked by both routes: the whole unit suite and the whole browser suite run on the
+  development machine and in CI on every push (.github/workflows/unit.yml, jobs `unit` and `browser`). CI also
+  builds the package. Neither suite opens the package.
 - **A hand check on a real Windows machine is still owed.** Nothing in packaged form has been opened by a
   person, so the list below is unmeasured rather than a green tick.
 - Android needs a machine with the Android SDK and a JDK, and the owner's signing key. No Android package has

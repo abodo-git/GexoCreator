@@ -53,9 +53,11 @@ These are recorded here so nobody meets them as a surprise. None of them stops a
   attached asset's own. Nobody has run the packaged app on a real Windows machine: the window opening, the key
   field saving, a five-scene video reaching play, and the Arabic screens reading right to left are all
   unmeasured in packaged form.
-- **The app's behaviour is tested locally, not in CI.** The unit and browser suites run on this development
-  machine, and every claim above about how the app behaves comes from those suites and from live runs with a
-  real key. CI builds the package; it does not run those suites.
+- **CI runs the tests, but no test opens the package.** The whole unit suite and the whole browser suite run in
+  CI on every push (.github/workflows/unit.yml, jobs `unit` and `browser`), and both passed on the commit this
+  release was built from. Every claim above about how the app behaves comes from those suites, run in CI and
+  on the development machine, and from live runs with a real key - all of them against the app run from
+  source.
 - **The Windows double-click path is documented, not measured.** run.bat is the same two commands the tests run,
   but no one has double-clicked it on a clean Windows machine.
 
