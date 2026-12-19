@@ -48,10 +48,16 @@ jobs:
           if (-not (Test-Path $dir)) { throw "no build\windows directory: the build produced nothing" }
           Get-ChildItem -Recurse $dir | Where-Object { -not $_.PSIsContainer } |
             Select-Object FullName, Length | Sort-Object Length -Descending | Select-Object -First 15 | Format-Table -AutoSize
-          $zip = Get-ChildItem -Recurse $dir -Include *.exe,*.msi,*.zip | Select-Object -First 1
-          if (-not $zip) { throw "the build finished but no .exe, .msi or .zip is in build\windows" }
-          Write-Host "artifact: $($zip.FullName)  size: $($zip.Length) bytes"
-          (Get-FileHash $zip.FullName -Algorithm SHA256).Hash | ForEach-Object { Write-Host "sha256: $_" }
+          # The app's own file, by name, not the first .exe found: the first version of this step hashed
+          # site-packages\bin\f2py.exe, a numpy helper, and printed its sha256 as if it were the artifact's.
+          $exe = Join-Path $dir "GexoCreator.exe"
+          if (-not (Test-Path $exe)) { throw "no GexoCreator.exe in $dir - the build finished but the app file is not there" }
+          $total = (Get-ChildItem -Recurse $dir | Measure-Object -Property Length -Sum).Sum
+          Write-Host "app file: $exe  size: $((Get-Item $exe).Length) bytes"
+          Write-Host "bundle: $dir  size: $total bytes  files: $((Get-ChildItem -Recurse $dir -File).Count)"
+          Write-Host "sha256 of the app file: $((Get-FileHash $exe -Algorithm SHA256).Hash)"
+          Write-Host "note: the artifact a release carries is the uploaded zip of the whole bundle; its sha256 is the"
+          Write-Host "one to quote, and it is printed by whoever downloads it, because the zip is made by the uploader."
 
       - uses: actions/upload-artifact@v4
         with:
