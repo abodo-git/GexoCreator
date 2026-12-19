@@ -1,0 +1,57 @@
+name: build windows
+
+# The first job in this repository that produces a file a person could install, rather than proving one can be
+# made. It exists because the release needs an artifact and the "windows first run" workflow renders a demo
+# instead of building anything.
+#
+# Dispatch only, deliberately: a package build is minutes of runner time and belongs to a moment someone chose,
+# not to every push. Nothing here tags, publishes or uploads to a release - it uploads a workflow artifact and
+# prints its size and sha256, so a release is a decision made with the file already in hand.
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: install the app and the build tool
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install flet-cli
+
+      - name: the version being built, from the code
+        shell: pwsh
+        run: |
+          $v = python -c "import gexocreator; print(gexocreator.__version__)"
+          "VERSION=$v" >> $env:GITHUB_ENV
+          Write-Host "building $v"
+
+      - name: flet build windows
+        run: flet build windows --project GexoCreator --product GexoCreator --build-version ${{ env.VERSION }} --yes
+
+      - name: what came out, with its size and sha256
+        shell: pwsh
+        run: |
+          $dir = "build\windows"
+          if (-not (Test-Path $dir)) { throw "no build\windows directory: the build produced nothing" }
+          Get-ChildItem -Recurse $dir | Where-Object { -not $_.PSIsContainer } |
+            Select-Object FullName, Length | Sort-Object Length -Descending | Select-Object -First 15 | Format-Table -AutoSize
+          $zip = Get-ChildItem -Recurse $dir -Include *.exe,*.msi,*.zip | Select-Object -First 1
+          if (-not $zip) { throw "the build finished but no .exe, .msi or .zip is in build\windows" }
+          Write-Host "artifact: $($zip.FullName)  size: $($zip.Length) bytes"
+          (Get-FileHash $zip.FullName -Algorithm SHA256).Hash | ForEach-Object { Write-Host "sha256: $_" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GexoCreator-windows-${{ env.VERSION }}
+          path: build/windows
+          if-no-files-found: error
+          retention-days: 14
